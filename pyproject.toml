@@ -1,0 +1,6 @@
+[project]
+name = "gvsd"
+version = "0.1.0.dev0"
+description = "GVSDealer: coordinación de mensajes entre repos (CLI gvsd)"
+requires-python = ">=3.10"
+dependencies = []

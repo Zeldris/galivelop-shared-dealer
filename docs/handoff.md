@@ -9,10 +9,10 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/h1-nucleo` (sale de `version/0.1.0` = `main` = `216f115`); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo que calcula el estado a partir de los eventos; ver [`docs/design/ddd.md`](design/ddd.md) §6): sin empezar |
+| **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo; especificación en [`docs/design/h1-nucleo.md`](design/h1-nucleo.md)): stack y check fijados; faltan los esquemas con el validador de gart vendorizado y el núcleo. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | PR #1 (flujo + DDD inicial) fusionado en `main` el 2026-12-05 con CI en verde y confirmación de la persona |
-| **Siguiente paso** | Fijar el stack y el check del proyecto (Python ≥3.10 sin dependencias, tests con `unittest`, en `AGENTS.md` «Reglas del proyecto» y en el CI), y empezar H1 con la skill `gw-orchestrate-dealer` |
-| **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: se fijan al empezar H1) |
+| **Siguiente paso** | Repartir con `gw-orchestrate-dealer`: (1) vendorizar el validador de gart en `gvsd/gart/`, esquemas en `gvsd/schemas/` e ids ULID; (2) núcleo: transiciones, eventos contradictorios, Espera de versión y Buzón, con sus tests |
+| **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
 
