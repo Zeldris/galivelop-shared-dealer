@@ -141,5 +141,7 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
 
 <!-- Las rellena el proyecto: stack, arranque, lo que nunca se hace, reglas del dominio, dónde está cada cosa. Breve. -->
 
-- Instalar: —.
-- _(por rellenar)_
+- Instalar: — (sin código todavía; el stack y el check se fijan al empezar H1 de la v0.1).
+- Diseño: [`docs/design/ddd.md`](docs/design/ddd.md); vocabulario: [`GLOSSARY.md`](GLOSSARY.md); decisiones:
+  [`docs/adr/`](docs/adr/). Usa los términos del glosario.
+- Solo la CLI `gvsd` lee y escribe el repo de datos; la app y cualquier otra pieza la llaman con `--json`.

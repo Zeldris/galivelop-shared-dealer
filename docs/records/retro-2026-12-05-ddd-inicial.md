@@ -1,6 +1,7 @@
 # Retro 2026-12-05: DDD inicial (F1) y PR de `chore/gw-init`
 
-**Estado:** pendiente de la decisión de la persona.
+**Estado:** aprobada por la persona el 2026-12-05. P1 y P3 aplicadas; P2 aprobada, la aplica la persona en el
+cliente; las tres propuestas al flujo aprobadas y apuntadas abajo para `gw-harvest`.
 
 Sesión `cfad9b3e`: repaso de los repos con cuatro subagentes Explore (sonnet), dos rondas de preguntas (Q-1 a Q-18),
 glosario, ADR 0001-0003 y `docs/design/ddd.md`. Revisión de código de la rama: sin código propio, `Findings: 0`.
