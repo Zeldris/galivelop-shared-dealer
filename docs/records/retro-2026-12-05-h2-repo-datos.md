@@ -1,6 +1,7 @@
 # Retro 2026-12-05: H2, repo de datos y sincronización (`claude/actualizar-siguiente-i2mnhq`)
 
-**Estado:** pendiente de la decisión de la persona.
+**Estado:** decidida por la persona el 2026-12-05: P2 a P5 aprobadas y aplicadas; P1 rechazada (en la nube no se
+pueden desconectar los servidores MCP). Las dos propuestas al flujo, aprobadas y apuntadas abajo para `gw-harvest`.
 
 Tramo medido: sesión `70dbd972` desde `fa1a762` (Q-27 a Q-29, Q-26 en local y en la nube, revisión antes de
 `version/0.1.0`). Revisiones de bloque con `Findings:` en `5262a38`, `35f39c9`, `6fedc4a`, `6fd5292`; la revisión
@@ -51,7 +52,7 @@ un hallazgo (criterio)». Coste: una línea. Riesgo: ninguno.
 
 Los leves abiertos por script: `gvsd/privacy.py` 3 (alias `insteadOf`, `RecursionError`, nombre de `http_status`, más
 los fakes con `private: true`), `gvsd/datarepo.py` 3 (mensaje «nothing written», `OSError` sin `GvsdError`, 128 de
-`git diff --cached`), `gvsd/home.py` 1. Una tarea Q-33 (id a mano: no hay `plan` que dé `next-id`) al principio de H3
+`git diff --cached`), `gvsd/home.py` 1. Una tarea al principio de H3 (sin id: no hay `plan` que dé `next-id`, y los `Q-` son preguntas)
 que limpie `privacy.py` y `datarepo.py` (seis leves). Coste: un `gw-worker` sonnet. Riesgo: ninguno; revisión de
 bloque.
 

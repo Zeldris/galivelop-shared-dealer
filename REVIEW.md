@@ -117,3 +117,5 @@ creada.
 
 - Un campo que valida un esquema de `gvsd/schemas/` y lee el código acepta en los dos lo mismo: un patrón más laxo
   que el parser es un fallo (el de `ulid` lo comprueba `tests/test_schemas.py`; los demás, a criterio).
+- Un fake de un servicio externo devuelve el cuerpo que da el servicio real (o una muestra guardada en `tests/`), no
+  solo el código de estado: un fake que solo confirma la suposición del código es un hallazgo (criterio).
