@@ -85,9 +85,12 @@ def init(repo: DataRepo, *, create: bool, gh: Gh) -> dict:
     if not repo.reachable():
         _create(repo.remote, create, gh)
     result = repo.init()
-    homes.write_config(repo.home, repo.remote)
+    # Un remoto con credenciales sacado del `origin` no se escribe en disco: se vuelve a derivar en cada orden.
+    stored = not (repo.source == "origin" and homes.has_credentials(repo.remote))
+    if stored:
+        homes.write_config(repo.home, repo.remote)
     return {"data": repo.remote, "clone": str(result.clone), "branch": result.branch, "created": result.created,
-            "private": result.private}
+            "private": result.private, "stored": stored}
 
 
 def _create(remote: str, create: bool, gh: Gh) -> None:
@@ -169,6 +172,9 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         checked = "private" if document["private"] else "privacy not checked"
         print(f"gvsd: data repo {document['data']} ready: branch {document['branch']}, {mark}, {checked}\n"
               f"gvsd: clone in {document['clone']}", file=out)
+        if not document["stored"]:
+            print("gvsd: not saved in config.json: it carries credentials and comes from origin, which gives it "
+                  "again on every command", file=out)
     return 0
 
 

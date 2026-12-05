@@ -88,7 +88,7 @@ class InitTest(CliTestCase):
         document = self.succeeds("init", "--data", self.remote)
         clone = home.clone_path(self.root / "gvsd", self.remote)
         self.assertEqual(document, {"data": self.remote, "clone": str(clone), "branch": "main", "created": True,
-                                    "private": None})
+                                    "private": None, "stored": True})
         self.assertEqual(self.remote_files(), ["README.md", "gvsd-data.json"])
         self.assertEqual(self.config(), {"data": self.remote})
         self.assertEqual((self.queries, self.gh.calls), ([], []))
@@ -247,7 +247,20 @@ class SecretsTest(CliTestCase):
         git.run("remote", "add", "origin", WITH_TOKEN.replace("gvsd-data", "grun"), cwd=work)
         text = self.assert_hidden("init", cwd=work)
         self.assertIn("https://***@github.com/acme/gvsd-data.git", text)  # gw-allow-private: URL de ejemplo
-        self.assertEqual(self.config(), {"data": WITH_TOKEN})  # guardado entero: sin él no se podría clonar
+        self.assertEqual(self.config(), {})  # Q-27: con credenciales y del origin, no se escribe en disco
+        self.assertFalse(self.succeeds("init", cwd=work)["stored"])
+        self.assertEqual(self.config(), {})
+        _, out, _ = self.run_cli("init", cwd=work)
+        self.assertIn("not saved in config.json", out)
+
+    def test_origin_without_credentials_and_explicit_tokens_are_stored(self):
+        self.github(WITH_TOKEN, exists=True)
+        self.assertTrue(self.succeeds("init", "--data", WITH_TOKEN)["stored"])
+        self.assertEqual(self.config(), {"data": WITH_TOKEN})  # dado a mano: se guarda como hasta ahora
+        (self.root / "gvsd" / "config.json").unlink()
+        self.env["GVSD_DATA"] = WITH_TOKEN
+        self.assertTrue(self.succeeds("init")["stored"])
+        self.assertEqual(self.config(), {"data": WITH_TOKEN})
 
     def test_no_remote_hides_the_token(self):
         self.github(WITH_TOKEN)

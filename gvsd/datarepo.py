@@ -44,7 +44,7 @@ UNKNOWN_FILE = "unknown_file"
 _SYNCED = "gvsd-synced"
 _REGULAR = ("100644", "100755")
 _EMPTY_REPO_FILES = frozenset({README, ".gitignore"})
-_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
+_REPO = re.compile(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*")
 _ULID = ids.ULID_PATTERN.strip("^$")
 _EVENT_PATH = re.compile(rf"messages/{_ULID}/{_ULID}-[a-z]+\.json")
 _REPO_PATH = re.compile(r"repos/[A-Za-z0-9][A-Za-z0-9._-]*\.json")
@@ -93,7 +93,8 @@ def event_path(message: str, event_id: str, event: str) -> str:
 
 
 def repo_path(repo: str) -> str:
-    """`repos/<owner>__<nombre>.json`."""
+    """`repos/<owner>__<nombre>.json`, en minúsculas: dos grafías del mismo Repo dan el mismo archivo (Q-28)."""
+    repo = repo.lower()
     if not _REPO.fullmatch(repo):
         raise ValueError(f"not a repo (owner/name): {repo!r}")
     owner, name = repo.split("/")
@@ -108,10 +109,11 @@ class DataRepo:
 
     def __init__(self, remote: str, home: str | os.PathLike, *, query: privacy.Query = privacy.http_status,
                  warn: Optional[Callable[[str], None]] = None, sleep: Callable[[float], None] = time.sleep,
-                 lock_timeout: float = lock.TIMEOUT) -> None:
+                 lock_timeout: float = lock.TIMEOUT, source: str = "data") -> None:
         if not remote or remote.startswith("-"):
             raise GvsdError("no_data_repo", f"not a usable data repo remote: {remote!r}")
         self.remote = remote
+        self.source = source  # el paso de la resolución que dio el remoto (`homes.resolve`)
         self.home = Path(home).absolute()
         self.clone = homes.clone_path(self.home, remote)
         self._lock_file = homes.lock_path(self.home, remote)
@@ -125,7 +127,8 @@ class DataRepo:
              cwd: str | os.PathLike | None = None, **options: Any) -> "DataRepo":
         """Resuelve la carpeta de gvsd y el remoto. No toca la red: el clon se hace en la primera lectura o escritura."""
         folder = homes.home_dir(env)
-        return cls(homes.resolve_remote(data, env=env, home=folder, cwd=cwd), folder, **options)
+        remote, source = homes.resolve(data, env=env, home=folder, cwd=cwd)
+        return cls(remote, folder, source=source, **options)
 
     def reachable(self) -> bool:
         """Si el remoto responde a `git ls-remote`."""

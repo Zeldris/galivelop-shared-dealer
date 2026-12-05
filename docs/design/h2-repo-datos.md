@@ -22,7 +22,10 @@ remoto sin conflicto, en un test con remoto local (un repo `--bare` en una carpe
 
 - **`GVSD_HOME`**: variable de entorno; sin ella, `~/.local/share/gvsd` en Linux y macOS, `%LOCALAPPDATA%\gvsd` en
   Windows. Dentro:
-  - `config.json`: `{"data": "<remoto>"}`, lo escribe `init`.
+  - `config.json`: `{"data": "<remoto>"}`, lo escribe `init`. Un remoto con credenciales (`usuario:contraseña@` en
+    cualquier URL, o cualquier `usuario@` en una URL http/https: un token) sacado del `origin` (paso 4) **no se
+    escribe** (Q-27): se vuelve a derivar del `origin` en cada orden y no queda en disco fuera de la configuración de
+    git. Uno dado a mano (`--data`, `GVSD_DATA`) se guarda tal cual.
   - `clones/<nombre>-<hash>/`: el clon del Repo de datos, una **caché de gvsd**: se resetea al remoto en cada
     sincronización y nadie lo edita a mano. `<nombre>` es el último componente del remoto sin `.git` y `<hash>` los 8
     primeros hexadecimales del sha256 del remoto, para que dos Repos de datos no compartan clon. **(por defecto)**
@@ -34,8 +37,14 @@ remoto sin conflicto, en un test con remoto local (un repo `--bare` en una carpe
   4. el `origin` del Repo donde se ejecuta (`git remote get-url origin`) con su último componente cambiado por
      `gvsd-data` (o `gvsd-data.git` si acababa en `.git`): `git@github.com:zeldris/grun.git` →
      `git@github.com:zeldris/gvsd-data.git`. Así conserva protocolo, host y proxy, y la nube funciona sin configurar.
-- `<remoto>` es una URL o ruta que `git` entienda; `owner/nombre` a secas se completa con el protocolo y host del
-  `origin` del Repo actual, o `https://github.com/` si no hay. **(por defecto)**
+- `<remoto>` es una URL o ruta que `git` entienda y se usa tal cual. `owner/nombre` a secas se pasa a minúsculas
+  (Q-28) y se completa poniéndolo en lugar de los dos últimos componentes de la ruta del `origin` del Repo actual,
+  conservando protocolo, host, lo que haya antes (un proxy `http://proxy/git/z/grun` da `http://proxy/git/` +
+  `owner/nombre`) y `.git` si el `origin` lo llevaba, como la derivación del paso 4 (Q-29). Si la ruta del `origin`
+  tiene menos de dos componentes, solo su protocolo y host; sin `origin` (o con uno local o `file://`),
+  `https://github.com/`. **(por defecto)** Como el `<hash>` del clon se calcula sobre el remoto completado, dos
+  grafías de `owner/nombre` comparten clon; una URL completa no se toca, porque git y el servidor pueden distinguir
+  mayúsculas en su ruta.
 - Sin ninguno de los cuatro: error `no_data_repo`.
 
 ## El Repo de datos
@@ -103,7 +112,9 @@ gvsd-data/
 
 - `messages/<m>/<e>-<event>.json`: solo **crear**; el documento cumple `gvsd.event/1` y casa con su ruta. Un evento ya
   existente nunca se reescribe.
-- `repos/<owner>__<nombre>.json`: crear o reemplazar; cumple `gvsd.repo/1` y su `repo` casa con el nombre.
+- `repos/<owner>__<nombre>.json`: crear o reemplazar; cumple `gvsd.repo/1` y su `repo` casa con el nombre. `repo_path` pasa
+  `owner/nombre` a minúsculas (Q-28, `h1-nucleo.md` §Repo): dos grafías del mismo Repo dan el mismo archivo, y un
+  documento con mayúsculas no cumple el esquema.
 - `gvsd-data.json` y `README.md`: solo `init`.
 - Un `Write` sin archivos es un error de quien llama (`bad_write`).
 
@@ -144,10 +155,11 @@ es de H6):
 5. Sin marca: si el repo está vacío (sin commits, o sin más archivos que un `README.md` o `.gitignore`, como deja
    `gh repo create`), escribe `gvsd-data.json` y `README.md` con el mecanismo de escritura; con otros archivos, falla
    con `not_a_data_repo`.
-6. Guarda el remoto en `config.json`.
+6. Guarda el remoto en `config.json`, salvo uno con credenciales sacado del `origin` (§Dónde vive, Q-27).
 
 Salida con `--json` **(por defecto)**: `{"data", "clone", "branch", "created" (si creó la marca), "private" (true,
-o null si no se comprobó)}`. Errores con `--json`: `{"error": {"code", "message"}}` y salida 1; sin `--json`, el
+o null si no se comprobó), "stored" (si se guardó en `config.json`)}`; sin `--json`, una línea más avisa cuando no
+se guardó. Errores con `--json`: `{"error": {"code", "message"}}` y salida 1; sin `--json`, el
 mensaje en stderr. H3 fija el resto de convenciones de la CLI.
 
 ## Errores

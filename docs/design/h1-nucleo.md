@@ -35,6 +35,10 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
   entre mensajes del mismo instante.
 - **Instante**: UTC en ISO 8601 con milisegundos y `Z` (`2026-12-05T15:32:07.123Z`).
 - **Repo**: siempre `owner/nombre` en los datos; el nombre corto (`grun`) es solo para escribir y mostrar.
+  `owner/nombre` va **en minúsculas** (Q-28): los esquemas lo exigen (`repo`, `to`, `wait.repo`, `subscriptions`),
+  así que el núcleo compara Repos con `==` sin más; quien recibe un `owner/nombre` escrito por una persona lo pasa a
+  minúsculas antes de guardarlo (GitHub no distingue mayúsculas en él). Se exige en el esquema en vez de normalizar
+  al leer para que haya una sola grafía en disco y en `--json`.
 
 ## Eventos (`gvsd.event/1`)
 

@@ -125,7 +125,12 @@ class ResolveTest(TemporaryCase):
     def test_short_name_takes_protocol_and_host_of_origin(self):
         repo = self.repo("git@gitlab.example:a/b.git")
         for origin, expected in (
-                ("git@gitlab.example:a/b.git", "git@gitlab.example:o/d"),
+                ("git@gitlab.example:a/b.git", "git@gitlab.example:o/d.git"),
+                ("git@h.example:/srv/a/b", "git@h.example:/srv/o/d"),
+                ("h.example:b.git", "h.example:o/d"),
+                ("http://proxy/git/a/b", "http://proxy/git/o/d"),
+                ("http://proxy:8080/git/a/b.git/", "http://proxy:8080/git/o/d.git"),
+                ("https://h.example/b", "https://h.example/o/d"),
                 ("ssh://git@h.example:22/a/b", "ssh://git@h.example:22/o/d"),
                 ("http://user@127.0.0.1:8080/a/b", "http://user@127.0.0.1:8080/o/d"),
                 ("file:///srv/a/b.git", "https://github.com/o/d"),
@@ -133,6 +138,28 @@ class ResolveTest(TemporaryCase):
             with self.subTest(origin=origin):
                 git.run("remote", "set-url", "origin", origin, cwd=repo)
                 self.assertEqual(self.resolve("o/d", cwd=repo), expected)
+
+    def test_short_name_is_lowercased(self):
+        self.assertEqual(self.resolve("Zeldris/GVSD-Data"), "https://github.com/zeldris/gvsd-data")
+        self.assertEqual(self.resolve("https://h.example/Z/D"), "https://h.example/Z/D")  # una URL, tal cual
+
+    def test_source_of_the_remote(self):
+        repo = self.repo("https://h.example/z/grun")
+        self.assertEqual(home.resolve("o/d", env={}, home=self.home, cwd=repo)[1], "data")
+        self.assertEqual(home.resolve(env={"GVSD_DATA": "o/d"}, home=self.home, cwd=repo)[1], "env")
+        self.assertEqual(home.resolve(env={}, home=self.home, cwd=repo),
+                         ("https://h.example/z/gvsd-data", "origin"))
+        home.write_config(self.home, "o/d")
+        self.assertEqual(home.resolve(env={}, home=self.home, cwd=repo), ("https://h.example/o/d", "config"))
+
+    def test_credentials(self):
+        for remote, expected in (
+                ("https://u:p@h.example/o/d", True), ("https://tok@h.example/o/d", True),
+                ("http://u@127.0.0.1:81/o/d", True), ("ssh://git:pw@h.example/o/d", True),
+                ("ssh://git@h.example/o/d", False), ("git@h.example:o/d", False),
+                ("https://h.example/o/d", False), ("/srv/u@h/d", False)):
+            with self.subTest(remote=remote):
+                self.assertEqual(home.has_credentials(remote), expected)
 
     def test_relative_paths_become_absolute(self):
         self.assertEqual(self.resolve("./data.git"), str(self.root / "data.git"))

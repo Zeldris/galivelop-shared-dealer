@@ -115,6 +115,9 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("ack", {}, id="abc"), "does not match the expected format")
         self.rejects(event("ack", {}, at="2026-12-05T15:32:07Z"), "does not match the expected format")
         self.rejects(event("ack", {}, repo="grun"), "does not match the expected format")
+        self.rejects(event("ack", {}, repo="Zeldris/grun"), "/repo: does not match the expected format")  # Q-28
+        self.rejects(dict(REPO, subscriptions=["zeldris/Gart"]), "does not match the expected format")
+        self.rejects(dict(INBOX, repo="zeldris/GART"), "/repo: does not match the expected format")
         self.rejects(event("wait", {"wait": {"repo": "a/b", "version": "v0.4"}}), "does not match the expected format")
         self.rejects(event("ack", {}, extra=1), 'unknown property "extra"')
 

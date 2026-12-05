@@ -299,15 +299,18 @@ class WriteTest(DataRepoTestCase):
         self.assertFalse((self.root / "escape.json").exists())
         self.assert_clone_equals_remote(repo)
 
-    def test_repos_differing_only_in_case_cannot_both_be_written(self):
+    def test_repos_differing_only_in_case_are_the_same_repo(self):
+        self.assertEqual(datarepo.repo_path("Zeldris/GRun"), "repos/zeldris__grun.json")  # Q-28
         repo = self.ready()
         repo.write(registers("zeldris/grun", "grun"))
         head = self.remote_head()
         upper = {datarepo.repo_path("Zeldris/grun"): repo_doc("Zeldris/grun", "otro")}
-        both = {datarepo.repo_path(name): repo_doc(name, name[0]) for name in ("a/x", "A/x")}
-        for files in (upper, both):
-            message = self.fails("bad_write", repo.write, lambda s: Write(files, "m"))
-            self.assertIn("differs only in case", message)
+        message = self.fails("bad_write", repo.write, lambda s: Write(upper, "m"))
+        self.assertIn("not a valid gvsd.repo/1", message)
+        self.assertIn("/repo: does not match", message)
+        hand_made = {"repos/Zeldris__grun.json": repo_doc("zeldris/grun", "otro")}
+        message = self.fails("bad_write", repo.write, lambda s: Write(hand_made, "m"))
+        self.assertIn("does not match its document", message)
         self.assertEqual(self.remote_head(), head)
 
     def test_bad_commit_message_does_not_blame_a_file(self):

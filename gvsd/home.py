@@ -85,31 +85,49 @@ def resolve_remote(data: str | None = None, *, env: Mapping[str, str] | None = N
 
     `owner/nombre` a secas se completa y una ruta local relativa se hace absoluta (git correrá en otra carpeta).
     """
+    return resolve(data, env=env, home=home, cwd=cwd)[0]
+
+
+def resolve(data: str | None = None, *, env: Mapping[str, str] | None = None, home: Path | None = None,
+            cwd: str | os.PathLike | None = None) -> tuple[str, str]:
+    """`(remoto, fuente)`, con fuente `data`, `env`, `config` u `origin`: el paso de la resolución que lo dio."""
     env = os.environ if env is None else env
     cwd = os.path.abspath(os.getcwd() if cwd is None else cwd)
     if data is not None:
         if not data.strip():
             raise GvsdError("no_data_repo", "--data is empty")
-        return complete_remote(data, cwd)
+        return complete_remote(data, cwd), "data"
     if env.get("GVSD_DATA", "").strip():
-        return complete_remote(env["GVSD_DATA"], cwd)
+        return complete_remote(env["GVSD_DATA"], cwd), "env"
     stored = read_config(home_dir(env) if home is None else home).get("data")
     if stored:
-        return complete_remote(stored, cwd)
+        return complete_remote(stored, cwd), "config"
     origin = origin_url(cwd)
     derived = derive_remote(origin) if origin else None
     if derived:
         if _kind(derived) == "local":
             derived = _absolute(derived, _toplevel(cwd))
-        return derived
+        return derived, "origin"
     raise GvsdError("no_data_repo", "no data repo: pass --data <remote>, set GVSD_DATA, run gvsd init, "
                                     "or run gvsd inside a repo with an origin remote")
 
 
+def has_credentials(remote: str) -> bool:
+    """Si la URL lleva credenciales: `usuario:contraseña@` en cualquier esquema, o cualquier `usuario@` en http(s)."""
+    if _kind(remote) != "url":
+        return False
+    parts = urlsplit(remote)
+    if "@" not in parts.netloc:
+        return False
+    userinfo = parts.netloc.rpartition("@")[0]
+    return ":" in userinfo or parts.scheme.lower() in ("http", "https")
+
+
 def complete_remote(remote: str, cwd: str) -> str:
+    """`owner/nombre` a secas, en minúsculas, en el sitio del `owner/nombre` del `origin`; una ruta local, absoluta."""
     remote = remote.strip()
     if _SHORT.fullmatch(remote):
-        return _host_prefix(origin_url(cwd)) + remote
+        return complete_short(origin_url(cwd), remote.lower())
     if _kind(remote) == "local":
         return _absolute(remote, cwd)
     return remote
@@ -166,17 +184,33 @@ def _kind(remote: str) -> str:
     return "scp" if _SCP_HOST.match(remote) else "local"
 
 
-def _host_prefix(origin: str | None) -> str:
-    """Protocolo y host del `origin`, listos para pegarles `owner/nombre`; sin host, GitHub por https."""
+def complete_short(origin: str | None, short: str) -> str:
+    """`short` (`owner/nombre`) en lugar de los dos últimos componentes de la ruta del `origin`.
+
+    Conserva protocolo, host y lo que haya antes (un proxy `http://proxy/git/o/r` da `http://proxy/git/<short>`), y
+    `.git` si el `origin` lo llevaba, como `derive_remote`. Con menos de dos componentes, solo protocolo y host; sin
+    host, GitHub por https.
+    """
     if origin:
         kind = _kind(origin)
+        prefix = path = None
         if kind == "url":
             parts = urlsplit(origin)
             if parts.netloc and parts.scheme != "file":
-                return f"{parts.scheme}://{parts.netloc}/"
+                prefix = f"{parts.scheme}://{parts.netloc}/"
+                path = parts.path
         elif kind == "scp":
-            return _SCP_HOST.match(origin).group()
-    return DEFAULT_HOST
+            prefix = _SCP_HOST.match(origin).group()
+            path = origin[len(prefix):]
+            if path.startswith("/"):
+                prefix += "/"
+        if prefix is not None:
+            components = [c for c in path.split("/") if c]
+            if len(components) >= 2:
+                suffix = ".git" if components[-1].endswith(".git") else ""
+                return prefix + "".join(c + "/" for c in components[:-2]) + short + suffix
+            return prefix + short
+    return DEFAULT_HOST + short
 
 
 def _absolute(path: str, base: str) -> str:
