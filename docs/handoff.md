@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
-| **Fase / tarea** | Fase 1, DDD inicial (F1): repaso hecho ([`docs/design/repaso-repos-2026-12-05.md`](design/repaso-repos-2026-12-05.md)); ronda 1 (Q-1 a Q-9) contestada: todo según la recomendación salvo el nombre, **GVSDealer** (Galivelop Share Dealer), órdenes y skills `gvsd-`; [`GLOSSARY.md`](../GLOSSARY.md) y [ADR 0001](adr/0001-almacen-en-repo-git-de-datos.md) escritos; ronda 2 (Q-10 a Q-18) enviada, sin respuesta |
+| **Fase / tarea** | Fase 1, DDD inicial (F1): repaso hecho ([`docs/design/repaso-repos-2026-12-05.md`](design/repaso-repos-2026-12-05.md)); rondas 1 y 2 contestadas (nombre **GVSDealer**, Galivelop Share Dealer, prefijo `gvsd`; lo demás según la recomendación); [`GLOSSARY.md`](../GLOSSARY.md), [ADR 0001](adr/0001-almacen-en-repo-git-de-datos.md) y [ADR 0002](adr/0002-mensajes-como-eventos-inmutables.md) escritos. **Abierta Q-12**: la persona duda entre Tauri y algo más ligero para la app (el ADE usa Freya); se está leyendo el spike T1 del ADE para comparar |
 | **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
-| **Siguiente paso** | Apuntar las respuestas de Q-10 a Q-18 con `questions.py answer`, ADR de los eventos inmutables si se acepta Q-17, y redactar el DDD en `docs/design/ddd.md` (dominio, canales, ciclo, almacén, CLI, app e instalador, encaje en ADE, flujo y gart, alcance v0.1 y roadmap) |
+| **Siguiente paso** | Comparar para la persona Tauri, Freya y opciones más ligeras con las cifras del spike T1 del ADE (`galivelop-ade/docs/adr/0006-rust-and-freya.md`, `galivelop-ade-spike/spike/`; leer con subagente) y cerrar Q-12; luego redactar `docs/design/ddd.md` |
 | **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
 
 ## Para la próxima publicación

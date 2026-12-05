@@ -86,17 +86,21 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-10
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Con qué se hace el núcleo y la CLI gvsd?
 - Recommendation: Sí: Python ≥3.10 sin dependencias, como grun, gart y gmod: corre en los contenedores de la nube sin instalar nada y los agentes lo llaman igual en cualquier repo
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-11
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿La app de escritorio lee y escribe solo a través de la CLI?
 - Recommendation: Sí: la CLI es la única que lee y escribe mensajes; la app de escritorio solo llama a la CLI con --json (integrar por contrato, el principio del ADE), así el dominio no se escribe dos veces
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-12
 - Refs: F1
@@ -104,45 +108,58 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-05
 - Question: ¿Instalador y vista: app Tauri v2 con el patrón del instalador de Tarkor, y qué hace el primer arranque?
 - Recommendation: Sí: app Tauri v2 con instalador NSIS, AppImage y .deb, reutilizando el patrón y el CI de Instalador-WMF-Tarkor; el asistente de primer arranque comprueba Python, pone gvsd en el PATH, clona o crea el repo de datos y da de alta los Repos de una carpeta
+- Note: 2026-12-05, la persona duda entre Tauri y algo más ligero (el ADE usa Freya); se compara con las medidas del spike T1 del ADE antes de cerrarla
 
 ## Q-13
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Forma de las órdenes y las skills: una orden gvsd con subcomandos y skills gvsd-<acción>?
 - Recommendation: Sí: una sola orden gvsd con subcomandos en inglés (gvsd send, gvsd inbox, gvsd ack, gvsd accept, gvsd deliver, gvsd announce) y skills gvsd-<acción> (gvsd-send, gvsd-inbox) para los agentes
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-14
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Encaje en el ADE y en GVTerm en la v0.1: solo el contrato, y los paneles como Peticiones después?
 - Recommendation: Sí: la v0.1 solo ofrece el contrato (gvsd inbox --json con esquema gvsd.inbox/1) para el panel declarativo del ADE (T26); los paneles en el ADE y en GVTerm se piden como Peticiones cuando la v0.1 funcione
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-15
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Los esquemas van a gart con namespace gvsd?
 - Recommendation: Sí: namespace gvsd dado de alta en gart (Petición a galivelop-artifacts) y su validador vendorizado; mientras llega, esquemas locales con el mismo formato
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-16
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Un repo de datos por persona u organización, configurable, por defecto <owner>/gvsd-data?
 - Recommendation: Sí: un repo de datos por persona u organización, configurable, por defecto <owner>/gvsd-data privado; así GVSDealer sirve a cualquiera, no solo a Galivelop
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-17
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Los mensajes se guardan como eventos inmutables, uno por archivo, y el estado se calcula?
 - Recommendation: Sí: cada cambio es un archivo nuevo e inmutable (un evento: creada, acuse, aceptada, entregada…) y el estado se calcula a partir de ellos: dos sesiones que escriben a la vez nunca chocan al hacer merge
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-18
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Idiomas del producto?
 - Recommendation: Sí: español e inglés, como GVTerm y gimg; la documentación primero en español
+- Answer: ok
+- Answered: 2026-12-05
