@@ -10,3 +10,4 @@
 # galivelop-workflow:gitignore end
 # galivelop-workflow: private, never committed
 .claude/gw.local.json
+__pycache__/
