@@ -10,8 +10,8 @@
 |---|---|
 | **Rama** | `claude/h1-nucleo` (sale de `version/0.1.0` = `main` = `216f115`); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo; especificación en [`docs/design/h1-nucleo.md`](design/h1-nucleo.md)): stack y check fijados, gart vendorizado en `gart/`, esquemas e ids hechos; núcleo de transiciones y Esperas hecho (`gvsd/core.py`); Buzón hecho (`gvsd/inbox.py`). Presupuesto de compactaciones: 1 |
-| **Último punto estable** | PR #1 (flujo + DDD inicial) fusionado en `main` el 2026-12-05 con CI en verde y confirmación de la persona |
-| **Siguiente paso** | Cierre de H1: retro y PR a `version/0.1.0` (lo hace la sesión principal) |
+| **Último punto estable** | `337d305`: H1 completo (esquemas, ids, núcleo, Buzón; 75 tests), revisado por trozos y al cierre (`Findings:` en `9ddc998`, `13f8782`, `337d305`), CI en verde |
+| **Siguiente paso** | Cierre de H1: `retro` (presentar sus propuestas a la persona) y PR de `claude/h1-nucleo` a `version/0.1.0` con la skill `pr`; la persona revisa las decisiones «(por defecto)» de `docs/design/h1-nucleo.md` |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
