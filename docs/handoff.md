@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/h2-repo-datos` (sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
+| **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión del 2026-12-05, al día con `claude/h2-repo-datos` = `835bef9`, que sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md): implementado y fusionado en la rama; sin PR todavía. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | `5247add`: H2 completo en `claude/h2-repo-datos`, 216 tests y check en verde |
-| **Siguiente paso** | Aplicar Q-27, Q-28 y Q-29 (detalle en [`docs/records/pending.md`](records/pending.md)) con `gw-orchestrate-dealer` y revisión; luego la persona comprueba la nube (Q-26: `python3 -m gvsd init` en una sesión en la nube) y, hecho eso, PR de `claude/h2-repo-datos` a `version/0.1.0` (Q-32); después, H3 |
+| **Siguiente paso** | En curso en `claude/actualizar-siguiente-i2mnhq`: aplicar Q-27, Q-28 y Q-29 (detalle en [`docs/records/pending.md`](records/pending.md)) con `gw-orchestrate-dealer` y revisión; luego la persona comprueba la nube (Q-26: `python3 -m gvsd init` en una sesión en la nube) y, hecho eso, PR de `claude/h2-repo-datos` a `version/0.1.0` (Q-32); después, H3 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
