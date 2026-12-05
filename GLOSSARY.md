@@ -18,6 +18,11 @@ _Avoid_: remitente, emisor, solicitante
 El Repo al que va dirigido un mensaje.
 _Avoid_: receptor, proveedor
 
+**Repo de datos**:
+El repo git privado, uno por persona u organización, donde viven los mensajes de todos sus Repos. No es un Repo:
+no envía ni recibe mensajes.
+_Avoid_: almacén, base de datos, repo de mensajes
+
 **Buzón**:
 Los mensajes de un Repo que todavía piden algo de él: Peticiones sin cerrar y Avisos sin acuse.
 _Avoid_: bandeja, inbox, cola

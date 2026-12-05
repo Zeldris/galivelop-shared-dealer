@@ -83,7 +83,7 @@ def _clean_versions(versions: Any) -> Dict[str, List[str]]:
         elif not isinstance(vs, Iterable):
             continue
         found = [v for v in map(normalize_published, vs) if v is not None]
-        clean.setdefault(repo, []).extend(found)
+        clean.setdefault(repo.lower(), []).extend(found)
     return clean
 
 

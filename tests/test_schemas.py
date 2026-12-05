@@ -58,6 +58,13 @@ class SchemasTest(unittest.TestCase):
         del notice["request_type"]
         self.assertEqual(schemas.validate(dict(INBOX, items=[notice])), [])
 
+    def test_data_mark(self):
+        mark = {"kind": "gvsd.data/1", "created": AT}
+        self.assertEqual(schemas.validate(mark), [])
+        self.rejects({"kind": "gvsd.data/1"}, 'missing required property "created"')
+        self.rejects(dict(mark, created="2026-12-05"), "does not match the expected format")
+        self.rejects(dict(mark, extra=1), 'unknown property "extra"')
+
     def test_kind(self):
         doc = copy.deepcopy(VALID["ack"])
         del doc["kind"]
@@ -108,6 +115,9 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("ack", {}, id="abc"), "does not match the expected format")
         self.rejects(event("ack", {}, at="2026-12-05T15:32:07Z"), "does not match the expected format")
         self.rejects(event("ack", {}, repo="grun"), "does not match the expected format")
+        self.rejects(event("ack", {}, repo="Zeldris/grun"), "/repo: does not match the expected format")  # Q-28
+        self.rejects(dict(REPO, subscriptions=["zeldris/Gart"]), "does not match the expected format")
+        self.rejects(dict(INBOX, repo="zeldris/GART"), "/repo: does not match the expected format")
         self.rejects(event("wait", {"wait": {"repo": "a/b", "version": "v0.4"}}), "does not match the expected format")
         self.rejects(event("ack", {}, extra=1), 'unknown property "extra"')
 

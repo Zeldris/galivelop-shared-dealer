@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/h1-nucleo` (sale de `version/0.1.0` = `main` = `216f115`); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo; especificación en [`docs/design/h1-nucleo.md`](design/h1-nucleo.md)): stack y check fijados, gart vendorizado en `gart/`, esquemas e ids hechos; núcleo de transiciones y Esperas hecho (`gvsd/core.py`); Buzón hecho (`gvsd/inbox.py`). Presupuesto de compactaciones: 1 |
-| **Último punto estable** | `337d305`: H1 completo (esquemas, ids, núcleo, Buzón; 75 tests), revisado por trozos y al cierre (`Findings:` en `9ddc998`, `13f8782`, `337d305`), CI en verde |
-| **Siguiente paso** | Cierre de H1: PR de `claude/h1-nucleo` a `version/0.1.0` (fase 3: `reviewed.sh` y la skill `pr`). Luego H2 en dos sesiones (retro H1, P1): primero la especificación `docs/design/h2-*.md` con Opus `high`; tras `/clear`, el reparto con Sonnet `medium` |
+| **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05, al día con `claude/h2-repo-datos` = `bb605ff` por avance rápido; sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
+| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md): implementado, Q-26 a Q-29 cerrados; sin PR todavía. Presupuesto de compactaciones: 1 |
+| **Último punto estable** | PR #3 (H2) a `version/0.1.0` abierto con la marca de revisión de `0ad8f84`; retro de H2 decidida. Check en verde |
+| **Siguiente paso** | Fusionar el PR #3 con el CI en verde y la confirmación de la persona; después, H3 empezando por el barrido de leves de `pending.md`. Subagentes: `gw-worker` sin `model` (sonnet low) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
@@ -20,11 +20,11 @@ v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de vers
 
 ## Hecho (5 últimas)
 
-1. 2026-12-05 — H1: arreglados 3 hallazgos de la revisión de cierre (ULID de más de 48 bits rechazado en los esquemas, tests del Buzón, README).
-2. 2026-12-05 — H1: `gvsd/inbox.py` (`build_inbox(result, repo, at)`: documento `gvsd.inbox/1` validado en los tests) y `tests/test_inbox.py`.
-3. 2026-12-05 — H1: arreglados 6 hallazgos de la revisión del núcleo (versiones mal formadas, contrato de `versions`, `duplicate_id`, tests de orden de comprobaciones).
-4. 2026-12-05 — H1: `gvsd/core.py` (`compute(events, versions)`: estados, Esperas de versión, eventos contradictorios e ignorados con motivo) y `tests/test_core.py`.
-5. 2026-12-05 — H1: arreglados 4 hallazgos leves de la revisión de esquemas e ids (validate no lanza con claves no str, rango de `format_instant`, Aviso sin `request_type` en el Buzón, tests de rechazo anidados).
+1. 2026-12-05 — H2 (Q-26) en la nube: con acceso de la app y `add_repo`, `init` daba `public_repo` con `Zeldris/gvsd-data` privado, porque el proxy de la sesión pone credenciales y la API responde 200; `gvsd/privacy.py` lee ahora el campo `private` (200 sin él: desconocido). Después, `init` clona el repo (`private: true`) y repetirlo no cambia nada; el permiso de escritura, comprobado con `git push --dry-run` desde el clon, sin subir nada.
+2. 2026-12-05 — H2 (Q-26): desde local, `python3 -m gvsd init --create` creó el Repo de datos privado `Zeldris/gvsd-data` y dejó `config.json`; un segundo `init` da `created: false`.
+3. 2026-12-05 — H2: Q-27 (no se guarda en `config.json` un remoto con credenciales del `origin`), Q-28 (`owner/nombre` en minúsculas en esquemas, Repo de datos, núcleo y derivación) y Q-29 (se conserva el prefijo del `origin`, p. ej. `/git/`); revisión con 3 hallazgos arreglados; 223 tests.
+4. 2026-12-05 — H2: repo de datos y sincronización implementados (errors, git, lock, home, privacy, datarepo, esquema gvsd.data.1, cli con init), revisados por trozos y fusionados; 216 tests, cierre de escrituras simultáneas incluido.
+5. 2026-12-05 — H2: especificación `docs/design/h2-repo-datos.md`, ADR 0004 (escritura solo en el remoto, reintento rehaciendo la operación), «Repo de datos» en el glosario.
 
 ## Pendiente
 
