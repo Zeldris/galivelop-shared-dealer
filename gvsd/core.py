@@ -5,6 +5,7 @@ No toca git ni el disco: recibe diccionarios ya leídos y devuelve el estado y l
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
@@ -21,6 +22,9 @@ WRONG_REPO = "wrong_repo"
 NOT_PERSON = "not_person"
 WAITING = "waiting"
 INVALID_TRANSITION = "invalid_transition"
+DUPLICATE_ID = "duplicate_id"
+
+_VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
 
 PUBLISHED = "published"  # estado de un Anuncio: no tiene estados por Destino
 FINAL_REQUEST = frozenset({"closed", "rejected", "withdrawn"})
@@ -55,6 +59,32 @@ def parse_instant(text: Any) -> Optional[datetime]:
         return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ")
     except ValueError:
         return None
+
+
+def normalize_published(version: Any) -> Optional[str]:
+    """Una versión publicada (de una etiqueta del remoto): sin `v` inicial; `None` si no son números ASCII con puntos."""
+    if not isinstance(version, str):
+        return None
+    if version.startswith("v"):
+        version = version[1:]
+    return version if _VERSION.fullmatch(version) else None
+
+
+def _clean_versions(versions: Any) -> Dict[str, List[str]]:
+    """`versions` de quien llama, sin lo que no sea `repo -> versiones`; un `str` suelto cuenta como una versión."""
+    clean: Dict[str, List[str]] = {}
+    if not isinstance(versions, Mapping):
+        return clean
+    for repo, vs in versions.items():
+        if not isinstance(repo, str):
+            continue
+        if isinstance(vs, str):
+            vs = [vs]
+        elif not isinstance(vs, Iterable):
+            continue
+        found = [v for v in map(normalize_published, vs) if v is not None]
+        clean.setdefault(repo, []).extend(found)
+    return clean
 
 
 def version_key(version: str) -> Tuple[int, ...]:
@@ -129,7 +159,8 @@ def _is_met(wait: Optional[Mapping[str, str]], published: Mapping[str, Iterable[
 def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]]] = None) -> Result:
     """El estado de cada mensaje a partir de sus eventos, aplicados por `(at, id)` sea cual sea el orden de entrada."""
     result = Result()
-    published: Dict[str, List[str]] = {repo: list(vs) for repo, vs in (versions or {}).items()}
+    published = _clean_versions(versions)
+    seen_ids = set()
     valid: List[Dict[str, Any]] = []
     for ev in events:
         ident = ev.get("id") if isinstance(ev, dict) else None
@@ -143,7 +174,10 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
             result.ignored.append(Ignored(ident if isinstance(ident, str) else None,
                                           msg if isinstance(msg, str) else None, INVALID,
                                           "evento inválido: " + "; ".join(problems)))
+        elif ev["id"] in seen_ids:
+            result.ignored.append(Ignored(ev["id"], ev["message"], DUPLICATE_ID, "ya se leyó otro evento con el mismo id"))
         else:
+            seen_ids.add(ev["id"])
             valid.append(ev)
     valid.sort(key=lambda e: (e["at"], e["id"]))
     for ev in valid:
@@ -170,7 +204,9 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
             created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"))
         result.messages[msg.id] = msg
         if channel == "announcement":
-            published.setdefault(repo, []).append(data["version"])
+            announced = normalize_published(data["version"])
+            if announced is not None:
+                published.setdefault(repo, []).append(announced)
         return None
     if msg is None:
         return NO_CREATED, "el mensaje no tiene un `created` previo"

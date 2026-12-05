@@ -20,12 +20,11 @@ v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de vers
 
 ## Hecho (5 últimas)
 
-1. 2026-12-05 — H1: `gvsd/core.py` (`compute(events, versions)`: estados, Esperas de versión, eventos contradictorios e ignorados con motivo) y `tests/test_core.py`.
-2. 2026-12-05 — H1: arreglados 4 hallazgos leves de la revisión de esquemas e ids (validate no lanza con claves no str, rango de `format_instant`, Aviso sin `request_type` en el Buzón, tests de rechazo anidados).
-3. 2026-12-05 — H1: gart 0.2.0 (galivelop-artifacts `6ffa59d`) vendorizado en `gart/` con su test; esquemas `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` en `gvsd/schemas/`; `gvsd/schemas.py` (`validate`) y `gvsd/ids.py`.
-4. 2026-12-05 — PR #1 fusionado en `main` (`216f115`): flujo v0.10.1 y DDD inicial; creada `version/0.1.0`.
-5. 2026-12-05 — DDD inicial: repaso de los repos, dos rondas de preguntas (Q-1 a Q-18), glosario, ADR 0001-0003
-   y `docs/design/ddd.md`. Nombre: GVSDealer (Galivelop Share Dealer), prefijo `gvsd`.
+1. 2026-12-05 — H1: arreglados 6 hallazgos de la revisión del núcleo (versiones mal formadas, contrato de `versions`, `duplicate_id`, tests de orden de comprobaciones).
+2. 2026-12-05 — H1: `gvsd/core.py` (`compute(events, versions)`: estados, Esperas de versión, eventos contradictorios e ignorados con motivo) y `tests/test_core.py`.
+3. 2026-12-05 — H1: arreglados 4 hallazgos leves de la revisión de esquemas e ids (validate no lanza con claves no str, rango de `format_instant`, Aviso sin `request_type` en el Buzón, tests de rechazo anidados).
+4. 2026-12-05 — H1: gart 0.2.0 (galivelop-artifacts `6ffa59d`) vendorizado en `gart/` con su test; esquemas `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` en `gvsd/schemas/`; `gvsd/schemas.py` (`validate`) y `gvsd/ids.py`.
+5. 2026-12-05 — PR #1 fusionado en `main` (`216f115`): flujo v0.10.1 y DDD inicial; creada `version/0.1.0`.
 
 ## Pendiente
 

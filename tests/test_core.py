@@ -239,6 +239,66 @@ class Versions(unittest.TestCase):
         self.assertFalse(core.version_at_least("0.3.9", "0.4"))
 
 
+class MalformedVersions(unittest.TestCase):
+    W = {"repo": DEST, "version": "0.4"}
+
+    def status(self, versions):
+        return one([created(wait=self.W)], versions).effective_status
+
+    def test_v_prefix_counts(self):
+        self.assertEqual(self.status({DEST: ["v0.4"]}), "open")
+
+    def test_not_numeric_do_not_count_nor_raise(self):
+        for bad in ("0.4-rc1", "", "٣.1", "٩", "beta", "vv0.5", "v", "0..4", None, 5):
+            self.assertEqual(self.status({DEST: [bad]}), "waiting", bad)
+        self.assertEqual(self.status({DEST: ["0.4-rc1", "0.5"]}), "open")
+
+    def test_contract_of_versions(self):
+        self.assertEqual(self.status({DEST: "0.5"}), "open")  # un str suelto es una versión
+        self.assertEqual(self.status({DEST: "beta"}), "waiting")
+        self.assertEqual(self.status({DEST: None}), "waiting")
+        self.assertEqual(self.status({DEST: 7, 3: ["9"]}), "waiting")
+        self.assertEqual(self.status(["0.5"]), "waiting")
+        self.assertEqual(self.status("0.5"), "waiting")
+
+    def test_announcement_with_v(self):
+        ann = ev("created", 1, DEST, {"channel": "announcement", "title": "a", "version": "0.5"}, message=ulid())
+        self.assertEqual(one([created(wait=self.W), ann]).effective_status, "open")
+
+
+class DuplicateIds(unittest.TestCase):
+    def test_second_read_ignored(self):
+        first = ev("ack", 1, DEST, id="01ARZ3NDEKTSV4RRFFQ69G5FC0")
+        second = ev("withdraw", 0, ORIGIN, id="01ARZ3NDEKTSV4RRFFQ69G5FC0")
+        r = core.compute([created(), first, second])
+        self.assertEqual((r.messages[MSG].status, codes(r)), ("seen", [core.DUPLICATE_ID]))
+        r = core.compute([created(), second, first])
+        self.assertEqual((r.messages[MSG].status, codes(r)), ("withdrawn", [core.DUPLICATE_ID]))
+
+    def test_invalid_goes_first(self):
+        bad = ev("created", 0, ORIGIN, {"channel": "request"}, id="01ARZ3NDEKTSV4RRFFQ69G5FC1")
+        good = created()
+        good["id"] = bad["id"]
+        r = core.compute([bad, good])
+        self.assertEqual((codes(r), MSG in r.messages), ([core.INVALID], True))
+
+
+class CheckOrder(unittest.TestCase):
+    def test_ack_from_seen_or_accepted(self):
+        for pre in ([ev("ack", 1, DEST)], [ev("ack", 1, DEST), ev("accept", 2, DEST, actor="person")]):
+            r = core.compute([created()] + pre + [ev("ack", 5, DEST)])
+            self.assertEqual(codes(r), [core.INVALID_TRANSITION])
+
+    def test_agent_accept_by_origin_is_wrong_repo(self):
+        r = core.compute([created(), ev("ack", 1, DEST), ev("accept", 2, ORIGIN, actor="agent")])
+        self.assertEqual(codes(r), [core.WRONG_REPO])
+
+    def test_origin_ack_while_waiting_is_wrong_repo(self):
+        w = {"repo": DEST, "version": "9"}
+        r = core.compute([created(wait=w), ev("ack", 1, ORIGIN)])
+        self.assertEqual(codes(r), [core.WRONG_REPO])
+
+
 class Contradictions(unittest.TestCase):
     def base(self):
         return [created(), ev("ack", 1, DEST)]
