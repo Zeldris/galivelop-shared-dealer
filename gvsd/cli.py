@@ -1,4 +1,4 @@
-"""La CLI `gvsd`; en H2 solo `init` (`docs/design/h2-repo-datos.md`, «`gvsd init`»).
+"""La CLI `gvsd`: `init` (`docs/design/h2-repo-datos.md`) y los subcomandos de H3 (`docs/design/h3-cli.md`).
 
 Todo lo que se imprime pasa por `Redactor`: un remoto puede llevar una contraseña o un token (el `origin` de una
 sesión en la nube) y no sale en ninguna salida. `config.json` y el clon guardan el remoto entero, como git.
@@ -12,11 +12,11 @@ import os
 import re
 import subprocess
 import sys
-from typing import Callable, List, Mapping, Optional, Sequence, TextIO
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import git, home as homes, privacy
-from gvsd.datarepo import DataRepo
+from gvsd import context, git, home as homes, ids, ops, privacy
+from gvsd.datarepo import DataRepo, WriteResult
 from gvsd.errors import GvsdError
 
 GH = "gh"
@@ -129,6 +129,20 @@ class _Parser(argparse.ArgumentParser):
         raise GvsdError("usage", f"{message} ({self.format_usage().strip()})")
 
 
+def _common(*, read: bool) -> argparse.ArgumentParser:
+    """Las opciones de todos los subcomandos (`docs/design/h3-cli.md`, «Convenciones comunes»)."""
+    common = _Parser(add_help=False)
+    common.add_argument("--json", action="store_true", help="machine-readable output")
+    common.add_argument("--data", metavar="REMOTE", help="data repo: git URL, path or owner/name")
+    common.add_argument("--repo", metavar="REPO", help="the acting repo: owner/name or a short name "
+                                                       "(default: the origin of the current folder)")
+    common.add_argument("--via", metavar="TEXT", help=f"who writes (default: ${context.VIA_VARIABLE}, then "
+                                                      f"{context.DEFAULT_VIA})")
+    if read:
+        common.add_argument("--no-refresh", action="store_true", help="read the local clone without the network")
+    return common
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="gvsd", description="GVSDealer: messages between repos.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
@@ -137,7 +151,116 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--create", action="store_true",
                          help="if it does not answer and is on github.com, create it (private) with gh")
     command.add_argument("--json", action="store_true", help="machine-readable output")
+    command.set_defaults(run=_run_init)
+
+    repo = commands.add_parser("repo", help="the registered repos", description="The registered repos.")
+    repo_commands = repo.add_subparsers(dest="subcommand", required=True, metavar="subcommand")
+    add = repo_commands.add_parser("add", parents=[_common(read=False)], help="register a repo",
+                                   description="Register a repo (default: the acting one).")
+    add.add_argument("name", nargs="?", metavar="owner/name", help="the repo to register")
+    add.add_argument("--short", metavar="SHORT", help=f"its short name (default: the name without {ops.PREFIX})")
+    add.set_defaults(run=_run_repo_add)
+    listing = repo_commands.add_parser("list", parents=[_common(read=True)], help="list the registered repos",
+                                       description="List the registered repos.")
+    listing.set_defaults(run=_run_repo_list)
+
+    subscribe = commands.add_parser("subscribe", parents=[_common(read=False)],
+                                    help="receive the announcements of a repo",
+                                    description="Subscribe the acting repo to the announcements of another.")
+    subscribe.add_argument("target", metavar="repo", help="owner/name or short name of a registered repo")
+    subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
+    subscribe.set_defaults(run=_run_subscribe)
     return parser
+
+
+# Lo que devuelve cada orden: el documento de `--json` y las líneas de texto para personas.
+Output = Tuple[Dict[str, Any], List[str]]
+
+
+class _Call:
+    """Lo que necesita una orden además de sus opciones."""
+
+    def __init__(self, options: argparse.Namespace, repo: DataRepo, env: Optional[Mapping[str, str]],
+                 cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh) -> None:
+        self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
+
+
+def _run_init(call: _Call) -> Output:
+    document = init(call.repo, create=call.options.create, gh=call.gh)
+    lines = [f"gvsd: data repo {document['data']} ready: branch {document['branch']}, "
+             f"{'mark created' if document['created'] else 'mark already there'}, "
+             f"{'private' if document['private'] else 'privacy not checked'}",
+             f"gvsd: clone in {document['clone']}"]
+    if not document["stored"]:
+        lines.append("gvsd: not saved in config.json: it carries credentials and comes from origin, which gives it "
+                     "again on every command")
+    return document, lines
+
+
+def _written(result: Optional[WriteResult]) -> Dict[str, Any]:
+    """`commit` y `attempts` de una escritura; `null` si no hubo escritura (`Unchanged`)."""
+    return {"commit": result.commit if result else None, "attempts": result.attempts if result else None}
+
+
+def _run_repo_add(call: _Call) -> Output:
+    options = call.options
+    reference = options.name.strip() if options.name is not None else \
+        context.acting_reference(options.repo, call.cwd)
+    outcome: Dict[str, Any] = {}
+    try:
+        result = call.repo.write(ops.add_repo(reference, options.short, ids.now_instant(), outcome))
+    except ops.Unchanged as unchanged:
+        document = {"repo": unchanged.document["repo"], "short": unchanged.document["short"],
+                    "action": "unchanged", **_written(None)}
+        return document, [f"gvsd: {unchanged.message}: nothing written"]
+    registered = outcome["document"]
+    document = {"repo": registered["repo"], "short": registered["short"], "action": outcome["action"],
+                **_written(result)}
+    verb = "registered" if outcome["action"] == "added" else "changed the short name of"
+    return document, [f"gvsd: {verb} {registered['repo']} as {registered['short']} (commit {result.commit[:7]})"]
+
+
+def _run_repo_list(call: _Call) -> Output:
+    snapshot = call.repo.read(refresh=not call.options.no_refresh)
+    document = repos_document(snapshot.repos, snapshot.stale, snapshot.synced)
+    if snapshot.stale:
+        call.warn(f"could not refresh the data repo: showing the local copy synced at {snapshot.synced or 'never'}")
+    rows = [(entry["short"], entry["repo"], ", ".join(entry["subscriptions"]) or "-") for entry in document["repos"]]
+    if not rows:
+        return document, ["gvsd: no repos registered: run gvsd repo add"]
+    width = max(len(row[0]) for row in rows)
+    width_repo = max(len(row[1]) for row in rows)
+    return document, [f"{short:<{width}}  {name:<{width_repo}}  subscribed to: {subscriptions}"
+                      for short, name, subscriptions in rows]
+
+
+def repos_document(repos: Mapping[str, Mapping[str, Any]], stale: bool, synced: Optional[str]) -> Dict[str, Any]:
+    """El documento `gvsd.repos/1`: los Repos dados de alta, por nombre corto."""
+    ordered = sorted(repos.values(), key=lambda entry: (entry["short"], entry["repo"]))
+    document: Dict[str, Any] = {"kind": "gvsd.repos/1", "repos": [dict(entry) for entry in ordered]}
+    if stale:
+        document["stale"] = True
+        if synced:
+            document["synced"] = synced
+    return document
+
+
+def _run_subscribe(call: _Call) -> Output:
+    options = call.options
+    acting = context.acting_reference(options.repo, call.cwd)
+    outcome: Dict[str, Any] = {}
+    try:
+        result = call.repo.write(ops.subscribe(acting, options.target, options.remove, outcome))
+    except ops.Unchanged as unchanged:
+        document = {"repo": outcome["repo"], "subscription": outcome["target"], "action": "unchanged",
+                    "subscriptions": unchanged.document["subscriptions"], **_written(None)}
+        return document, [f"gvsd: {unchanged.message}: nothing written"]
+    changed = outcome["document"]
+    document = {"repo": outcome["repo"], "subscription": outcome["target"], "action": outcome["action"],
+                "subscriptions": changed["subscriptions"], **_written(result)}
+    verb = "unsubscribed" if options.remove else "subscribed"
+    preposition = "from" if options.remove else "to"
+    return document, [f"gvsd: {outcome['repo']} {verb} {preposition} {outcome['target']} (commit {result.commit[:7]})"]
 
 
 def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str]] = None,
@@ -159,23 +282,29 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         options = _parser().parse_args(args)
         repo = DataRepo.open(options.data, env=env, cwd=cwd, query=query, warn=warn)
         redact.learn(repo.remote)
-        document = init(repo, create=options.create, gh=gh)
+        folder = os.getcwd() if cwd is None else cwd
+        document, lines = options.run(_Call(options, repo, env, folder, warn, gh))
     except GvsdError as exc:
         return _fail(exc.code, redact(exc.message), as_json, out, err)
     except Exception as exc:  # `--json` promete un documento también ante un fallo no previsto
         return _fail("internal", redact(f"unexpected error: {type(exc).__name__}: {exc}"), as_json, out, err)
-    document = {key: redact(value) if isinstance(value, str) else value for key, value in document.items()}
     if options.json:
-        print(json.dumps(document), file=out)
+        print(json.dumps(_redacted(document, redact)), file=out)
     else:
-        mark = "mark created" if document["created"] else "mark already there"
-        checked = "private" if document["private"] else "privacy not checked"
-        print(f"gvsd: data repo {document['data']} ready: branch {document['branch']}, {mark}, {checked}\n"
-              f"gvsd: clone in {document['clone']}", file=out)
-        if not document["stored"]:
-            print("gvsd: not saved in config.json: it carries credentials and comes from origin, which gives it "
-                  "again on every command", file=out)
+        for line in lines:
+            print(redact(line), file=out)
     return 0
+
+
+def _redacted(value: Any, redact: Redactor) -> Any:
+    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {key: _redacted(item, redact) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redacted(item, redact) for item in value]
+    return value
 
 
 def _fail(code: str, message: str, as_json: bool, out: TextIO, err: TextIO) -> int:

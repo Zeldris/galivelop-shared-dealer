@@ -38,6 +38,7 @@ REPO = {"kind": "gvsd.repo/1", "repo": "zeldris/grun", "short": "grun", "added":
 ITEM = {"id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato", "status": "open",
         "role": "destination", "action": "ack", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t",
         "created": AT, "updated": AT, "replies": 0}
+REPOS = {"kind": "gvsd.repos/1", "repos": [REPO]}
 INBOX = {"kind": "gvsd.inbox/1", "repo": "zeldris/gart", "at": AT, "items": [ITEM]}
 
 
@@ -57,6 +58,17 @@ class SchemasTest(unittest.TestCase):
         notice = dict(ITEM, channel="notice", short="A-9g5fav")
         del notice["request_type"]
         self.assertEqual(schemas.validate(dict(INBOX, items=[notice])), [])
+
+    def test_repos(self):
+        self.assertEqual(schemas.validate(REPOS), [])
+        self.assertEqual(schemas.validate(dict(REPOS, repos=[])), [])
+        self.assertEqual(schemas.validate(dict(REPOS, stale=True, synced=AT)), [])
+        self.rejects(dict(REPOS, stale=False), "must be exactly true")
+        self.rejects(dict(REPOS, synced="ayer"), "does not match the expected format")
+        self.rejects(dict(REPOS, extra=1), 'unknown property "extra"')
+        self.rejects({"kind": "gvsd.repos/1"}, 'missing required property "repos"')
+        self.rejects(dict(REPOS, repos=[dict(REPO, short="Grun!")]), "/repos/0/short: does not match")
+        self.rejects(dict(REPOS, repos=[dict(REPO, kind="gvsd.repos/1")]), "must be exactly")
 
     def test_data_mark(self):
         mark = {"kind": "gvsd.data/1", "created": AT}
