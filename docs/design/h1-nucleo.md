@@ -83,8 +83,8 @@ cumple.
 ## Aviso y Anuncio
 
 - Aviso: `created` → `open`; `ack` (Destino) → `seen` (final); `withdraw` (Origen) desde `open` → `withdrawn`.
-- Anuncio: `created` y nada más; no tiene estado por Destino. Sus destinatarios son los Repos suscritos al Origen
-  (`gvsd.repo/1`). Un Anuncio con `version` cumple las Esperas de versión de ese Repo.
+- Anuncio: `created` y nada más; su estado es `published` y no tiene estado por Destino. Sus destinatarios son los
+  Repos suscritos al Origen (`gvsd.repo/1`). Un Anuncio con `version` cumple las Esperas de versión de ese Repo.
 
 ## Eventos contradictorios
 
@@ -94,6 +94,15 @@ cumple.
   el núcleo lo devuelve en una lista de ignorados con su motivo, para que `gvsd check` lo informe.
 - Un evento sin `created` previo de su mensaje, o con un `created` repetido, también se ignora con su motivo.
 - Un evento que no cumple `gvsd.event/1` no entra en el cálculo: se informa como inválido.
+- **(por defecto)** Un segundo evento con el mismo `id` que otro ya leído se ignora (`duplicate_id`).
+- **(por defecto)** Las comprobaciones van en este orden, y el motivo es el de la primera que falla: Canal permitido
+  (`channel_not_allowed`), estado final (`after_final`), Repo del papel (`wrong_repo`), actor `person`
+  (`not_person`), en espera (`waiting`), transición (`invalid_transition`). Así, el `ack` del Origen da `wrong_repo`
+  y el del Destino en espera, `waiting`; un `reply` de un tercero, `wrong_repo`; un `reply` en un Aviso o cualquier
+  evento tras el `created` de un Anuncio, `channel_not_allowed`; un `wait` fuera de `open`, `invalid_transition`.
+- **(por defecto)** La espera se evalúa al aplicar cada evento con los Anuncios ya aplicados en orden `(at, id)` y las
+  versiones que da quien llama (etiquetas del remoto, sin instante); el estado final de cada mensaje, con todo lo
+  publicado.
 
 ## Repo (`gvsd.repo/1`)
 
