@@ -11,3 +11,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
 - H3 B1 (leve): `datarepo._clear_locks` hace `unlink()` sin `missing_ok`: un candado de git que desaparece entre el glob y el borrado aborta la orden con `git`.
 - H3 B1 (leve, privacidad): un `url.<x>.pushInsteadOf` puede mandar el push del Repo de datos a otro owner sin que lo vea la comprobación (`git ls-remote --get-url` no lo aplica); resolver la URL de push del `origin` del clon (`git remote get-url --push`).
+- H3 B2+B3 (leve): `deliver --file` ignora el fallo de `git remote set-head origin --auto` (acaba en `not_pushed` aunque el archivo esté subido), no refresca un `origin/HEAD` viejo (rama por defecto renombrada) y `cat-file -e` acepta un directorio; resolver la rama con `ls-remote --symref origin HEAD` y exigir `blob`.
+- H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino.
+- H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
