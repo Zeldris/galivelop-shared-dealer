@@ -38,7 +38,8 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
   `owner/nombre` va **en minúsculas** (Q-28): los esquemas lo exigen (`repo`, `to`, `wait.repo`, `subscriptions`),
   así que el núcleo compara Repos con `==` sin más; quien recibe un `owner/nombre` escrito por una persona lo pasa a
   minúsculas antes de guardarlo (GitHub no distingue mayúsculas en él). Se exige en el esquema en vez de normalizar
-  al leer para que haya una sola grafía en disco y en `--json`.
+  al leer para que haya una sola grafía en disco y en `--json`. Las claves de las versiones publicadas que pasa quien
+  llama al núcleo sí se pasan a minúsculas al leerlas.
 
 ## Eventos (`gvsd.event/1`)
 

@@ -25,7 +25,9 @@ remoto sin conflicto, en un test con remoto local (un repo `--bare` en una carpe
   - `config.json`: `{"data": "<remoto>"}`, lo escribe `init`. Un remoto con credenciales (`usuario:contraseña@` en
     cualquier URL, o cualquier `usuario@` en una URL http/https: un token) sacado del `origin` (paso 4) **no se
     escribe** (Q-27): se vuelve a derivar del `origin` en cada orden y no queda en disco fuera de la configuración de
-    git. Uno dado a mano (`--data`, `GVSD_DATA`) se guarda tal cual.
+    git. Uno dado a mano (`--data`, `GVSD_DATA`) se guarda tal cual, salvo un `owner/nombre` corto cuyas credenciales
+    vienen del `origin` al completarlo: cuenta como sacado del `origin` (la resolución da fuente `origin`) y no se
+    guarda.
   - `clones/<nombre>-<hash>/`: el clon del Repo de datos, una **caché de gvsd**: se resetea al remoto en cada
     sincronización y nadie lo edita a mano. `<nombre>` es el último componente del remoto sin `.git` y `<hash>` los 8
     primeros hexadecimales del sha256 del remoto, para que dos Repos de datos no compartan clon. **(por defecto)**
@@ -37,6 +39,8 @@ remoto sin conflicto, en un test con remoto local (un repo `--bare` en una carpe
   4. el `origin` del Repo donde se ejecuta (`git remote get-url origin`) con su último componente cambiado por
      `gvsd-data` (o `gvsd-data.git` si acababa en `.git`): `git@github.com:zeldris/grun.git` →
      `git@github.com:zeldris/gvsd-data.git`. Así conserva protocolo, host y proxy, y la nube funciona sin configurar.
+     En una URL o scp con owner, el owner pasa a minúsculas (`.../Zeldris/grun` → `.../zeldris/gvsd-data`), en
+     cualquier host, igual que al completar `owner/nombre`: los dos caminos dan el mismo remoto, clon y candado.
 - `<remoto>` es una URL o ruta que `git` entienda y se usa tal cual. `owner/nombre` a secas se pasa a minúsculas
   (Q-28) y se completa poniéndolo en lugar de los dos últimos componentes de la ruta del `origin` del Repo actual,
   conservando protocolo, host, lo que haya antes (un proxy `http://proxy/git/z/grun` da `http://proxy/git/` +

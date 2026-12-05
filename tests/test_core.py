@@ -249,6 +249,9 @@ class MalformedVersions(unittest.TestCase):
     def status(self, versions):
         return one([created(wait=self.W)], versions).effective_status
 
+    def test_repo_keys_ignore_case(self):
+        self.assertEqual(self.status({DEST.upper(): ["0.4"]}), "open")
+
     def test_v_prefix_counts(self):
         self.assertEqual(self.status({DEST: ["v0.4"]}), "open")
 

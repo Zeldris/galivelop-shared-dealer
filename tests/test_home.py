@@ -190,6 +190,16 @@ class ResolveTest(TemporaryCase):
                 self.assertEqual(home.derive_remote(origin), expected)
 
 
+    def test_owner_case_matches_short_name(self):
+        for origin in ("https://github.com/Zeldris/grun", "git@github.com:Zeldris/grun.git",
+                       "http://u@127.0.0.1:81/git/Zeldris/grun"):
+            with self.subTest(origin=origin):
+                derived = home.derive_remote(origin)
+                self.assertEqual(derived, home.complete_short(origin, "zeldris/gvsd-data"))
+                self.assertEqual(home.clone_path(Path("/h"), derived),
+                                 home.clone_path(Path("/h"), home.complete_short(origin, "zeldris/gvsd-data")))
+
+
 class ClonePathTest(unittest.TestCase):
     def test_name_and_hash(self):
         remote = "git@github.com:z/gvsd-data.git"

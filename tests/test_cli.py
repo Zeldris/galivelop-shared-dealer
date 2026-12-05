@@ -253,6 +253,18 @@ class SecretsTest(CliTestCase):
         _, out, _ = self.run_cli("init", cwd=work)
         self.assertIn("not saved in config.json", out)
 
+    def test_short_name_completed_with_origin_token_is_not_stored(self):
+        self.github(WITH_TOKEN, exists=True)
+        work = self.root / "grun"
+        git.run("init", "-q", str(work))
+        git.run("remote", "add", "origin", WITH_TOKEN.replace("gvsd-data", "grun"), cwd=work)
+        self.assertFalse(self.succeeds("init", "--data", "acme/gvsd-data", cwd=work)["stored"])
+        self.assertEqual(self.config(), {})  # Q-27: el token viene del origin
+        self.env["GVSD_DATA"] = "acme/gvsd-data"
+        _, out, _ = self.run_cli("init", cwd=work)
+        self.assertIn("not saved in config.json", out)
+        self.assertEqual(self.config(), {})
+
     def test_origin_without_credentials_and_explicit_tokens_are_stored(self):
         self.github(WITH_TOKEN, exists=True)
         self.assertTrue(self.succeeds("init", "--data", WITH_TOKEN)["stored"])

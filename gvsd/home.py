@@ -96,9 +96,9 @@ def resolve(data: str | None = None, *, env: Mapping[str, str] | None = None, ho
     if data is not None:
         if not data.strip():
             raise GvsdError("no_data_repo", "--data is empty")
-        return complete_remote(data, cwd), "data"
+        return _given(data, cwd, "data")
     if env.get("GVSD_DATA", "").strip():
-        return complete_remote(env["GVSD_DATA"], cwd), "env"
+        return _given(env["GVSD_DATA"], cwd, "env")
     stored = read_config(home_dir(env) if home is None else home).get("data")
     if stored:
         return complete_remote(stored, cwd), "config"
@@ -110,6 +110,14 @@ def resolve(data: str | None = None, *, env: Mapping[str, str] | None = None, ho
         return derived, "origin"
     raise GvsdError("no_data_repo", "no data repo: pass --data <remote>, set GVSD_DATA, run gvsd init, "
                                     "or run gvsd inside a repo with an origin remote")
+
+
+def _given(remote: str, cwd: str, source: str) -> tuple[str, str]:
+    """Un `owner/nombre` corto que toma credenciales del `origin` cuenta como derivado: fuente `origin`, no se guarda."""
+    completed = complete_remote(remote, cwd)
+    if has_credentials(completed) and not has_credentials(remote.strip()):
+        return completed, "origin"
+    return completed, source
 
 
 def has_credentials(remote: str) -> bool:
@@ -140,8 +148,16 @@ def origin_url(cwd: str | os.PathLike) -> str | None:
 
 
 def derive_remote(origin: str) -> str | None:
-    """El `origin` con su último componente cambiado por `gvsd-data` (conserva protocolo, host y proxy)."""
+    """El `origin` con su último componente cambiado por `gvsd-data` (conserva protocolo, host y proxy).
+
+    En url y scp con owner, el owner va en minúsculas, como al completar `owner/nombre`: los dos caminos dan la
+    misma cadena, y con ella el mismo clon y candado.
+    """
     kind = _kind(origin)
+    if kind in ("url", "scp"):
+        owner = _owner(origin)
+        if owner is not None:
+            return complete_short(origin, f"{owner.lower()}/{DATA_NAME}")
     trimmed = origin.rstrip("/\\" if kind == "local" else "/")
     if kind == "url" and not urlsplit(trimmed).path.strip("/"):
         return None
@@ -151,6 +167,19 @@ def derive_remote(origin: str) -> str | None:
     if not match:
         return None
     return trimmed[:match.start()] + DATA_NAME + (".git" if match.group().endswith(".git") else "")
+
+
+def _owner(origin: str) -> str | None:
+    """El penúltimo componente de la ruta de un `origin` url o scp con host, o `None`."""
+    if _kind(origin) == "url":
+        parts = urlsplit(origin)
+        if not parts.netloc or parts.scheme == "file":
+            return None
+        path = parts.path
+    else:
+        path = origin[len(_SCP_HOST.match(origin).group()):]
+    components = [c for c in path.split("/") if c]
+    return components[-2] if len(components) >= 2 else None
 
 
 def clone_name(remote: str) -> str:
