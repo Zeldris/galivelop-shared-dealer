@@ -1,0 +1,35 @@
+<!-- galivelop-workflow v0.10.1 -->
+# Bitácora (traspaso)
+
+> Léela entera al empezar cualquier sesión. Lo que no está subido no existe: commit + push en cada punto estable,
+> con esta bitácora actualizada en el mismo commit. El flujo nunca la sobrescribe una vez creada.
+
+## Estado actual
+
+| Campo | Valor |
+|---|---|
+| **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
+| **Fase / tarea** | Fase 0: instalar Galivelop-workflow v0.10.1 (hecho en esta rama); fase 1, DDD inicial, pendiente |
+| **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
+| **Siguiente paso** | Abrir una sesión nueva desde el proyecto y redactar el DDD inicial (`docs/design/`): dominio de canales y peticiones entre repos, instalador y vista de gestión, integración como herramienta del ADE |
+| **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
+
+## Para la próxima publicación
+
+PR `chore/gw-init` → `main` con el flujo instalado. Flujo de ramas acordado tras el DDD: rama de trabajo → PR → rama de versión → PR → `main`.
+
+## Hecho (5 últimas)
+
+1. 2026-12-05 — Repo creado (público, `Zeldris/galivelop-shared-dealer`), `main` con README vacío y Galivelop-workflow
+   v0.10.1 aplicado con `/gw-init` (licencia MIT + CC BY-NC-SA 4.0).
+
+## Pendiente
+
+Lo pendiente está en [`docs/records/pending.md`](records/pending.md); se añade y se quita allí.
+
+## Comprobar el estado
+
+- Últimos commits: `git fetch origin <rama> && git log --oneline -5 origin/<rama>`.
+- El check: `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`.
+- Flujo bien montado: `python3 .claude/gw/scripts/doctor.py`.
+- Estado de la bitácora tal como lo recibe una sesión nueva: `python3 .claude/gw/scripts/recover.py --state`.
