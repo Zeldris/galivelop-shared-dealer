@@ -68,6 +68,30 @@ class AliasTest(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "public_repo")
                 self.assertIsNone(privacy.check("gl:zeldris/gvsd-data", never))
 
+    def test_alias_of_a_github_remote_is_the_one_checked(self):
+        import tempfile
+        queried = []
+
+        def query(url, headers, timeout):
+            queried.append(url)
+            return (200, PUBLIC_BODY) if "/acme-public/" in url else (404, b"")
+        remote = "https://github.com/acme/gvsd-data"
+        with tempfile.TemporaryDirectory() as folder:
+            config = os.path.join(folder, "gitconfig")
+            with open(config, "w") as handle:
+                handle.write('[url "https://github.com/acme-public/"]\n insteadOf = https://github.com/acme/\n'
+                             '[url "/srv/mirror/"]\n insteadOf = https://github.com/mirrored/\n')
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1",
+                                              "HOME": folder, "XDG_CONFIG_HOME": folder}):
+                self.assertEqual(privacy.check(remote, query), privacy.PUBLIC)
+                self.assertEqual(queried, [f"{privacy.API}acme-public/gvsd-data"])
+                with self.assertRaises(GvsdError) as caught:
+                    privacy.require_private(remote, strict=True, query=query)
+                self.assertEqual(caught.exception.code, "public_repo")
+                self.assertIn(remote, caught.exception.message)  # el mensaje nombra el remoto dado
+                # Un alias que saca el remoto de GitHub: git no sube a GitHub, no hay consulta.
+                self.assertIsNone(privacy.check("https://github.com/mirrored/gvsd-data", never))
+
     def test_deeply_nested_json_is_unknown(self):
         body = b"[" * 100000 + b"]" * 100000
         self.assertEqual(privacy.check(REMOTE, answer(200, body)), privacy.UNKNOWN)

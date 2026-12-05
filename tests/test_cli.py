@@ -71,6 +71,10 @@ class CliTestCase(base.DataRepoTestCase):
         """git lleva `url` a una carpeta local: un remoto «de GitHub» sin red. Devuelve la orden que lo crea."""
         target = self.root / "hub.git"
         git.run("config", "--global", f"url.{target}.insteadOf", url)
+        # El alias solo evita la red: la comprobación de privacidad tiene que ver la URL de GitHub.
+        patcher = mock.patch.object(datarepo.privacy, "resolve_alias", side_effect=lambda remote: remote)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         def make():
             self.bare("hub.git")

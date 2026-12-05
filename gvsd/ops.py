@@ -31,9 +31,20 @@ class Unchanged(Exception):
 
 
 def default_short(repo: str) -> str:
-    """El nombre corto por defecto: el nombre sin el prefijo `galivelop-`, en minúsculas."""
+    """El nombre corto por defecto: el nombre sin el prefijo `galivelop-`, en minúsculas, ajustado al esquema.
+
+    Lo que el esquema no admite (el `.` de `foo.js`) pasa a `-`, se quita lo que no sea letra o cifra al principio y
+    se recorta a 40 sin dejar un `-` al final del corte. Si no queda un corto válido, `usage`: hay que pasar `--short`.
+    """
     name = repo.split("/", 1)[1].lower()
-    return name[len(PREFIX):] if name.startswith(PREFIX) and len(name) > len(PREFIX) else name
+    if name.startswith(PREFIX) and len(name) > len(PREFIX):
+        name = name[len(PREFIX):]
+    short = re.sub(r"[^a-z0-9_-]", "-", name).lstrip("-_")
+    if len(short) > _MAX_SHORT:
+        short = short[:_MAX_SHORT].rstrip("-")
+    if not _SHORT.fullmatch(short):
+        raise GvsdError("usage", f"{repo} gives no usable short name: pass one with --short")
+    return short
 
 
 def check_short(short: str) -> str:

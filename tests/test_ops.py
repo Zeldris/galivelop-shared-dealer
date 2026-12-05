@@ -43,6 +43,20 @@ class AddRepoTest(OpsTestCase):
             with self.subTest(repo=repo):
                 self.assertEqual(ops.default_short(repo.lower()), short)
 
+    def test_default_short_fits_the_schema(self):
+        long_name = "x" * 39 + "-yz" + "w" * 10
+        for repo, short in (("acme/foo.js", "foo-js"), ("acme/galivelop-site.io", "site-io"),
+                            ("acme/galivelop-.x", "x"), (f"acme/{long_name}", "x" * 39)):
+            with self.subTest(repo=repo):
+                self.add(repo)
+                self.assertEqual(self.docs()[repo]["short"], short)
+                self.assertEqual(self.outcome["action"], "added")
+
+    def test_no_usable_default_short_asks_for_one(self):
+        message = self.refused("usage", self.add, "acme/galivelop-._")
+        self.assertIn("pass one with --short", message)
+        self.assertEqual(self.docs(), {})
+
     def test_first_registration(self):
         result = self.add("Acme/Galivelop-Grun")
         self.assertEqual(result.paths, ("repos/acme__galivelop-grun.json",))
@@ -104,7 +118,6 @@ class AddRepoTest(OpsTestCase):
         for short in ("a.b", "-x", "a b", "x" * 41, ""):
             with self.subTest(short=short):
                 self.refused("usage", self.add, "acme/grun", short)
-        self.refused("usage", self.add, "acme/foo.bar")  # el corto por defecto no cumple el esquema
         self.add("acme/foo.bar", "foobar")
         self.assertEqual(sorted(self.docs()), ["acme/foo.bar", "acme/gart"])
 

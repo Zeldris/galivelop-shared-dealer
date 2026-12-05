@@ -524,6 +524,29 @@ class NetworkAndCloneTest(DataRepoTestCase):
         with mock.patch.object(Path, "write_text", side_effect=PermissionError("denied")):
             self.assertIn("denied", self.fails("git", repo._mark_synced))
 
+    def test_sync_mark_failing_after_the_push_only_warns(self):
+        warnings = []
+        self.ready()
+        repo = self.open(warn=warnings.append)
+        before = self.remote_head()
+        original = Path.write_text
+
+        def write_text(path, *args, **kwargs):
+            # Disco lleno solo para la marca y solo cuando el commit ya está en el remoto.
+            if path.name == datarepo._SYNCED and self.remote_head() != before:
+                raise OSError(28, "No space left on device")
+            return original(path, *args, **kwargs)
+        doc = event()
+        with mock.patch.object(Path, "write_text", write_text):
+            result = repo.write(adds(doc))
+        self.assertEqual((result.commit, result.paths), (self.remote_head(), (path_of(doc),)))
+        self.assertNotEqual(result.commit, before)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("the write reached the data repo", warnings[0])
+        self.assertIn("No space left", warnings[0])
+        self.assertEqual(self.open("b").read().events, [doc])
+        self.assert_clone_equals_remote(repo)
+
     def test_no_clone_and_nothing_to_read(self):
         self.ready("a")
         self.assertIn("no local clone", self.fails("network", self.open("b").read, refresh=False))
@@ -692,6 +715,10 @@ class PrivacyTest(DataRepoTestCase):
     def setUp(self):
         super().setUp()
         (self.root / ".gitconfig").write_text(f'[url "{self.remote}"]\n insteadOf = {self.URL}\n')
+        # El alias solo evita la red: la comprobación tiene que ver la URL de GitHub, no el `--bare` al que lleva.
+        patcher = mock.patch.object(datarepo.privacy, "resolve_alias", side_effect=lambda remote: remote)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.warnings, self.queries = [], []
 
     def github(self, status, home="a"):

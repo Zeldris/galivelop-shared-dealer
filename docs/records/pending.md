@@ -6,3 +6,7 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 
 - H2 (Q-26, resto): la primera escritura real de gvsd en el Repo de datos desde la nube (en H2 solo se comprobó el permiso con `git push --dry-run`); se ve con la primera orden de H3 que escriba.
 - H2: el candado con `msvcrt` y los nombres de archivo del Repo de datos en Windows; lo comprueba la persona en H6, con el instalador.
+- H3 B1 (leve): `context.parse_repo` acepta `owner/nombre.git` como un Repo distinto de `owner/nombre` (el `origin` quita `.git`); quitar `.git` o rechazarlo.
+- H3 B1 (leve): `gvsd repo add ""` llega a `resolve_repo` y da `unknown_repo` en vez de `usage`; y con nombre y `--repo` a la vez, `--repo` se ignora sin aviso.
+- H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
+- H3 B1 (leve): `datarepo._clear_locks` hace `unlink()` sin `missing_ok`: un candado de git que desaparece entre el glob y el borrado aborta la orden con `git`.

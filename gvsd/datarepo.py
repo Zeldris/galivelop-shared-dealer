@@ -12,6 +12,7 @@ import random
 import re
 import shutil
 import stat
+import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -240,7 +241,11 @@ class DataRepo:
             if not self._push(commit, base):
                 self._restore()
                 return None
-            self._mark_synced()
+            try:
+                self._mark_synced()
+            except GvsdError as exc:
+                # El commit ya está en el remoto: un fallo aquí no puede decir «no se escribió» (reintentar duplicaría).
+                self._notify(f"the write reached the data repo, but {exc.message}")
             return WriteResult(commit, paths, attempt)
         except BaseException:
             self._restore_quietly()
@@ -419,6 +424,13 @@ class DataRepo:
             config = [f"core.hooksPath={homes.hooks_path(self.home)}", "push.gpgsign=false", *git.NO_MAINTENANCE]
         return git.run(f"--git-dir={clone / '.git'}", f"--work-tree={clone}", *args, cwd=clone, config=config,
                        check=check, timeout=timeout)
+
+    def _notify(self, message: str) -> None:
+        """Un aviso: al `warn` del DataRepo o, sin él, a stderr como los de `privacy`."""
+        if self._warn is not None:
+            self._warn(message)
+        else:
+            print(f"gvsd: warning: {message}", file=sys.stderr)
 
     def _require_private(self, *, strict: bool) -> Optional[bool]:
         options = {} if self._warn is None else {"warn": self._warn}

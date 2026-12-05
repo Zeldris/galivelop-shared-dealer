@@ -95,15 +95,13 @@ def resolve_alias(remote: str) -> str:
 def check(remote: str, query: Query = http_get) -> str | None:
     """`public`, `private` (o inexistente: lo distingue el clon) o `unknown`; `None`, sin consulta, si no es de GitHub.
 
-    Un alias `insteadOf` que lleve a GitHub cuenta como GitHub: se comprueba el remoto y, si no es de GitHub, el
-    que resulta de aplicar los alias.
+    Se comprueba el remoto que usará git, con los alias `insteadOf` aplicados, aunque el dado ya sea de GitHub: un
+    alias puede llevar `github.com/acme/x` a otro owner, y entonces la consulta por el original diría lo que no es.
     """
-    if github_path(remote) is None:
-        resolved = resolve_alias(remote)
-        if github_path(resolved) is None:
-            return None
-        remote = resolved
-    repo = github_repo(remote)
+    resolved = resolve_alias(remote)
+    if github_path(resolved) is None:
+        return None
+    repo = github_repo(resolved)
     if repo is None:
         return UNKNOWN
     try:
