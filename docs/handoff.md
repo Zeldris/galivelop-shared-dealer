@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
-| **Fase / tarea** | Fase 1, DDD inicial (F1): **redactado** en [`docs/design/ddd.md`](design/ddd.md), con [`GLOSSARY.md`](../GLOSSARY.md), ADR [0001](adr/0001-almacen-en-repo-git-de-datos.md), [0002](adr/0002-mensajes-como-eventos-inmutables.md) y [0003](adr/0003-app-en-freya-sin-tauri.md) y las preguntas Q-1 a Q-18 contestadas. Pendiente que la persona lo lea y confirme las «decisiones tomadas por defecto» del §7 |
+| **Fase / tarea** | Fase 1, DDD inicial (F1): **hecho** ([`docs/design/ddd.md`](design/ddd.md)); la persona dio el visto bueno al §7 (2026-12-05). Fases antes de `main` para el PR de `chore/gw-init`: 1 revisión hecha (sin código propio, `Findings: 0`); 2 retro y gasto escritos en [`retro-2026-12-05-ddd-inicial.md`](records/retro-2026-12-05-ddd-inicial.md), **pendientes de la decisión de la persona** (P1-P3 y tres propuestas al flujo) |
 | **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
-| **Siguiente paso** | Que la persona revise el DDD (sobre todo el §7); con su visto bueno, las tres fases antes de `main` y PR de `chore/gw-init` (flujo + DDD); luego crear la rama de versión 0.1 y empezar H1 (fijar el check del proyecto antes) |
+| **Siguiente paso** | Apuntar la decisión de la persona en el `**Estado:**` de la retro y aplicar lo aprobado; luego `reviewed.sh`, push, descripción del PR con la skill `pr` y crear el PR `chore/gw-init` → `main` (fusionar solo con CI en verde y confirmación de la persona). Después, rama de versión 0.1 y H1 |
 | **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
 
 ## Para la próxima publicación
