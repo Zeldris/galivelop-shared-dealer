@@ -237,3 +237,57 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: lo comprueba la persona al cerrar H2, abriendo una sesión en la nube en este repo y clonando el repo de datos privado con python3 -m gvsd; si la nube no tiene credenciales para un segundo repo privado, se replantea el ADR 0001 antes de H3. Se apunta como pendiente
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-27
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: Si el remoto lleva un token, gvsd init lo guarda en config.json: ¿se guarda cuando sale del origin?
+- Recommendation: No guardar en config.json un remoto con credenciales sacado del origin; se vuelve a calcular en cada orden
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-28
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Pasamos owner/nombre a minúsculas?
+- Recommendation: Normalizar owner/nombre a minúsculas
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-29
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: Con un proxy …/git/o/r, completar owner/nombre pierde /git/: ¿se conserva?
+- Recommendation: Conservar /git/: al completar owner/nombre se sustituyen los dos últimos componentes del origin
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-30
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: Un config.json roto da no_data_repo y a/b se lee como owner/nombre: ¿se deja así?
+- Recommendation: Dejarlo así
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-31
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Borrar de GitHub las ramas ya fusionadas agent/H2-base, agent/H2-datarepo y agent/H2-init?
+- Recommendation: Borrarlas
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-32
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Cuándo se abre el PR de claude/h2-repo-datos a version/0.1.0?
+- Recommendation: Después de la comprobación en la nube (Q-26)
+- Answer: ok
+- Answered: 2026-12-05
