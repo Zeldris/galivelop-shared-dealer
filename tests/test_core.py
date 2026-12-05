@@ -125,6 +125,10 @@ class Ignored(unittest.TestCase):
         self.assertEqual(codes(r), [core.INVALID, core.NO_CREATED])
         self.assertIn("date", r.ignored[0].text)
 
+    def test_ulid_over_48_bits(self):
+        r = core.compute([ev("created", 0, ORIGIN, REQ, message="Z" * 26), ev("ack", 1, DEST, id="Z" * 26)])
+        self.assertEqual((codes(r), r.messages), ([core.INVALID, core.INVALID], {}))
+
     def test_not_a_document(self):
         r = core.compute(["x", None])
         self.assertEqual(codes(r), [core.INVALID, core.INVALID])

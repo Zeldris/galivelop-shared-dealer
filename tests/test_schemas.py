@@ -63,6 +63,12 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(doc, kind="gvsd.nope/1"), "unknown kind")
         self.rejects([], "must be an object")
 
+    def test_ulid_over_48_bits_rejected(self):
+        for field in ("message", "id"):
+            self.rejects(event("ack", {}, **{field: "Z" * 26}), "does not match the expected format")
+        self.assertEqual(schemas.validate(event("ack", {}, id="7" + "Z" * 25)), [])
+        self.rejects(dict(INBOX, items=[dict(ITEM, id="8" + "0" * 25)]), "does not match the expected format")
+
     def test_event_rejections(self):
         self.rejects(event("explode", {}), "must be one of")
         self.rejects(event("created", {"channel": "request", "to": "zeldris/gart", "title": "t"}),

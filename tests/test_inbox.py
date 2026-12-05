@@ -95,6 +95,25 @@ class InboxTest(unittest.TestCase):
                   + msg([ev("created", 2, ORIGIN, NOTICE)], b))
         self.assertEqual([i["id"] for i in build(events, DEST)["items"]], [c, b, a])
 
+    def test_writes_to_itself(self):
+        mine = dict(REQ, to=ORIGIN)
+
+        def mk(*rest):
+            return [ev("created", 0, ORIGIN, mine)] + list(rest)
+        self.assertEqual(self.only(mk(), ORIGIN)["role"], "destination")
+        own = [ev("ack", 1, ORIGIN), ev("accept", 2, ORIGIN, actor="person"),
+               ev("deliver", 3, ORIGIN, {"delivery": {"file": "a"}})]
+        self.assertEqual(self.only(mk(*own[:2]), ORIGIN)["role"], "destination")
+        item = self.only(mk(*own), ORIGIN)
+        self.assertEqual((item["role"], item["action"]), ("origin", "close"))
+        self.assertEqual(len(build(mk(*own), ORIGIN)["items"]), 1)
+
+    def test_withdrawn_notice_not_listed(self):
+        events = [ev("created", 0, ORIGIN, NOTICE), ev("withdraw", 1, ORIGIN)]
+        self.assertEqual(core.compute(events).messages[self.M].status, "withdrawn")
+        for repo in (DEST, ORIGIN):
+            self.assertIsNone(self.only(events, repo))
+
     def test_only_this_repo(self):
         other = ulid()
         events = [created()] + msg([ev("created", 1, ORIGIN, dict(REQ, to=OTHER))], other)
