@@ -74,7 +74,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 | Orden | Qué hace |
 |---|---|
-| `repo add [<owner/nombre>] [--short <corto>]` | da de alta el Repo (sin argumento, el que actúa); `--short` por defecto **(por defecto)** el nombre sin el prefijo `galivelop-` (`galivelop-grun` → `grun`), en minúsculas. Ya dado de alta con el mismo corto: no escribe nada y lo dice; con otro corto, lo cambia. Corto usado por otro Repo: `duplicate` |
+| `repo add [<owner/nombre>] [--short <corto>]` | da de alta el Repo (sin argumento, el que actúa); `--short` por defecto **(por defecto)** el nombre sin el prefijo `galivelop-` (`galivelop-grun` → `grun`), en minúsculas y ajustado al esquema (lo no admitido pasa a `-`, `foo.js` → `foo-js`; hasta 40; si no queda uno válido, `usage` pide `--short`). Ya dado de alta con el mismo corto: no escribe nada y lo dice; con otro corto, lo cambia. Corto usado por otro Repo: `duplicate` |
 | `repo list` | los Repos dados de alta: `repo`, `short`, `added`, `subscriptions` |
 | `subscribe <repo>` / `subscribe --remove <repo>` | añade o quita una Suscripción del Repo que actúa a los Anuncios de `<repo>` (dado de alta) |
 

@@ -10,3 +10,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H3 B1 (leve): `gvsd repo add ""` llega a `resolve_repo` y da `unknown_repo` en vez de `usage`; y con nombre y `--repo` a la vez, `--repo` se ignora sin aviso.
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
 - H3 B1 (leve): `datarepo._clear_locks` hace `unlink()` sin `missing_ok`: un candado de git que desaparece entre el glob y el borrado aborta la orden con `git`.
+- H3 B1 (leve, privacidad): un `url.<x>.pushInsteadOf` puede mandar el push del Repo de datos a otro owner sin que lo vea la comprobación (`git ls-remote --get-url` no lo aplica); resolver la URL de push del `origin` del clon (`git remote get-url --push`).
