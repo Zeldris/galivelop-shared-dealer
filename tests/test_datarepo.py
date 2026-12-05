@@ -654,7 +654,7 @@ class PrivacyTest(DataRepoTestCase):
     def github(self, status, home="a"):
         def query(url, headers, timeout):
             self.queries.append(url)
-            return status
+            return status, b'{"private": false}' if status == 200 else b""
         return self.open(home, remote=self.URL, query=query, warn=self.warnings.append)
 
     def test_public_is_never_used(self):

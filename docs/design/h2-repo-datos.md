@@ -136,9 +136,10 @@ espera de hasta 30 s; si no llega, error `locked`. Entre máquinas, el push seri
 
 - Solo para remotos de `github.com` (`https://github.com/…`, `git@github.com:…`, `ssh://git@github.com/…`); los demás
   (rutas locales, proxies) no se comprueban.
-- Consulta anónima `GET https://api.github.com/repos/<owner>/<nombre>` (sin token; `User-Agent: gvsd`), con tiempo
-  límite de 10 s:
-  - `200`: el repo es **público** → error `public_repo`, gvsd no lo usa;
+- Consulta `GET https://api.github.com/repos/<owner>/<nombre>` (gvsd no pone token; `User-Agent: gvsd`), con tiempo
+  límite de 10 s. Un proxy puede añadir credenciales (el de las sesiones en la nube lo hace), así que un `200` no basta:
+  - `200`: se lee `private` del JSON: `false`, **público** → error `public_repo`, gvsd no lo usa; `true`, privado →
+    sigue; sin ese campo, desconocido;
   - `404`: privado (o inexistente: el clon lo distingue) → sigue;
   - otra respuesta o sin red: **desconocido**.
 - `init` falla con `privacy_unknown` si es desconocido. Un clon nuevo hecho sin `init` (la primera orden en un

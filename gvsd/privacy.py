@@ -1,8 +1,13 @@
-"""Comprobar que el Repo de datos no es público: consulta anónima a la API de GitHub, solo para `github.com`."""
+"""Comprobar que el Repo de datos no es público: consulta a la API de GitHub, solo para `github.com`.
+
+La consulta sale sin credenciales, pero un proxy puede añadirlas (el de las sesiones en la nube): por eso un 200 no
+basta para darlo por público y se lee el campo `private` de la respuesta.
+"""
 
 from __future__ import annotations
 
 import http.client
+import json
 import re
 import sys
 import urllib.error
@@ -22,18 +27,20 @@ _HOSTS = {"github.com", "www.github.com", "ssh.github.com"}
 _SCHEMES = {"https", "http", "ssh", "git", "git+ssh", "ssh+git"}
 _COMPONENT = re.compile(r"(?!\.\.?$)[A-Za-z0-9_.-]+")
 
-# (url, cabeceras, tiempo límite) -> estado HTTP; lanza OSError si no hay respuesta.
-Query = Callable[[str, Mapping[str, str], float], int]
+MAX_BODY = 1 << 20
+
+# (url, cabeceras, tiempo límite) -> (estado HTTP, cuerpo); lanza OSError si no hay respuesta.
+Query = Callable[[str, Mapping[str, str], float], "tuple[int, bytes]"]
 
 
-def http_status(url: str, headers: Mapping[str, str], timeout: float) -> int:
+def http_status(url: str, headers: Mapping[str, str], timeout: float) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers=dict(headers), method="GET")
     try:
         with urllib.request.build_opener().open(request, timeout=timeout) as response:
-            return response.status
+            return response.status, response.read(MAX_BODY)
     except urllib.error.HTTPError as exc:
         exc.close()
-        return exc.code
+        return exc.code, b""
 
 
 def github_path(remote: str) -> str | None:
@@ -81,10 +88,27 @@ def check(remote: str, query: Query = http_status) -> str | None:
     if repo is None:
         return UNKNOWN
     try:
-        status = query(f"{API}{repo[0]}/{repo[1]}", dict(HEADERS), TIMEOUT)
+        status, body = query(f"{API}{repo[0]}/{repo[1]}", dict(HEADERS), TIMEOUT)
     except (OSError, http.client.HTTPException, ValueError):
         return UNKNOWN
-    return {200: PUBLIC, 404: PRIVATE}.get(status, UNKNOWN)
+    if status == 404:
+        return PRIVATE
+    if status != 200:
+        return UNKNOWN
+    return _visibility(body)
+
+
+def _visibility(body: bytes) -> str:
+    """El campo `private` de la respuesta: un 200 llega también con un proxy que pone credenciales."""
+    try:
+        flag = json.loads(body).get("private")
+    except (ValueError, AttributeError):
+        return UNKNOWN
+    if flag is True:
+        return PRIVATE
+    if flag is False:
+        return PUBLIC
+    return UNKNOWN
 
 
 def _warn(message: str) -> None:

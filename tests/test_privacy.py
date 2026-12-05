@@ -10,10 +10,12 @@ from gvsd import privacy
 from gvsd.errors import GvsdError
 
 REMOTE = "git@github.com:zeldris/gvsd-data.git"
+PUBLIC_BODY = b'{"private": false}'
+PRIVATE_BODY = b'{"private": true}'
 
 
-def answer(status):
-    return lambda url, headers, timeout: status
+def answer(status, body=b""):
+    return lambda url, headers, timeout: (status, body)
 
 
 def broken(exception):
@@ -58,7 +60,7 @@ class CheckTest(unittest.TestCase):
 
         def query(url, headers, timeout):
             calls.append((url, headers, timeout))
-            return 404
+            return 404, b""
 
         self.assertEqual(privacy.check("https://x-token@github.com/zeldris/gvsd-data.git", query), privacy.PRIVATE)  # gw-allow-private: URL de ejemplo
         url, headers, timeout = calls[0]
@@ -70,7 +72,7 @@ class CheckTest(unittest.TestCase):
         for status, expected in ((200, "public"), (404, "private"), (403, "unknown"), (429, "unknown"),
                                  (500, "unknown"), (301, "unknown"), (204, "unknown")):
             with self.subTest(status=status):
-                self.assertEqual(privacy.check(REMOTE, answer(status)), expected)
+                self.assertEqual(privacy.check(REMOTE, answer(status, PUBLIC_BODY)), expected)
 
     def test_no_network(self):
         for exception in (urllib.error.URLError("down"), TimeoutError(), ConnectionResetError(),
@@ -83,11 +85,20 @@ class RequireTest(unittest.TestCase):
     def test_public_always_fails(self):
         for strict in (True, False):
             with self.assertRaisesRegex(GvsdError, "is public") as caught:
-                privacy.require_private(REMOTE, strict=strict, query=answer(200))
+                privacy.require_private(REMOTE, strict=strict, query=answer(200, PUBLIC_BODY))
             self.assertEqual(caught.exception.code, "public_repo")
 
     def test_private(self):
         self.assertIs(privacy.require_private(REMOTE, strict=True, query=answer(404)), True)
+
+    def test_private_seen_with_credentials(self):
+        """Con un proxy que pone credenciales, un repo privado responde 200: decide el campo `private`."""
+        self.assertIs(privacy.require_private(REMOTE, strict=True, query=answer(200, PRIVATE_BODY)), True)
+
+    def test_200_without_private_field_is_unknown(self):
+        for body in (b"", b"not json", b"[]", b'{"name": "gvsd-data"}', b'{"private": "yes"}'):
+            with self.subTest(body=body):
+                self.assertEqual(privacy.check(REMOTE, answer(200, body)), privacy.UNKNOWN)
 
     def test_unknown(self):
         with self.assertRaisesRegex(GvsdError, "cannot tell") as caught:
@@ -101,9 +112,11 @@ class RequireTest(unittest.TestCase):
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.seen.append(dict(self.headers))
+        body = PUBLIC_BODY
         self.send_response(int(self.path.strip("/")))
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
@@ -121,8 +134,9 @@ class HttpStatusTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         base = f"http://127.0.0.1:{server.server_port}/"
         with mock.patch.dict(os.environ, dict(no_proxy="*", NO_PROXY="*")):
-            for status in (200, 404, 503):
-                self.assertEqual(privacy.http_status(base + str(status), privacy.HEADERS, 5), status)
+            self.assertEqual(privacy.http_status(base + "200", privacy.HEADERS, 5), (200, PUBLIC_BODY))
+            for status in (404, 503):
+                self.assertEqual(privacy.http_status(base + str(status), privacy.HEADERS, 5), (status, b""))
         self.assertEqual(server.seen[0]["User-Agent"], "gvsd")
         self.assertNotIn("Authorization", server.seen[0])
 

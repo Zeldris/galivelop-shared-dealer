@@ -42,7 +42,7 @@ class CliTestCase(base.DataRepoTestCase):
 
     def query(self, url, headers, timeout):
         self.queries.append(url)
-        return self.status
+        return self.status, b'{"private": false}' if self.status == 200 else b""
 
     def run_cli(self, *args, cwd=None):
         out, err = io.StringIO(), io.StringIO()
