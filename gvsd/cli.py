@@ -15,7 +15,7 @@ import sys
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import context, git, home as homes, ids, ops, privacy, views
+from gvsd import context, delivery, git, home as homes, ids, ops, privacy, versions, views
 from gvsd.datarepo import DataRepo, WriteResult
 from gvsd.errors import GvsdError
 
@@ -171,6 +171,7 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
     subscribe.set_defaults(run=_run_subscribe)
     _add_message_commands(commands)
+    _add_delivery_commands(commands)
     return parser
 
 
@@ -214,6 +215,25 @@ def _add_message_commands(commands: Any) -> None:
     wait.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     wait.add_argument("until", metavar="REPO@VERSION", help="the repo and the version, like grun@0.4")
     wait.set_defaults(run=_run_transition, event="wait")
+
+
+def _add_delivery_commands(commands: Any) -> None:
+    """`deliver` y `announce` (`docs/design/h3-cli.md`, «Entrega» y «Crear»)."""
+    deliver = commands.add_parser("deliver", parents=[_common(read=False)], help="deliver an accepted request",
+                                  description="Deliver an accepted request, checked in the destination's checkout.")
+    deliver.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    what = deliver.add_mutually_exclusive_group(required=True)
+    what.add_argument("--commit", metavar="SHA", help="a commit that is on a remote branch")
+    what.add_argument("--version", metavar="VERSION", help="a version, like 0.4 (not checked)")
+    what.add_argument("--file", metavar="PATH", help="a file of the default branch of origin, from the repo root")
+    deliver.set_defaults(run=_run_deliver)
+    announce = commands.add_parser("announce", parents=[_common(read=False)], help="announce a version",
+                                   description="Announce a version of the acting repo to its subscribers.")
+    announce.add_argument("version", metavar="version", help="the version, like 0.4 (no v)")
+    announce.add_argument("--title", metavar="TEXT", help="the title (default: <short> <version>)")
+    announce.add_argument("--body", metavar="TEXT", help="the body")
+    announce.add_argument("--body-file", metavar="PATH", help="read the body from a file (- for stdin)")
+    announce.set_defaults(run=_run_announce)
 
 
 def _add_text(command: argparse.ArgumentParser, title: str, body: str, body_file: str) -> None:
@@ -348,6 +368,11 @@ def _actor(call: _Call, kind: str = "agent") -> Dict[str, str]:
     return context.actor(kind, context.resolve_via(call.options.via, call.env))
 
 
+def _versions(call: _Call, waits: Sequence[str] = ()) -> ops.Versions:
+    """Las versiones publicadas de las etiquetas de los Repos esperados (una escritura siempre refresca)."""
+    return versions.published(homes.origin_url(call.cwd), call.warn, waits=waits)
+
+
 def _run_send(call: _Call) -> Output:
     options = call.options
     title = _text(options.title, None, "title", call)
@@ -356,7 +381,8 @@ def _run_send(call: _Call) -> Output:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
     return _write_event(call, lambda outcome: ops.create(
-        acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome))
+        acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
+        versions=_versions(call, [options.wait] if options.wait else ())))
 
 
 def _run_notify(call: _Call) -> Output:
@@ -385,7 +411,27 @@ def _run_transition(call: _Call) -> Output:
     acting = context.acting_reference(options.repo, call.cwd)
     actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
     return _write_event(call, lambda outcome: ops.transition(
-        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait))
+        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait,
+        versions=_versions(call, [wait] if wait else ())))
+
+
+def _run_deliver(call: _Call) -> Output:
+    options = call.options
+    given = delivery.parse(options.commit, options.version, options.file)
+    acting = context.acting_reference(options.repo, call.cwd)
+    checker = delivery.Checker(given, call.cwd, call.warn)
+    return _write_event(call, lambda outcome: ops.transition(
+        acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
+        versions=_versions(call)))
+
+
+def _run_announce(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.announce(
+        acting, options.version, title, body, _actor(call), outcome))
 
 
 def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str]] = None,

@@ -28,6 +28,8 @@ Op = Callable[[Snapshot], Write]
 # que salga de los Anuncios (el núcleo ya los cuenta); B3 inyecta aquí las etiquetas de los Repos esperados.
 Versions = Callable[[Snapshot], Mapping[str, Iterable[str]]]
 Clock = Callable[[], str]
+# La comprobación de una Entrega (`gvsd/delivery.py`): (Repo que actúa, estado) -> la Entrega que se escribe.
+Confirm = Callable[[str, Snapshot], Mapping[str, str]]
 
 
 def no_versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
@@ -256,11 +258,16 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
 
 def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outcome: Dict[str, Any], *,
                reason: Optional[str] = None, text: Optional[str] = None, wait: Optional[str] = None,
+               delivery: Optional[Mapping[str, str]] = None, confirm: Optional[Confirm] = None,
                versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
     """`ack`, `accept`, `reject`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero, corto o sufijo).
 
     El Repo que actúa tiene que estar dado de alta. No hay tabla de transiciones aquí: el evento se aplica con el
     núcleo sobre el estado del intento y, si lo ignora, `NotAllowed` con su motivo y nada escrito.
+
+    `deliver` lleva `delivery` (`{"commit"|"version"|"file": ...}`). Si hay `confirm(repo, snapshot)`, se llama solo
+    cuando el núcleo ya aceptó la transición (así una Entrega que no vale no toca git) y devuelve la Entrega que se
+    escribe, ya comprobada; con `commit`, el valor de `delivery` es solo provisional.
     """
     event_id = ids.new_ulid()
 
@@ -273,12 +280,48 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
             data["text"] = text
         elif kind == "wait":
             data["wait"] = _wait(wait or "", snapshot)
+        elif kind == "deliver":
+            data["delivery"] = dict(delivery or {})
         elif reason is not None:
             data["reason"] = reason
         event = _event(event_id, found.id, kind, now(), repo, actor, data)
         result = _check(snapshot, event, versions, found, short)
+        if kind == "deliver" and confirm is not None:
+            data["delivery"] = dict(confirm(repo, snapshot))
         outcome.update(message=found.id, short=short, event=kind, event_id=event_id, channel=found.channel,
                        to=found.to, status=result.messages[found.id].effective_status)
         detail = f" for {data['wait']['repo']}@{data['wait']['version']}" if kind == "wait" else ""
         return Write({datarepo.event_path(found.id, event_id, kind): event}, f"{kind} {short}{detail}")
+    return op
+
+
+def announce(acting: str, version: str, title: Optional[str], body: Optional[str], actor: Dict[str, str],
+             outcome: Dict[str, Any], *, now: Clock = ids.now_instant) -> Op:
+    """`announce`: el `created` de un Anuncio de `version` del Repo que actúa (tiene que estar dado de alta).
+
+    La versión cumple el patrón de h1 (`usage` si no). Una versión que el Repo ya anunció, `duplicate`: se compara
+    como el núcleo (`0.4` y `0.4.0` son la misma). Título por defecto: `<corto> <versión>`.
+    """
+    if not _VERSION.fullmatch(version):
+        raise GvsdError("usage", f"not a version (digits and dots, with no v): {version!r}")
+    message_id, event_id = ids.new_ulid(), ids.new_ulid()
+    short = ids.short_id("announcement", message_id)
+
+    def op(snapshot: Snapshot) -> Write:
+        origin = _registered(acting, snapshot)
+        for other in core.compute(snapshot.events).messages.values():
+            if other.channel == "announcement" and other.origin == origin and other.version is not None \
+                    and core.version_key(other.version) == core.version_key(version):
+                raise Refused("duplicate", f"{origin} already announced {other.version} "
+                                           f"({ids.short_id(other.channel, other.id)})")
+        default = f"{snapshot.repos[origin]['short']} {version}"
+        data: Dict[str, Any] = {"channel": "announcement", "title": title or default, "version": version}
+        if body is not None:
+            data["body"] = body
+        event = _event(event_id, message_id, "created", now(), origin, actor, data)
+        result = _check(snapshot, event, no_versions, None, short)
+        outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel="announcement",
+                       to=None, version=version, status=result.messages[message_id].effective_status)
+        return Write({datarepo.event_path(message_id, event_id, "created"): event},
+                     f"announcement {short} {origin} {version}")
     return op

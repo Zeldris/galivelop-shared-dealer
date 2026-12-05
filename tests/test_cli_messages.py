@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import re
 import threading
 import unittest
@@ -25,8 +26,20 @@ class MessagesTestCase(ReposTestCase):
         self.succeeds("repo", "add", "acme/galivelop-grun")
         self.succeeds("repo", "add", "acme/gart")
         self.pushed = self.commits()
-        self.grun = self.work("grun", GRUN)
-        self.gart = self.work("gart", GART)
+        # Con otra grafía (`Gart`): el alias de abajo reescribiría el `origin` si fuera igual a lo que completa
+        # `home.complete_short`, y `git remote get-url` muestra el reescrito.
+        self.grun = self.work("grun", "https://github.com/acme/Galivelop-Grun.git")
+        self.gart = self.work("gart", "https://github.com/acme/Gart")
+        # Las etiquetas de cada Repo (`https://github.com/acme/<nombre>[.git]`, lo que se consulta): remotos locales.
+        self.grun_tags = self.tags_remote("galivelop-grun")
+        self.gart_tags = self.tags_remote("gart")
+
+    def tags_remote(self, name):
+        """Un remoto local vacío que hace de `https://github.com/acme/<name>`, con y sin `.git`, y sin red."""
+        bare = self.bare(f"{name}-tags.git")
+        os.symlink(bare, self.root / f"{name}-tags")
+        git.run("config", "--global", f"url.{self.root / (name + '-tags')}.insteadOf", f"https://github.com/acme/{name}")
+        return bare
 
     # --- ayudas ---
 

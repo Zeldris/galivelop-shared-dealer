@@ -23,6 +23,8 @@ def written_line(outcome: Mapping[str, Any], result: WriteResult) -> str:
     """La línea para personas de una escritura de evento."""
     commit = (result.commit or "")[:_SHORT_COMMIT]
     short, status = outcome["short"], outcome["status"]
+    if outcome["event"] == "created" and outcome["channel"] == "announcement":
+        return f"gvsd: {short} announced version {outcome['version']} (commit {commit})"
     if outcome["event"] == "created":
         what = "notice" if outcome["channel"] == "notice" else "request"
         return f"gvsd: {short} {what} sent to {outcome['to']} (now {status}, commit {commit})"

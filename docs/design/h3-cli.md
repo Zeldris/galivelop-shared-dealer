@@ -123,7 +123,8 @@ Se comprueba en el repo de la carpeta actual, que tiene que ser el Destino (su `
 si no, `not_in_repo`):
 
 - `--commit <sha>`: `git fetch origin` y `git branch -r --contains <sha>` no vacío; se guarda el sha entero
-  (`git rev-parse`). Sin fetch o sin rama remota que lo contenga: `not_pushed` (la regla P2 del DDD).
+  (`git rev-parse`). Sin rama remota que lo contenga, o con el fetch fallido: `not_pushed` (la regla P2 del DDD); un
+  fetch que no responde en 60 s, `network`. El núcleo valida la transición antes: una Entrega que no valdría no toca git.
 - `--file <ruta>`: la ruta, relativa a la raíz del repo, existe en la rama por defecto remota (`git cat-file -e
   origin/HEAD:<ruta>` tras el fetch); si no, `not_pushed`.
 - `--version <v>`: sin comprobación; si el Destino aún no la ha anunciado, un aviso lo recuerda.
@@ -147,7 +148,9 @@ si no, `not_in_repo`):
 - Para cada Repo con una Espera de versión pendiente (en una Petición no final), la CLI lee sus etiquetas con
   `git ls-remote --tags <remoto>`, con el remoto completado como `home.complete_short` y tiempo límite de 10 s
   **(por defecto)**; las que no responden se dejan fuera con un aviso. Solo los Anuncios cuentan con `--no-refresh`.
-- Se leen solo los Repos esperados, no todos: una Espera es rara y cada consulta cuesta red.
+- Se leen solo los Repos esperados, no todos: una Espera es rara y cada consulta cuesta red. Las órdenes que escriben
+  leen siempre (no tienen `--no-refresh`) y solo las que pueden cambiar una Espera (`send`, `wait` y las transiciones,
+  `deliver` incluida); un Repo sin alta no se consulta. **(por defecto)**
 
 ### `gvsd check`
 
