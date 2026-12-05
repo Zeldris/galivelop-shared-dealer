@@ -27,4 +27,7 @@ def validate(document: Any) -> list[str]:
         return ['/: missing "kind"']
     if not isinstance(kind, str) or kind not in registry().kinds():
         return [f"/kind: unknown kind {kind!r}"]
-    return [format_error(e, "en") for e in registry().validate(document, kind)]
+    try:
+        return [format_error(e, "en") for e in registry().validate(document, kind)]
+    except (TypeError, RecursionError) as exc:
+        return [f"/: the document cannot be validated ({type(exc).__name__}: {exc})"]

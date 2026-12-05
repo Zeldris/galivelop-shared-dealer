@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timezone
 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+MAX_INSTANT_MS = 253402300800000  # 10000-01-01T00:00:00Z: el año de 4 cifras acaba antes
 _LETTERS = {"request": "P", "notice": "A", "announcement": "N"}
 
 
@@ -40,6 +41,8 @@ def short_id(channel: str, ulid: str) -> str:
 
 def format_instant(ms: int) -> str:
     """`2026-12-05T15:32:07.123Z`."""
+    if not 0 <= ms < MAX_INSTANT_MS:
+        raise ValueError(f"instant out of range (0 to {MAX_INSTANT_MS - 1} ms): {ms}")
     moment = datetime.fromtimestamp(ms // 1000, tz=timezone.utc)
     return moment.strftime("%Y-%m-%dT%H:%M:%S") + f".{ms % 1000:03d}Z"
 

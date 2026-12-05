@@ -79,6 +79,14 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("wait", {}), 'missing required property "wait"')
         self.rejects(event("ack", {"x": 1}), 'unknown property "x"')
 
+    def test_malformed_nested(self):
+        self.rejects(event("created", dict(REQUEST, wait={"repo": "zeldris/gart"})), 'missing required property "version"')
+        self.rejects(event("created", {"channel": "notice", "to": "zeldris/gart", "title": "t", "extra": 1}),
+                     'unknown property "extra"')
+
+    def test_non_string_key_does_not_raise(self):
+        self.rejects({"kind": "gvsd.event/1", 1: 2}, "cannot be validated")
+
     def test_format_rejections(self):
         self.rejects(event("ack", {}, id="01ARZ3NDEKTSV4RRFFQ69G5FAI"), "does not match the expected format")
         self.rejects(event("ack", {}, id="abc"), "does not match the expected format")
@@ -88,6 +96,7 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("ack", {}, extra=1), 'unknown property "extra"')
 
     def test_repo_and_inbox_rejections(self):
+        self.rejects(dict(INBOX, items=[dict(ITEM, channel="notice", short="A-9g5fav")]), "no value is allowed here")
         self.rejects(dict(REPO, short="Grun!"), "does not match the expected format")
         self.rejects(dict(REPO, subscriptions=["grun"]), "does not match the expected format")
         self.rejects(dict(INBOX, items=[dict(ITEM, status="waiting")]), "must be one of")

@@ -20,11 +20,12 @@ v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de vers
 
 ## Hecho (5 últimas)
 
-1. 2026-12-05 — H1: gart 0.2.0 (galivelop-artifacts `6ffa59d`) vendorizado en `gart/` con su test; esquemas `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` en `gvsd/schemas/`; `gvsd/schemas.py` (`validate`) y `gvsd/ids.py`.
-2. 2026-12-05 — PR #1 fusionado en `main` (`216f115`): flujo v0.10.1 y DDD inicial; creada `version/0.1.0`.
-3. 2026-12-05 — DDD inicial: repaso de los repos, dos rondas de preguntas (Q-1 a Q-18), glosario, ADR 0001-0003
+1. 2026-12-05 — H1: arreglados 4 hallazgos leves de la revisión de esquemas e ids (validate no lanza con claves no str, rango de `format_instant`, Aviso sin `request_type` en el Buzón, tests de rechazo anidados).
+2. 2026-12-05 — H1: gart 0.2.0 (galivelop-artifacts `6ffa59d`) vendorizado en `gart/` con su test; esquemas `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` en `gvsd/schemas/`; `gvsd/schemas.py` (`validate`) y `gvsd/ids.py`.
+3. 2026-12-05 — PR #1 fusionado en `main` (`216f115`): flujo v0.10.1 y DDD inicial; creada `version/0.1.0`.
+4. 2026-12-05 — DDD inicial: repaso de los repos, dos rondas de preguntas (Q-1 a Q-18), glosario, ADR 0001-0003
    y `docs/design/ddd.md`. Nombre: GVSDealer (Galivelop Share Dealer), prefijo `gvsd`.
-4. 2026-12-05 — Repo creado (público, `Zeldris/galivelop-shared-dealer`), `main` con README vacío y Galivelop-workflow
+5. 2026-12-05 — Repo creado (público, `Zeldris/galivelop-shared-dealer`), `main` con README vacío y Galivelop-workflow
    v0.10.1 aplicado con `/gw-init` (licencia MIT + CC BY-NC-SA 4.0).
 
 ## Pendiente
