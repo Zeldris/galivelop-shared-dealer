@@ -11,7 +11,7 @@
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión del 2026-12-05, al día con `claude/h2-repo-datos` = `835bef9`, que sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md): implementado, con Q-27 a Q-29 aplicados y revisados; sin PR todavía. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | `6fd5292`: Q-27, Q-28 y Q-29 aplicados (`63dc1c2`) y revisados, con los 3 hallazgos arreglados (`Findings: 3`); 224 tests y check en verde |
-| **Siguiente paso** | La persona comprueba la nube (Q-26: `python3 -m gvsd init` en una sesión en la nube de este repo, ver [`docs/records/pending.md`](records/pending.md)); hecho eso, PR de `claude/actualizar-siguiente-i2mnhq` (con H2) a `version/0.1.0` (Q-32): fases antes de la rama de versión y skill `pr`; después, H3 |
+| **Siguiente paso** | Q-26 a medias: `init` en la nube falla con `no_remote` porque `Zeldris/gvsd-data` no existe y la sesión no puede crear repos (403); la persona lo crea privado, con la app de Claude, y se adjunta con `add_repo` (escritura) para repetir `init` (ver [`docs/records/pending.md`](records/pending.md)); hecho eso, PR de `claude/actualizar-siguiente-i2mnhq` (con H2) a `version/0.1.0` (Q-32): fases antes de la rama de versión y skill `pr`; después, H3 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
