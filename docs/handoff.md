@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
-| **Fase / tarea** | Fase 0: instalar Galivelop-workflow v0.10.1 (hecho en esta rama); fase 1, DDD inicial, pendiente |
+| **Fase / tarea** | Fase 0 hecha (flujo instalado). Fase 1, DDD inicial: en curso; paso 1, repaso de los repos de `Desarrollos/` (qué se piden entre ellos, cómo se integra una herramienta en el ADE, cómo empaqueta el instalador de Tarkor), con tres subagentes de lectura |
 | **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
-| **Siguiente paso** | Abrir una sesión nueva desde el proyecto y redactar el DDD inicial (`docs/design/`): dominio de canales y peticiones entre repos, instalador y vista de gestión, integración como herramienta del ADE |
+| **Siguiente paso** | Con el repaso hecho (si se cortó, repetirlo: tres lecturas en paralelo, núcleo (ADE, workflow, GVTerm, watch, artifacts), generadores y librerías, productos y otros), primera ronda de preguntas del DDD (skill `grilling`, guardada con `questions.py add` y subida antes de presentarla): canales, tipos de petición, instalador, vista de gestión, encaje en el ADE. Después, redactar `docs/design/` |
 | **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
 
 ## Para la próxima publicación
