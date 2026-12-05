@@ -161,6 +161,10 @@ def derive_remote(origin: str) -> str | None:
     trimmed = origin.rstrip("/\\" if kind == "local" else "/")
     if kind == "url" and not urlsplit(trimmed).path.strip("/"):
         return None
+    if kind == "url" and urlsplit(trimmed).netloc and urlsplit(trimmed).scheme != "file" \
+            and "/" not in urlsplit(trimmed).path.strip("/"):
+        raise GvsdError("no_data_repo", f"the origin {origin} has no owner (expected .../owner/name): "
+                                        "pass --data <remote>")
     # Lo que separa el último componente: en scp también el `:` (`host:repo.git`).
     pattern = {"url": r"[^/]+$", "scp": r"[^/:]+$", "local": r"[^/\\]+$"}[kind]
     match = re.search(pattern, trimmed)

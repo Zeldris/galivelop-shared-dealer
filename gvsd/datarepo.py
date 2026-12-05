@@ -107,7 +107,7 @@ def repo_path(repo: str) -> str:
 class DataRepo:
     """Un Repo de datos (`remote`) y su clon dentro de la carpeta de gvsd (`home`)."""
 
-    def __init__(self, remote: str, home: str | os.PathLike, *, query: privacy.Query = privacy.http_status,
+    def __init__(self, remote: str, home: str | os.PathLike, *, query: privacy.Query = privacy.http_get,
                  warn: Optional[Callable[[str], None]] = None, sleep: Callable[[float], None] = time.sleep,
                  lock_timeout: float = lock.TIMEOUT, source: str = "data") -> None:
         if not remote or remote.startswith("-"):
@@ -229,8 +229,11 @@ class DataRepo:
             self._restore()  # por si `op` dejó algo en el clon
             self._store(files)
             self._git("add", "-f", "--", *paths)
-            if self._git("diff", "--cached", "--quiet", check=False).returncode == 0:
+            changed = self._git("diff", "--cached", "--quiet", check=False)
+            if changed.returncode == 0:
                 return WriteResult(base, (), attempt)
+            if changed.returncode != 1:
+                raise GvsdError("git", f"git diff --cached failed ({changed.returncode}): {changed.stderr.strip()}")
             self._git("commit", "-q", "-m", write.message,
                       config=git.commit_options(self.clone, homes.hooks_path(self.home)))
             commit = self._git("rev-parse", "HEAD").stdout.strip()
@@ -268,7 +271,8 @@ class DataRepo:
                 return True
             if refused and tip != base:
                 return False
-        raise GvsdError("network", f"cannot push to the data repo, nothing written: {detail}")
+        raise GvsdError("network", f"cannot push to the data repo and cannot tell whether the push arrived: the remote "
+                                   f"state is unknown, read it again before retrying: {detail}")
 
     def _checked(self, write: Any, tree: Mapping[str, str], snapshot: Snapshot) -> Write:
         """Lo que devolvió `op`, comprobado contra las reglas de escritura; si no, `bad_write`."""
@@ -503,8 +507,11 @@ class DataRepo:
     def _clear_locks(clone: Path) -> None:
         """Los `*.lock` de un git que murió: con el candado del clon tomado, ningún otro git de gvsd los usa."""
         folder = clone / ".git"
-        for found in [*folder.glob("*.lock"), *folder.glob("refs/**/*.lock")]:
-            found.unlink()
+        try:
+            for found in [*folder.glob("*.lock"), *folder.glob("refs/**/*.lock")]:
+                found.unlink()
+        except OSError as exc:
+            raise GvsdError("git", f"cannot remove a stale lock in {folder}: {exc}") from exc
 
     def _branch(self, clone: Optional[Path] = None) -> str:
         reference = self._git("symbolic-ref", "HEAD", clone=clone).stdout.rstrip("\n")
@@ -517,7 +524,11 @@ class DataRepo:
         return result.stdout.strip() if result.returncode == 0 else None
 
     def _mark_synced(self, clone: Optional[Path] = None) -> None:
-        ((clone or self.clone) / ".git" / _SYNCED).write_text(ids.now_instant() + "\n", encoding="ascii")
+        target = (clone or self.clone) / ".git" / _SYNCED
+        try:
+            target.write_text(ids.now_instant() + "\n", encoding="ascii")
+        except OSError as exc:
+            raise GvsdError("git", f"cannot write {target}: {exc}") from exc
 
     def _synced(self) -> Optional[str]:
         try:

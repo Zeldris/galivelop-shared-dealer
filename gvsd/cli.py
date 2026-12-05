@@ -141,7 +141,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str]] = None,
-         cwd: str | os.PathLike | None = None, query: privacy.Query = privacy.http_status, gh: Gh = run_gh,
+         cwd: str | os.PathLike | None = None, query: privacy.Query = privacy.http_get, gh: Gh = run_gh,
          stdout: Optional[TextIO] = None, stderr: Optional[TextIO] = None) -> int:
     """Ejecuta la orden y devuelve el código de salida: 0, o 1 con cualquier error."""
     args: List[str] = list(sys.argv[1:] if argv is None else argv)

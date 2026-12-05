@@ -15,6 +15,7 @@ import urllib.request
 from typing import Callable, Mapping
 from urllib.parse import urlsplit
 
+from gvsd import git
 from gvsd.errors import GvsdError
 
 PUBLIC = "public"
@@ -33,7 +34,7 @@ MAX_BODY = 1 << 20
 Query = Callable[[str, Mapping[str, str], float], "tuple[int, bytes]"]
 
 
-def http_status(url: str, headers: Mapping[str, str], timeout: float) -> tuple[int, bytes]:
+def http_get(url: str, headers: Mapping[str, str], timeout: float) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers=dict(headers), method="GET")
     try:
         with urllib.request.build_opener().open(request, timeout=timeout) as response:
@@ -80,10 +81,28 @@ def github_repo(remote: str) -> tuple[str, str] | None:
     return owner, name
 
 
-def check(remote: str, query: Query = http_status) -> str | None:
-    """`public`, `private` (o inexistente: lo distingue el clon) o `unknown`; `None`, sin consulta, si no es de GitHub."""
+def resolve_alias(remote: str) -> str:
+    """El remoto tal como lo usará git, con los alias `url.<x>.insteadOf` aplicados; si git no lo dice, el mismo."""
+    if remote.startswith("-"):
+        return remote
+    try:
+        result = git.run("ls-remote", "--get-url", remote, check=False, timeout=10.0)
+    except GvsdError:
+        return remote
+    return result.stdout.strip() or remote if result.returncode == 0 else remote
+
+
+def check(remote: str, query: Query = http_get) -> str | None:
+    """`public`, `private` (o inexistente: lo distingue el clon) o `unknown`; `None`, sin consulta, si no es de GitHub.
+
+    Un alias `insteadOf` que lleve a GitHub cuenta como GitHub: se comprueba el remoto y, si no es de GitHub, el
+    que resulta de aplicar los alias.
+    """
     if github_path(remote) is None:
-        return None
+        resolved = resolve_alias(remote)
+        if github_path(resolved) is None:
+            return None
+        remote = resolved
     repo = github_repo(remote)
     if repo is None:
         return UNKNOWN
@@ -102,7 +121,7 @@ def _visibility(body: bytes) -> str:
     """El campo `private` de la respuesta: un 200 llega también con un proxy que pone credenciales."""
     try:
         flag = json.loads(body).get("private")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return UNKNOWN
     if flag is True:
         return PRIVATE
@@ -115,7 +134,7 @@ def _warn(message: str) -> None:
     print(f"gvsd: warning: {message}", file=sys.stderr)
 
 
-def require_private(remote: str, *, strict: bool, query: Query = http_status,
+def require_private(remote: str, *, strict: bool, query: Query = http_get,
                     warn: Callable[[str], None] = _warn) -> bool | None:
     """Falla con `public_repo`; si es desconocido, con `strict` (`init`) falla y sin él (clon nuevo) avisa.
 
