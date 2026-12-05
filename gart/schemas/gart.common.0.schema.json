@@ -1,0 +1,33 @@
+{
+  "$id": "gart.common/0",
+  "$comment": "gart.common/0: $defs que reutiliza cualquier esquema como archivo hermano (gart.common.0.schema.json#/$defs/X, ADR 0016; gart-H10, Q-26 y Q-27).",
+  "$defs": {
+    "ContentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "hash"],
+      "properties": {
+        "kind": {"type": "string", "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_.]*/(0|[1-9][0-9]*)$"},
+        "hash": {"$ref": "#/$defs/ContentHash"}
+      }
+    },
+    "License": {
+      "$comment": "spdx: lista corta de ids SPDX o LicenseRef-<id>; sin expresiones (OR/AND); se amplia en un /1 si un consumidor lo pide (Q-17 a).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spdx", "author"],
+      "properties": {
+        "spdx": {
+          "type": "string",
+          "if": {"pattern": "^LicenseRef-"},
+          "then": {"pattern": "^LicenseRef-[A-Za-z0-9.-]+$"},
+          "else": {"enum": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0"]}
+        },
+        "author": {"type": "string", "minLength": 1}
+      }
+    },
+    "Timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"},
+    "Meta": {"type": "object"}
+  }
+}

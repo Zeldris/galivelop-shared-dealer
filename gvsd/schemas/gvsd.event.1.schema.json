@@ -1,0 +1,420 @@
+{
+  "$id": "gvsd.event/1",
+  "$comment": "Evento de un mensaje de GVSDealer: un archivo del Registro de eventos, inmutable, que se añade y no se edita. data depende de event. Vive aquí hasta el alta del namespace gvsd en gart.",
+  "type": "object",
+  "required": [
+    "kind",
+    "id",
+    "message",
+    "event",
+    "at",
+    "repo",
+    "actor",
+    "data"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.event/1"
+    },
+    "id": {
+      "$ref": "#/$defs/ulid"
+    },
+    "message": {
+      "$ref": "#/$defs/ulid"
+    },
+    "event": {
+      "enum": [
+        "created",
+        "ack",
+        "accept",
+        "reject",
+        "deliver",
+        "close",
+        "withdraw",
+        "reply",
+        "wait"
+      ]
+    },
+    "at": {
+      "$ref": "#/$defs/instant"
+    },
+    "repo": {
+      "$ref": "#/$defs/repo"
+    },
+    "actor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "agent",
+            "person"
+          ]
+        },
+        "via": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "kind",
+        "via"
+      ],
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "created"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "channel"
+            ],
+            "properties": {
+              "channel": {
+                "enum": [
+                  "request",
+                  "notice",
+                  "announcement"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "channel": {
+                      "const": "request"
+                    }
+                  },
+                  "required": [
+                    "channel"
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "const": "request"
+                    },
+                    "title": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "to": {
+                      "$ref": "#/$defs/repo"
+                    },
+                    "request_type": {
+                      "enum": [
+                        "contrato",
+                        "version",
+                        "integracion",
+                        "activo",
+                        "alta",
+                        "otro"
+                      ]
+                    },
+                    "wait": {
+                      "type": "object",
+                      "properties": {
+                        "repo": {
+                          "$ref": "#/$defs/repo"
+                        },
+                        "version": {
+                          "$ref": "#/$defs/version"
+                        }
+                      },
+                      "required": [
+                        "repo",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "title",
+                    "to",
+                    "request_type"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "channel": {
+                      "const": "notice"
+                    }
+                  },
+                  "required": [
+                    "channel"
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "const": "notice"
+                    },
+                    "title": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "to": {
+                      "$ref": "#/$defs/repo"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "title",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "channel": {
+                      "const": "announcement"
+                    }
+                  },
+                  "required": [
+                    "channel"
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "const": "announcement"
+                    },
+                    "title": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "version": {
+                      "$ref": "#/$defs/version"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "title",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "ack"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "enum": [
+              "accept",
+              "reject",
+              "close",
+              "withdraw"
+            ]
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "deliver"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "delivery": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "properties": {
+                  "commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{7,64}$"
+                  },
+                  "version": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "file": {
+                    "$ref": "#/$defs/text"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "delivery"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "reply"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "wait"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "wait": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "$ref": "#/$defs/repo"
+                  },
+                  "version": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "repo",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "wait"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ulid": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

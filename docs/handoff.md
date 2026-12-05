@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/h1-nucleo` (sale de `version/0.1.0` = `main` = `216f115`); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo; especificación en [`docs/design/h1-nucleo.md`](design/h1-nucleo.md)): stack y check fijados; faltan los esquemas con el validador de gart vendorizado y el núcleo. Presupuesto de compactaciones: 1 |
+| **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo; especificación en [`docs/design/h1-nucleo.md`](design/h1-nucleo.md)): stack y check fijados, gart vendorizado en `gart/`, esquemas e ids hechos; falta el núcleo. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | PR #1 (flujo + DDD inicial) fusionado en `main` el 2026-12-05 con CI en verde y confirmación de la persona |
-| **Siguiente paso** | Repartir con `gw-orchestrate-dealer`: (1) vendorizar el validador de gart en `gvsd/gart/`, esquemas en `gvsd/schemas/` e ids ULID; (2) núcleo: transiciones, eventos contradictorios, Espera de versión y Buzón, con sus tests |
+| **Siguiente paso** | Núcleo: transiciones, eventos contradictorios, Espera de versión y Buzón, con sus tests |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
@@ -20,10 +20,11 @@ v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de vers
 
 ## Hecho (5 últimas)
 
-1. 2026-12-05 — PR #1 fusionado en `main` (`216f115`): flujo v0.10.1 y DDD inicial; creada `version/0.1.0`.
-2. 2026-12-05 — DDD inicial: repaso de los repos, dos rondas de preguntas (Q-1 a Q-18), glosario, ADR 0001-0003
+1. 2026-12-05 — H1: gart 0.2.0 (galivelop-artifacts `6ffa59d`) vendorizado en `gart/` con su test; esquemas `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` en `gvsd/schemas/`; `gvsd/schemas.py` (`validate`) y `gvsd/ids.py`.
+2. 2026-12-05 — PR #1 fusionado en `main` (`216f115`): flujo v0.10.1 y DDD inicial; creada `version/0.1.0`.
+3. 2026-12-05 — DDD inicial: repaso de los repos, dos rondas de preguntas (Q-1 a Q-18), glosario, ADR 0001-0003
    y `docs/design/ddd.md`. Nombre: GVSDealer (Galivelop Share Dealer), prefijo `gvsd`.
-3. 2026-12-05 — Repo creado (público, `Zeldris/galivelop-shared-dealer`), `main` con README vacío y Galivelop-workflow
+4. 2026-12-05 — Repo creado (público, `Zeldris/galivelop-shared-dealer`), `main` con README vacío y Galivelop-workflow
    v0.10.1 aplicado con `/gw-init` (licencia MIT + CC BY-NC-SA 4.0).
 
 ## Pendiente

@@ -1,0 +1,75 @@
+{
+  "kind": "gart.namespaces/0",
+  "namespaces": {
+    "gart": {
+      "description": {
+        "en": "Schema language, canon, references and the vendoring kit.",
+        "es": "Lenguaje de esquemas, canon, referencias y kit de copia."
+      },
+      "repo": "galivelop-artifacts"
+    },
+    "gdev": {
+      "description": {
+        "en": "Assisted development: interventions and checks of a project.",
+        "es": "Desarrollo asistido: intervenciones y comprobaciones de un proyecto."
+      },
+      "repo": "galivelop-developer"
+    },
+    "gforge": {
+      "description": {
+        "en": "Fine-tuning: pins a dataset to a training run by its hash.",
+        "es": "Ajuste: fija un dataset a un entrenamiento con su hash."
+      },
+      "repo": "galivelop-forge"
+    },
+    "gimg": {
+      "description": {
+        "en": "Image generation.",
+        "es": "Generación de imágenes."
+      },
+      "repo": "galivelop-image-generator"
+    },
+    "gmod": {
+      "description": {
+        "en": "Models and machines (gmod.machine/0).",
+        "es": "Modelos y máquinas (gmod.machine/0)."
+      },
+      "repo": "galivelop-models"
+    },
+    "grun": {
+      "description": {
+        "en": "Runs: writes grun.lock/0 with the hashes of the loaded models and packs.",
+        "es": "Ejecución: escribe grun.lock/0 con los hashes de modelos y packs cargados."
+      },
+      "repo": "galivelop-runtime"
+    },
+    "gve": {
+      "description": {
+        "en": "Measures the artifacts of the other repos by their ContentHash (gve.*/1).",
+        "es": "Mide artefactos de los demás repos por su ContentHash (gve.*/1)."
+      },
+      "repo": "galivelop-evaluator"
+    },
+    "gvoice": {
+      "description": {
+        "en": "Voice generation.",
+        "es": "Generación de voz."
+      },
+      "repo": "galivelop-voice-generator"
+    },
+    "gworld": {
+      "description": {
+        "en": "Worlds: pack, map, state and check of the narration.",
+        "es": "Mundos: pack, mapa, estado y comprobación de la narración."
+      },
+      "repo": "galivelop-worlds"
+    },
+    "oi": {
+      "description": {
+        "en": "Client catching (oi).",
+        "es": "Captura de clientes (oi)."
+      },
+      "repo": "galivelop-client-catcher"
+    }
+  }
+}

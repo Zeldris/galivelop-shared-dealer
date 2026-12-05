@@ -1,0 +1,28 @@
+{
+  "files": {
+    ".gitattributes": "sha256:705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
+    "__init__.py": "sha256:406e3af551587ea709ea58623cd57054e364e8df784d2606b91e9e53ae44bf34",
+    "__main__.py": "sha256:61489c48ea15dcc9bc6274a1b30940979f15ccf3bdc594a64d61ff66430d8dfd",
+    "canon.py": "sha256:07bbf7314e61be39cc1a7a445e26fe5fc42ec2a0dd2c895d132f156c18bd414e",
+    "cli.py": "sha256:2bbdba566c928c7d9b8704a97b3870f9534aa88f5bc1c913d2efd90fa8222724",
+    "i18n.py": "sha256:fcd5bccdeba8d093f2c713bdd2b9895b7a0695eeb3024d3a44ed6c7e2ddef030",
+    "kind_id.py": "sha256:97ab30d552124c532bac1f491c8c541e050198cb1d78fda34b443139311988c9",
+    "locales/en.json": "sha256:513c1f9cf7424f9151eac5d1f58fab2ed29778dd5b18da7b283f7eca19904148",
+    "locales/es.json": "sha256:ceec0a1b50d10cda4aaa483f37ec03c3adec727389eb25318bc64c155d9b6949",
+    "migrate.py": "sha256:e66645db07190f9ceb585e9e9c383ba6eb27cdd7383a3c02070c9ad2525c2a69",
+    "namespaces.json": "sha256:ac3d98fc4e0ae544abbb2c82e447ba1434b93dd9663692f4739484d1d4068619",
+    "ref.py": "sha256:6e751f8b4ac7259610b5278811450a4fe952f2e082aa520b0ebbec3671c2ff71",
+    "registry.py": "sha256:6797e63321ff0e7e652c81bd98c7e78bfb010e07de0d184aa9609d4721c48810",
+    "schema.py": "sha256:72bac720b6f591bf4247419e43b654332b0331f15d7a6c83dc3c0f81c1b0ec87",
+    "schemas/gart.common.0.schema.json": "sha256:768f2588c29d36326aa36989e8c4b7d61e6e1dc56d3a9846c4d1a3f7848345ff",
+    "schemas/gart.diff.0.schema.json": "sha256:85f94c6b3d5b286c81540570481a8884cd3184381740499e839783ae11479a38",
+    "schemas/gart.namespaces.0.schema.json": "sha256:98e35d7d2fa1d8435862129fb61bb119a43acfdfb1890c77222f93cf234726c0",
+    "schemas/gart.vendor.0.schema.json": "sha256:f761f8cd3f2d1d7e7e5d5378b054133d92ab93138a2dcb02a20d87138d41a36c",
+    "templates/test_vendor.py.tmpl": "sha256:ee05c45747047fc6b44239817732e3d64ce069cfa0b462baa0511a7ab2befc20",
+    "vendor.py": "sha256:51aaf26760b67350a226ec1ef852a9a8412aa22d3053b76b6eb2a47451b6280a"
+  },
+  "kind": "gart.vendor/0",
+  "role": "package",
+  "source": "galivelop-artifacts",
+  "version": "0.2.0"
+}

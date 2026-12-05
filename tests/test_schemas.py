@@ -1,0 +1,100 @@
+import copy
+import unittest
+
+from gvsd import schemas
+
+U1 = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+U2 = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+AT = "2026-12-05T15:32:07.123Z"
+
+
+def event(name, data, **extra):
+    doc = {"kind": "gvsd.event/1", "id": U1, "message": U2, "event": name, "at": AT, "repo": "zeldris/grun",
+           "actor": {"kind": "agent", "via": "claude"}, "data": data}
+    doc.update(extra)
+    return doc
+
+
+REQUEST = {"channel": "request", "to": "zeldris/gart", "title": "t", "request_type": "contrato"}
+VALID = {
+    "created request": event("created", REQUEST),
+    "created request wait": event("created", dict(REQUEST, body="b", wait={"repo": "zeldris/gart", "version": "0.4"})),
+    "created notice": event("created", {"channel": "notice", "to": "zeldris/gart", "title": "t"}),
+    "created announcement": event("created", {"channel": "announcement", "title": "t", "version": "0.4.1"}),
+    "ack": event("ack", {}),
+    "accept": event("accept", {}),
+    "reject": event("reject", {"reason": "no"}),
+    "deliver commit": event("deliver", {"delivery": {"commit": "abc1234"}}),
+    "deliver version": event("deliver", {"delivery": {"version": "0.4"}}),
+    "deliver file": event("deliver", {"delivery": {"file": "docs/x.md"}}),
+    "close": event("close", {}),
+    "withdraw": event("withdraw", {"reason": "x"}),
+    "reply": event("reply", {"text": "hola"}),
+    "wait": event("wait", {"wait": {"repo": "zeldris/gart", "version": "0.4"}}),
+}
+REPO = {"kind": "gvsd.repo/1", "repo": "zeldris/grun", "short": "grun", "added": AT, "subscriptions": ["zeldris/gart"]}
+ITEM = {"id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato", "status": "open",
+        "role": "destination", "action": "ack", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t",
+        "created": AT, "updated": AT, "replies": 0}
+INBOX = {"kind": "gvsd.inbox/1", "repo": "zeldris/gart", "at": AT, "items": [ITEM]}
+
+
+class SchemasTest(unittest.TestCase):
+    def rejects(self, doc, text):
+        errors = schemas.validate(doc)
+        self.assertTrue(any(text in e for e in errors), (text, errors))
+
+    def test_valid_events(self):
+        for name, doc in VALID.items():
+            self.assertEqual(schemas.validate(doc), [], name)
+
+    def test_valid_repo_and_inbox(self):
+        self.assertEqual(schemas.validate(REPO), [])
+        self.assertEqual(schemas.validate(INBOX), [])
+        self.assertEqual(schemas.validate(dict(INBOX, items=[])), [])
+        notice = dict(ITEM, channel="notice", short="A-9g5fav")
+        del notice["request_type"]
+        self.assertEqual(schemas.validate(dict(INBOX, items=[notice])), [])
+
+    def test_kind(self):
+        doc = copy.deepcopy(VALID["ack"])
+        del doc["kind"]
+        self.rejects(doc, 'missing "kind"')
+        self.rejects(dict(doc, kind="gvsd.nope/1"), "unknown kind")
+        self.rejects([], "must be an object")
+
+    def test_event_rejections(self):
+        self.rejects(event("explode", {}), "must be one of")
+        self.rejects(event("created", {"channel": "request", "to": "zeldris/gart", "title": "t"}),
+                     'missing required property "request_type"')
+        self.rejects(event("created", dict(REQUEST, request_type="raro")), "must be one of")
+        self.rejects(event("created", {"channel": "announcement", "title": "t", "version": "1", "to": "zeldris/gart"}),
+                     'unknown property "to"')
+        self.rejects(event("created", {"channel": "announcement", "title": "t"}), 'missing required property "version"')
+        self.rejects(event("created", {"channel": "notice", "to": "zeldris/gart"}), 'missing required property "title"')
+        self.rejects(event("deliver", {"delivery": {"commit": "abc1234", "file": "x"}}), "at most 1 properties")
+        self.rejects(event("deliver", {"delivery": {}}), "at least 1 properties")
+        self.rejects(event("deliver", {}), 'missing required property "delivery"')
+        self.rejects(event("reply", {}), 'missing required property "text"')
+        self.rejects(event("wait", {}), 'missing required property "wait"')
+        self.rejects(event("ack", {"x": 1}), 'unknown property "x"')
+
+    def test_format_rejections(self):
+        self.rejects(event("ack", {}, id="01ARZ3NDEKTSV4RRFFQ69G5FAI"), "does not match the expected format")
+        self.rejects(event("ack", {}, id="abc"), "does not match the expected format")
+        self.rejects(event("ack", {}, at="2026-12-05T15:32:07Z"), "does not match the expected format")
+        self.rejects(event("ack", {}, repo="grun"), "does not match the expected format")
+        self.rejects(event("wait", {"wait": {"repo": "a/b", "version": "v0.4"}}), "does not match the expected format")
+        self.rejects(event("ack", {}, extra=1), 'unknown property "extra"')
+
+    def test_repo_and_inbox_rejections(self):
+        self.rejects(dict(REPO, short="Grun!"), "does not match the expected format")
+        self.rejects(dict(REPO, subscriptions=["grun"]), "does not match the expected format")
+        self.rejects(dict(INBOX, items=[dict(ITEM, status="waiting")]), "must be one of")
+        bad = dict(ITEM)
+        del bad["request_type"]
+        self.rejects(dict(INBOX, items=[bad]), 'missing required property "request_type"')
+
+
+if __name__ == "__main__":
+    unittest.main()
