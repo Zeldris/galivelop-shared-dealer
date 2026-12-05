@@ -294,21 +294,27 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-33
 - Refs: H3
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: accept/reject: ¿cómo marca la CLI que lo decidió la persona (actor person) cuando lo apunta un agente?
 - Recommendation: Opción explícita --person en accept y reject; sin ella, error usage que recuerda que decide la persona
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-34
 - Refs: H3
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: send/notify: ¿Origen y Destino tienen que estar dados de alta antes de enviar?
 - Recommendation: Los dos dados de alta; el error dice la orden gvsd repo add que falta
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-35
 - Refs: H3
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Esperas de versión: ¿cada lectura consulta las etiquetas del remoto de los Repos esperados?
 - Recommendation: Sí: leer las etiquetas solo de los Repos con una Espera pendiente, 10 s cada uno, y nada con --no-refresh
+- Answer: ok
+- Answered: 2026-12-05

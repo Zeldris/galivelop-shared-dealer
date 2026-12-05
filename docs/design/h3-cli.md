@@ -3,7 +3,7 @@
 Especificación de H3 de la v0.1 ([`ddd.md`](ddd.md) §6): los subcomandos de la CLI sobre el núcleo de H1
 ([`h1-nucleo.md`](h1-nucleo.md)) y el Repo de datos de H2 ([`h2-repo-datos.md`](h2-repo-datos.md)). Usa los términos
 de [`GLOSSARY.md`](../../GLOSSARY.md). Las decisiones marcadas **(por defecto)** las tomó el agente al empezar H3 y
-son revisables hasta publicar la v0.1; las que dependen de la persona están en Q-33 a Q-35 de
+son revisables hasta publicar la v0.1; las que decidió la persona, en Q-33 a Q-35 de
 [`docs/questions.md`](../questions.md).
 
 **Cierra cuando:** cada subcomando funciona con y sin `--json`, con tests sobre un remoto local (`--bare`) y sin red,
@@ -65,7 +65,8 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 ### Actor
 
 - `actor.kind` es `agent` en todo, salvo en `accept` y `reject`, que solo vale la persona (h1 §Estado): la CLI escribe
-  `person` solo con la opción explícita que fije Q-33. `actor.via` es lo de `--via`.
+  `person` solo con la opción explícita `--person` (Q-33); sin ella, `accept` y `reject` fallan con `usage` y el mensaje
+  recuerda que esa decisión es de la persona. `actor.via` es lo de `--via`.
 
 ## Subcomandos
 
@@ -89,7 +90,8 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 | `notify <destino> --title <texto> [--body …]` | `created` de un Aviso |
 | `announce <versión> [--title <texto>] [--body …]` | `created` de un Anuncio de versión; título por defecto `<corto> <versión>` |
 
-- `<destino>` tiene que estar dado de alta, como el Origen (Q-34). Destino = Origen: `not_allowed`.
+- `<destino>` tiene que estar dado de alta, como el Origen (Q-34); si falta uno, `unknown_repo` con la orden
+  `gvsd repo add` que lo da de alta. Destino = Origen: `not_allowed`.
 - `--type` es un Tipo de petición de h1; `--wait grun@0.4` es una Espera de versión sobre un Repo dado de alta.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
@@ -100,7 +102,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 | Orden | Evento | Extra |
 |---|---|---|
 | `ack <id>` | `ack` | |
-| `accept <id>` / `reject <id> [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
+| `accept <id> --person` / `reject <id> --person [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
 | `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>)` | `deliver` | §Entrega |
 | `close <id> [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
 | `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | |
