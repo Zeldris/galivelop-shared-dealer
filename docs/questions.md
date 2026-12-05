@@ -104,11 +104,13 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-12
 - Refs: F1
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: ¿Instalador y vista: app Tauri v2 con el patrón del instalador de Tarkor, y qué hace el primer arranque?
 - Recommendation: Sí: app Tauri v2 con instalador NSIS, AppImage y .deb, reutilizando el patrón y el CI de Instalador-WMF-Tarkor; el asistente de primer arranque comprueba Python, pone gvsd en el PATH, clona o crea el repo de datos y da de alta los Repos de una carpeta
 - Note: 2026-12-05, la persona duda entre Tauri y algo más ligero (el ADE usa Freya); se compara con las medidas del spike T1 del ADE antes de cerrarla
+- Answer: Freya (como el ADE) para la app, empaquetada con cargo-packager (NSIS, AppImage, .deb); Tauri descartado por RAM y por WebKitGTK en SteamOS
+- Answered: 2026-12-05
 
 ## Q-13
 - Refs: F1
