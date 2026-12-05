@@ -103,3 +103,5 @@
 {"agent":"gw-reviewer","branch":"claude/h2-repo-datos","cacheRead":309467,"cacheWrite":44699,"date":"2026-12-05","input":18,"model":"claude-opus-5-5","output":6713,"recorded":"2026-12-05T19:02:03Z","refs":[],"session":"5354cfd0"}
 {"agent":"gw-worker","branch":"claude/h2-repo-datos","cacheRead":93759,"cacheWrite":1588,"date":"2026-12-05","input":4,"model":"claude-sonnet-5-5","output":150,"recorded":"2026-12-05T19:02:03Z","refs":[],"session":"5354cfd0"}
 {"agent":"main","branch":"claude/h2-repo-datos","cacheRead":235182,"cacheWrite":2907,"date":"2026-12-05","input":6,"model":"claude-sonnet-5-5","output":1002,"recorded":"2026-12-05T19:02:03Z","refs":[],"session":"5354cfd0"}
+{"agent":"gw-worker","branch":"claude/h2-repo-datos","cacheRead":807930,"cacheWrite":10745,"date":"2026-12-05","input":16,"model":"claude-sonnet-5-5","output":6793,"recorded":"2026-12-05T19:12:18Z","refs":[],"session":"5354cfd0"}
+{"agent":"main","branch":"claude/h2-repo-datos","cacheRead":363278,"cacheWrite":3538,"date":"2026-12-05","input":8,"model":"claude-sonnet-5-5","output":1522,"recorded":"2026-12-05T19:12:18Z","refs":[],"session":"5354cfd0"}
