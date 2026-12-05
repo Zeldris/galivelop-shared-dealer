@@ -16,7 +16,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from gvsd import git, home as homes, ids, lock, privacy, schemas
 from gvsd.errors import GvsdError
@@ -273,6 +273,7 @@ class DataRepo:
             raise _bad_write("the operation must return a Write")
         if not write.files:
             raise _bad_write("a Write needs at least one file")
+        names = _by_folded_name({*tree, *(path for path in write.files if isinstance(path, str))})
         for path, document in write.files.items():
             if not isinstance(path, str):
                 raise _bad_write(f"not a path: {path!r}")
@@ -294,6 +295,9 @@ class DataRepo:
                 raise _bad_write(f"{path}: {exc}") from exc
             if path != expected:
                 raise _bad_write(f"{path} does not match its document, which belongs in {expected}")
+            twins = [other for other in names[path.casefold()] if other != path]
+            if twins:
+                raise _bad_write(f"{path} differs only in case from {twins[0]}: macOS and Windows see one file")
             if path in tree:
                 if kind == "gvsd.event/1":
                     raise _bad_write(f"{path} already exists: an event is never rewritten")
@@ -360,6 +364,7 @@ class DataRepo:
         events: List[dict] = []
         repos: Dict[str, dict] = {}
         problems: List[Tuple[str, str]] = []
+        names = _by_folded_name(tree)
         for path in sorted(tree):
             if path == MARK or path in _EMPTY_REPO_FILES:
                 continue
@@ -370,6 +375,10 @@ class DataRepo:
             if not (is_repo or is_event) or not path.endswith(".json") or tree[path] not in _REGULAR \
                     or "�" in path:
                 problems.append((path, UNKNOWN_FILE))
+                continue
+            # En macOS y Windows dos nombres que solo cambian en mayúsculas son un archivo: no se lee ninguno.
+            if len(names[path.casefold()]) > 1:
+                problems.append((path, MISPLACED))
                 continue
             document, problem = self._load(path)
             if problem is None and is_event:
@@ -553,15 +562,26 @@ def _repo_path_or_none(repo: str) -> Optional[str]:
         return None
 
 
+def _by_folded_name(paths: Iterable[str]) -> Dict[str, List[str]]:
+    """Las rutas agrupadas por cómo las ve un sistema de archivos que no distingue mayúsculas."""
+    names: Dict[str, List[str]] = {}
+    for path in sorted(paths):
+        names.setdefault(path.casefold(), []).append(path)
+    return names
+
+
 def _serialize(write: Write) -> Dict[str, bytes]:
     """Los bytes de cada archivo; todo se convierte antes de tocar el clon."""
     message = write.message
     if not isinstance(message, str) or not message.strip() or "\0" in message:
         raise _bad_write("a Write needs a commit message")
+    try:
+        message.encode("utf-8")
+    except UnicodeError as exc:
+        raise _bad_write(f"the commit message cannot be written as UTF-8: {exc}") from exc
     files = {}
     for path, document in write.files.items():
         try:
-            message.encode("utf-8")
             text = document if path == README else \
                 json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
             files[path] = text.encode("utf-8")

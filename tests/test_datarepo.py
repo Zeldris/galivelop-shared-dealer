@@ -262,38 +262,59 @@ class WriteTest(DataRepoTestCase):
         doc = event()
         good = path_of(doc)
         long_repo = "o/" + "n" * 300
+        not_allowed = "not a path an operation may write"
+        mismatch = "does not match its document"
         cases = {
-            "rewrite": {path_of(old): old},
-            "invalid": {good: dict(doc, extra=1)},
-            "wrong path": {path_of(event()): doc},
-            "wrong kind": {good: repo_doc()},
-            "mark": {datarepo.MARK: {"kind": "gvsd.data/1", "created": AT}},
-            "readme": {"README.md": "x"},
-            "traversal": {"../escape.json": doc},
-            "inner traversal": {"repos/../../escape.json": repo_doc()},
-            "absolute": {str(self.root / "escape.json"): doc},
-            "git dir": {".git/config": doc},
-            "backslash": {good.replace("/", "\\"): doc},
-            "newline": {good + "\n": doc},
-            "repo name": {"repos/zeldris__other.json": repo_doc()},
-            "repo newline": {"repos/zeldris__grun.json": repo_doc("zeldris/grun\n")},
-            "device": {"repos/con.x__y.json": repo_doc("con.x/y")},
-            "too long": {f"repos/o__{'n' * 300}.json": repo_doc(long_repo)},
-            "same file, other repo": {"repos/a__b__c.json": repo_doc("a/b__c")},
-            "surrogate": {good: event("\ud800", id=doc["id"], message=doc["message"])},
-            "one bad among good": {good: doc, "other.txt": doc},
-            "not a path": {1: doc},
-            "empty": {},
+            "rewrite": ({path_of(old): old}, "never rewritten"),
+            "invalid": ({good: dict(doc, extra=1)}, "not a valid gvsd.event/1"),
+            "wrong path": ({path_of(event()): doc}, mismatch),
+            "wrong kind": ({good: repo_doc()}, "not a valid gvsd.event/1"),
+            "mark": ({datarepo.MARK: {"kind": "gvsd.data/1", "created": AT}}, not_allowed),
+            "readme": ({"README.md": "x"}, not_allowed),
+            "traversal": ({"../escape.json": doc}, not_allowed),
+            "inner traversal": ({"repos/../../escape.json": repo_doc()}, not_allowed),
+            "absolute": ({str(self.root / "escape.json"): doc}, not_allowed),
+            "git dir": ({".git/config": doc}, not_allowed),
+            "backslash": ({good.replace("/", "\\"): doc}, not_allowed),
+            "newline": ({good + "\n": doc}, not_allowed),
+            "repo name": ({"repos/zeldris__other.json": repo_doc()}, mismatch),
+            "repo newline": ({"repos/zeldris__grun.json": repo_doc("zeldris/grun\n")}, "does not match the expected format"),
+            "device": ({"repos/con.x__y.json": repo_doc("con.x/y")}, "Windows cannot use"),
+            "too long": ({f"repos/o__{'n' * 300}.json": repo_doc(long_repo)}, "Windows cannot use"),
+            "same file, other repo": ({"repos/a__b__c.json": repo_doc("a/b__c")}, "already belongs to"),
+            "surrogate": ({good: event("\ud800", id=doc["id"], message=doc["message"])}, "cannot be written as UTF-8"),
+            "one bad among good": ({good: doc, "other.txt": doc}, not_allowed),
+            "not a path": ({1: doc}, "not a path: 1"),
+            "empty": ({}, "at least one file"),
         }
-        for name, files in cases.items():
+        for name, (files, reason) in cases.items():
             with self.subTest(name):
-                self.fails("bad_write", repo.write, lambda s: Write(files, "m"))
-        for name, result in (("none", None), ("no message", Write({good: doc}, " "))):
+                self.assertIn(reason, self.fails("bad_write", repo.write, lambda s: Write(files, "m")))
+        for name, result, reason in (("none", None, "must return a Write"),
+                                     ("no message", Write({good: doc}, " "), "needs a commit message")):
             with self.subTest(name):
-                self.fails("bad_write", repo.write, lambda s: result)
+                self.assertIn(reason, self.fails("bad_write", repo.write, lambda s: result))
         self.assertEqual(self.remote_head(), head)
         self.assertFalse((self.root / "escape.json").exists())
         self.assert_clone_equals_remote(repo)
+
+    def test_repos_differing_only_in_case_cannot_both_be_written(self):
+        repo = self.ready()
+        repo.write(registers("zeldris/grun", "grun"))
+        head = self.remote_head()
+        upper = {datarepo.repo_path("Zeldris/grun"): repo_doc("Zeldris/grun", "otro")}
+        both = {datarepo.repo_path(name): repo_doc(name, name[0]) for name in ("a/x", "A/x")}
+        for files in (upper, both):
+            message = self.fails("bad_write", repo.write, lambda s: Write(files, "m"))
+            self.assertIn("differs only in case", message)
+        self.assertEqual(self.remote_head(), head)
+
+    def test_bad_commit_message_does_not_blame_a_file(self):
+        repo = self.ready()
+        doc = event()
+        message = self.fails("bad_write", repo.write, lambda s: Write({path_of(doc): doc}, "\ud800"))
+        self.assertIn("the commit message cannot be written", message)
+        self.assertNotIn(path_of(doc), message)
 
     def test_written_names_are_valid_on_windows(self):
         repo = self.ready()
@@ -543,6 +564,19 @@ class ReadTest(DataRepoTestCase):
             "repos/zeldris__other.json": "misplaced", "repos/zeldris__bad.json": "invalid",
             "repos/zeldris__ev.json": "invalid",
         })
+
+    def test_paths_differing_only_in_case_are_not_read(self):
+        doc = event()
+        lower = path_of(doc)
+        twin = lower.replace("-created", "-CREATED")
+        self.seed({"repos/zeldris__grun.json": repo_doc(), "repos/Zeldris__grun.json": repo_doc("Zeldris/grun"),
+                   lower: doc, twin: dict(doc, event="CREATED")})
+        repo = self.open()
+        snapshot = repo.read()
+        self.assertEqual((snapshot.events, snapshot.repos), ([], {}))
+        self.assertEqual(dict(snapshot.problems), dict.fromkeys(
+            ["repos/zeldris__grun.json", "repos/Zeldris__grun.json", lower, twin], "misplaced"))
+        self.assertIn("differs only in case", self.fails("bad_write", repo.write, registers("zeldris/grun", "g")))
 
     def test_symlinks_in_the_data_repo_are_not_followed(self):
         outside = self.root / "outside"
