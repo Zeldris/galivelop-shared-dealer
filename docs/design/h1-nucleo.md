@@ -55,7 +55,9 @@ y `data` (objeto, según el tipo).
 - **Tipo de petición** (`request_type`): `contrato`, `version`, `integracion`, `activo`, `alta`, `otro` (lista del DDD).
 - **Espera de versión** (`wait`): `{"repo": "owner/nombre", "version": "0.4"}`; se cumple cuando ese Repo ha publicado
   una versión ≥ la indicada. Las versiones se comparan por sus números (`0.4` = `0.4.0` < `0.4.1` < `0.10`), sin
-  prefijo `v` ni sufijos.
+  prefijo `v` ni sufijos. Las versiones publicadas que llegan de etiquetas del remoto pierden una `v` inicial; las
+  que aun así no son números ASCII separados por puntos (`0.4-rc1`, `beta`) no cuentan como publicadas y nunca
+  hacen fallar el cálculo.
 
 ## Estado de una Petición
 
