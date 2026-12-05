@@ -58,6 +58,13 @@ class SchemasTest(unittest.TestCase):
         del notice["request_type"]
         self.assertEqual(schemas.validate(dict(INBOX, items=[notice])), [])
 
+    def test_data_mark(self):
+        mark = {"kind": "gvsd.data/1", "created": AT}
+        self.assertEqual(schemas.validate(mark), [])
+        self.rejects({"kind": "gvsd.data/1"}, 'missing required property "created"')
+        self.rejects(dict(mark, created="2026-12-05"), "does not match the expected format")
+        self.rejects(dict(mark, extra=1), 'unknown property "extra"')
+
     def test_kind(self):
         doc = copy.deepcopy(VALID["ack"])
         del doc["kind"]
