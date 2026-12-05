@@ -165,3 +165,59 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: español e inglés, como GVTerm y gimg; la documentación primero en español
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-19
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿Una escritura en el repo de datos solo tiene éxito si queda subida al remoto, sin cola local para escribir sin conexión?
+- Recommendation: Sí: una escritura solo cuenta si llegó al remoto; si no se puede subir, no queda nada en local y gvsd sale con error. Sin cola de escrituras sin conexión: en un contenedor temporal se perderían sin aviso (regla P2: lo que no está subido no existe)
+
+## Q-20
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿El reintento rehace la operación entera sobre el estado recién traído del remoto, en lugar de rebasar el commit ya hecho?
+- Recommendation: Sí: cada escritura es una operación que se rehace entera sobre el estado recién traído del remoto (fetch, reset al remoto, validar, escribir, commit, push) hasta 5 intentos con espera creciente; así una segunda Aceptación se rechaza al escribir en vez de guardarse y quedar ignorada, el nombre corto de un Repo sigue siendo único y el archivo del Repo (que cambia con las Suscripciones) no da conflictos. El núcleo sigue ignorando contradictorios por si acaso
+
+## Q-21
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿Los archivos de evento se nombran con el ULID del evento en lugar del instante?
+- Recommendation: Sí: los eventos se guardan como messages/<id del mensaje>/<id del evento>-<tipo>.json (ULID, sin el instante): el instante lleva «:», que Windows no admite en nombres de archivo, y dos eventos del mismo milisegundo y tipo chocarían. Se corrige ddd.md §3
+
+## Q-22
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿Cada lectura refresca el clon con fetch y, sin red, lee lo local marcándolo como no actualizado?
+- Recommendation: Sí: cada lectura hace fetch del repo de datos; sin red, lee el clon local y lo marca como no actualizado con el instante de la última sincronización; --no-refresh para la app cuando sondea a menudo
+
+## Q-23
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿Cómo comprueba gvsd que el repo de datos es privado?
+- Recommendation: Sí: la privacidad se comprueba con una consulta anónima a la API de GitHub (sin gh ni token): si responde que el repo existe, es público y gvsd se niega; init falla si no puede comprobarlo; un clon nuevo sin init (contenedor en la nube) avisa y sigue. Los remotos que no son de github.com (rutas locales de los tests) no se comprueban
+
+## Q-24
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿gvsd init crea el repo de datos en GitHub cuando no existe?
+- Recommendation: Sí: gvsd init --create crea el repo de datos privado con gh repo create --private si no existe; sin --create, o sin gh, init no crea nada y explica cómo crearlo. Nunca se crea un repo en GitHub sin pedirlo
+
+## Q-25
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿Dónde vive la configuración y el clon, y cómo se elige el repo de datos?
+- Recommendation: Sí: el repo de datos se elige por --data, luego GVSD_DATA, luego el config.json de GVSD_HOME y, sin nada, <owner>/gvsd-data con el owner del origin del Repo actual (así la nube funciona sin configurar); GVSD_HOME es ~/.local/share/gvsd en Linux y %LOCALAPPDATA%\gvsd en Windows, con config.json y el clon, que es una caché de gvsd y nadie edita a mano
+
+## Q-26
+- Refs: H2
+- Status: open
+- Asked: 2026-12-05
+- Question: ¿Quién y cuándo comprueba que una sesión en la nube puede clonar y escribir en el repo de datos privado?
+- Recommendation: Sí: lo comprueba la persona al cerrar H2, abriendo una sesión en la nube en este repo y clonando el repo de datos privado con python3 -m gvsd; si la nube no tiene credenciales para un segundo repo privado, se replantea el ADR 0001 antes de H3. Se apunta como pendiente

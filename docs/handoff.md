@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/h2-repo-datos` (sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización: `init`, escribir con pull/push y reintento; cierra con dos escrituras simultáneas sin conflicto, en test con remoto local; `docs/design/ddd.md` §6). Sin empezar. Presupuesto de compactaciones: 1 |
+| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización: `init`, escribir con pull/push y reintento; cierra con dos escrituras simultáneas sin conflicto, en test con remoto local; `docs/design/ddd.md` §6). Especificación en curso: ronda 1 de preguntas (Q-19 a Q-26 en `docs/questions.md`) a la espera de la persona. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | PR #2 (H1: esquemas `gvsd.*`, núcleo y Buzón; 76 tests) fusionado en `version/0.1.0` el 2026-12-05 (`fa1a762`) con CI en verde y confirmación de la persona |
-| **Siguiente paso** | H2, primera sesión (retro H1, P1): especificación `docs/design/h2-repo-datos.md` con Opus `high` (`grilling` + `domain-modeling`; decisiones a la persona). Tras `/clear`, el reparto con `gw-orchestrate-dealer` en Sonnet `medium` |
+| **Siguiente paso** | Apuntar las respuestas a Q-19..Q-26 (`questions.py answer`), siguiente ronda si hace falta y escribir la especificación `docs/design/h2-repo-datos.md` con Opus `high` (`grilling` + `domain-modeling`; decisiones a la persona). Tras `/clear`, el reparto con `gw-orchestrate-dealer` en Sonnet `medium` |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
