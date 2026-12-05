@@ -113,9 +113,9 @@ class CommitOptionsTest(GitTestCase):
         git.run("config", "user.email", "ana@example.com", cwd=self.repo)
         self.assertEqual(self.commit(), "Ana <ana@example.com>|Ana <ana@example.com>")
 
-    def test_half_identity_uses_the_fallback(self):
+    def test_half_identity_keeps_what_is_configured(self):
         git.run("config", "user.name", "Ana", cwd=self.repo)
-        self.assertTrue(self.commit().startswith("gvsd <gvsd@invalid>"))
+        self.assertTrue(self.commit().startswith("Ana <gvsd@invalid>"))
 
     def test_hooks_and_signing_do_not_stop_the_commit(self):
         hooks = self.root / "hooks"

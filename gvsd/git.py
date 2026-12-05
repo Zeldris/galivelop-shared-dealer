@@ -91,7 +91,7 @@ def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None 
 def commit_options(cwd: str | os.PathLike, hooks_dir: str | os.PathLike) -> list[str]:
     """Las opciones (`config` de `run`) para hacer commit en un clon: sin firma, sin ganchos y con identidad.
 
-    `hooks_dir` se crea y tiene que estar vacía. Sin `user.name` y `user.email` configurados, el autor es
+    `hooks_dir` se crea y tiene que estar vacía. Lo que falte de `user.name` y `user.email` se completa con
     `gvsd <gvsd@invalid>`; las variables `GIT_AUTHOR_*` y `GIT_COMMITTER_*` siguen mandando.
     """
     folder = Path(hooks_dir).absolute()
@@ -103,10 +103,10 @@ def commit_options(cwd: str | os.PathLike, hooks_dir: str | os.PathLike) -> list
     if occupied:
         raise GvsdError("git", f"the hooks folder must be empty: {folder}")
     options = ["commit.gpgsign=false", f"core.hooksPath={folder}"]
-    for key in ("user.name", "user.email"):
+    for key, fallback in (("user.name", FALLBACK_NAME), ("user.email", FALLBACK_EMAIL)):
         result = run("config", "--get", key, cwd=cwd, check=False)
         if result.returncode != 0 or not result.stdout.strip():
-            return options + [f"user.name={FALLBACK_NAME}", f"user.email={FALLBACK_EMAIL}"]
+            options.append(f"{key}={fallback}")
     return options
 
 
