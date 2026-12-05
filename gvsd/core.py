@@ -1,0 +1,205 @@
+"""El núcleo puro: del conjunto de eventos de los mensajes, el estado de cada uno (`docs/design/h1-nucleo.md`).
+
+No toca git ni el disco: recibe diccionarios ya leídos y devuelve el estado y la lista de eventos ignorados.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+
+from gvsd import schemas
+
+# Motivos por los que un evento no se aplica.
+INVALID = "invalid"
+NO_CREATED = "no_created"
+REPEATED_CREATED = "repeated_created"
+CHANNEL_NOT_ALLOWED = "channel_not_allowed"
+AFTER_FINAL = "after_final"
+WRONG_REPO = "wrong_repo"
+NOT_PERSON = "not_person"
+WAITING = "waiting"
+INVALID_TRANSITION = "invalid_transition"
+
+PUBLISHED = "published"  # estado de un Anuncio: no tiene estados por Destino
+FINAL_REQUEST = frozenset({"closed", "rejected", "withdrawn"})
+FINAL_NOTICE = frozenset({"seen", "withdrawn"})
+
+_CHANNEL_EVENTS = {
+    "request": frozenset({"ack", "accept", "reject", "deliver", "close", "withdraw", "reply", "wait"}),
+    "notice": frozenset({"ack", "withdraw"}),
+    "announcement": frozenset(),
+}
+# evento: (estados de origen o None si cualquiera no final, estado destino o None si no cambia, papel, solo persona)
+_REQUEST_TABLE = {
+    "ack": (frozenset({"open"}), "seen", "destination", False),
+    "accept": (frozenset({"seen"}), "accepted", "destination", True),
+    "reject": (frozenset({"seen"}), "rejected", "destination", True),
+    "deliver": (frozenset({"accepted"}), "delivered", "destination", False),
+    "close": (frozenset({"delivered"}), "closed", "origin", False),
+    "withdraw": (None, "withdrawn", "origin", False),
+    "wait": (frozenset({"open"}), None, "origin", False),
+}
+_NOTICE_TABLE = {
+    "ack": (frozenset({"open"}), "seen", "destination", False),
+    "withdraw": (frozenset({"open"}), "withdrawn", "origin", False),
+}
+
+
+def parse_instant(text: Any) -> Optional[datetime]:
+    """El instante `AAAA-MM-DDTHH:MM:SS.mmmZ` como fecha, o `None` si no existe (mes 13, hora 99...)."""
+    if not isinstance(text, str):
+        return None
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ")
+    except ValueError:
+        return None
+
+
+def version_key(version: str) -> Tuple[int, ...]:
+    """Las partes numéricas de una versión sin los ceros finales: `0.4` == `0.4.0` < `0.4.1` < `0.10`."""
+    parts = [int(p) for p in version.split(".")]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def version_at_least(version: str, wanted: str) -> bool:
+    return version_key(version) >= version_key(wanted)
+
+
+@dataclass(frozen=True)
+class Reply:
+    repo: str
+    actor: str
+    at: str
+    text: str
+
+
+@dataclass
+class Message:
+    id: str
+    channel: str
+    request_type: Optional[str]
+    origin: str
+    to: Optional[str]
+    title: str
+    status: Optional[str]  # Anuncio: `published`
+    created: str
+    updated: str
+    wait: Optional[Dict[str, str]] = None
+    delivery: Optional[Dict[str, str]] = None
+    version: Optional[str] = None  # solo Anuncio
+    waiting: bool = False  # calculado al final: hay una Espera sin cumplir
+    replies: List[Reply] = field(default_factory=list)
+
+    @property
+    def effective_status(self) -> Optional[str]:
+        """El estado que se muestra: `waiting` en lugar de `open` mientras la Espera no se cumple."""
+        return "waiting" if self.waiting and self.status == "open" else self.status
+
+    @property
+    def is_final(self) -> bool:
+        final = FINAL_REQUEST if self.channel == "request" else FINAL_NOTICE
+        return self.status in final
+
+
+@dataclass(frozen=True)
+class Ignored:
+    event: Optional[str]
+    message: Optional[str]
+    code: str
+    text: str
+
+
+@dataclass
+class Result:
+    messages: Dict[str, Message] = field(default_factory=dict)
+    ignored: List[Ignored] = field(default_factory=list)
+    published: Dict[str, List[str]] = field(default_factory=dict)
+
+
+def _is_met(wait: Optional[Mapping[str, str]], published: Mapping[str, Iterable[str]]) -> bool:
+    if not wait:
+        return True
+    return any(version_at_least(v, wait["version"]) for v in published.get(wait["repo"], ()))
+
+
+def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]]] = None) -> Result:
+    """El estado de cada mensaje a partir de sus eventos, aplicados por `(at, id)` sea cual sea el orden de entrada."""
+    result = Result()
+    published: Dict[str, List[str]] = {repo: list(vs) for repo, vs in (versions or {}).items()}
+    valid: List[Dict[str, Any]] = []
+    for ev in events:
+        ident = ev.get("id") if isinstance(ev, dict) else None
+        msg = ev.get("message") if isinstance(ev, dict) else None
+        problems = schemas.validate(ev)
+        if not problems and ev.get("kind") != "gvsd.event/1":
+            problems = ["/kind: not a gvsd.event/1 document"]
+        if not problems and parse_instant(ev["at"]) is None:
+            problems = [f"/at: {ev['at']!r} is not a real date"]
+        if problems:
+            result.ignored.append(Ignored(ident if isinstance(ident, str) else None,
+                                          msg if isinstance(msg, str) else None, INVALID,
+                                          "evento inválido: " + "; ".join(problems)))
+        else:
+            valid.append(ev)
+    valid.sort(key=lambda e: (e["at"], e["id"]))
+    for ev in valid:
+        reason = _apply(ev, result, published)
+        if reason:
+            result.ignored.append(Ignored(ev["id"], ev["message"], reason[0], reason[1]))
+    result.published = published
+    for m in result.messages.values():
+        m.waiting = m.channel == "request" and m.status == "open" and not _is_met(m.wait, published)
+    return result
+
+
+def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) -> Optional[Tuple[str, str]]:
+    """Aplica un evento válido; devuelve `(motivo, texto)` si se ignora, `None` si se aplicó."""
+    kind, data, repo = ev["event"], ev["data"], ev["repo"]
+    msg = result.messages.get(ev["message"])
+    if kind == "created":
+        if msg is not None:
+            return REPEATED_CREATED, "el mensaje ya tiene un `created`"
+        channel = data["channel"]
+        msg = Message(
+            id=ev["message"], channel=channel, request_type=data.get("request_type"), origin=repo,
+            to=data.get("to"), title=data["title"], status=PUBLISHED if channel == "announcement" else "open",
+            created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"))
+        result.messages[msg.id] = msg
+        if channel == "announcement":
+            published.setdefault(repo, []).append(data["version"])
+        return None
+    if msg is None:
+        return NO_CREATED, "el mensaje no tiene un `created` previo"
+    if kind not in _CHANNEL_EVENTS[msg.channel]:
+        return CHANNEL_NOT_ALLOWED, f"`{kind}` no existe en el canal {msg.channel}"
+    if msg.is_final:
+        return AFTER_FINAL, f"el mensaje ya está en un estado final ({msg.status})"
+    if kind == "reply":
+        if repo not in (msg.origin, msg.to):
+            return WRONG_REPO, "solo el Origen o el Destino responden en el Hilo"
+        msg.replies.append(Reply(repo, ev["actor"]["kind"], ev["at"], data["text"]))
+        msg.updated = ev["at"]
+        return None
+    table = _REQUEST_TABLE if msg.channel == "request" else _NOTICE_TABLE
+    sources, target, role, person_only = table[kind]
+    expected = msg.origin if role == "origin" else msg.to
+    if repo != expected:
+        return WRONG_REPO, f"`{kind}` es del {'Origen' if role == 'origin' else 'Destino'} ({expected}), no de {repo}"
+    if person_only and ev["actor"]["kind"] != "person":
+        return NOT_PERSON, f"`{kind}` solo lo da una persona, no un agente"
+    if kind == "ack" and msg.channel == "request" and msg.status == "open" and not _is_met(msg.wait, published):
+        return WAITING, "la Petición espera una versión: el Destino aún no puede dar Acuse"
+    if sources is not None and msg.status not in sources:
+        return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
+    if kind == "wait":
+        msg.wait = dict(data["wait"])
+    elif kind == "deliver":
+        msg.delivery = dict(data["delivery"])
+    if target is not None:
+        msg.status = target
+    msg.updated = ev["at"]
+    return None
