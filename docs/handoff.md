@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
-| **Fase / tarea** | Fase 0 hecha (flujo instalado). Fase 1, DDD inicial: en curso; paso 1, repaso de los repos de `Desarrollos/` (qué se piden entre ellos, cómo se integra una herramienta en el ADE, cómo empaqueta el instalador de Tarkor), con tres subagentes de lectura |
+| **Fase / tarea** | Fase 1, DDD inicial (F1): repaso de los repos hecho ([`docs/design/repaso-repos-2026-12-05.md`](design/repaso-repos-2026-12-05.md)); ronda 1 de preguntas (Q-1 a Q-9) enviada a la persona, sin respuesta |
 | **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
-| **Siguiente paso** | Con el repaso hecho (si se cortó, repetirlo: tres lecturas en paralelo, núcleo (ADE, workflow, GVTerm, watch, artifacts), generadores y librerías, productos y otros), primera ronda de preguntas del DDD (skill `grilling`, guardada con `questions.py add` y subida antes de presentarla): canales, tipos de petición, instalador, vista de gestión, encaje en el ADE. Después, redactar `docs/design/` |
+| **Siguiente paso** | Apuntar las respuestas de Q-1 a Q-9 con `questions.py answer`, empezar `GLOSSARY.md` con los términos resueltos y preparar la ronda 2 (stack de la CLI y de la vista, instalador, encaje en el ADE por manifiesto/panel declarativo, esquemas gart). Después, redactar `docs/design/` |
 | **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
 
 ## Para la próxima publicación
