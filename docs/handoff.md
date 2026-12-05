@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/h1-nucleo` (sale de `version/0.1.0` = `main` = `216f115`); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H1 (esquemas locales `gvsd.repo/1`, `gvsd.event/1`, `gvsd.inbox/1` y núcleo; especificación en [`docs/design/h1-nucleo.md`](design/h1-nucleo.md)): stack y check fijados, gart vendorizado en `gart/`, esquemas e ids hechos; núcleo de transiciones y Esperas hecho (`gvsd/core.py`); Buzón hecho (`gvsd/inbox.py`). Presupuesto de compactaciones: 1 |
-| **Último punto estable** | `337d305`: H1 completo (esquemas, ids, núcleo, Buzón; 75 tests), revisado por trozos y al cierre (`Findings:` en `9ddc998`, `13f8782`, `337d305`), CI en verde |
-| **Siguiente paso** | Cierre de H1: PR de `claude/h1-nucleo` a `version/0.1.0` (fase 3: `reviewed.sh` y la skill `pr`). Luego H2 en dos sesiones (retro H1, P1): primero la especificación `docs/design/h2-*.md` con Opus `high`; tras `/clear`, el reparto con Sonnet `medium` |
+| **Rama** | `claude/h2-repo-datos` (sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
+| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización: `init`, escribir con pull/push y reintento; cierra con dos escrituras simultáneas sin conflicto, en test con remoto local; `docs/design/ddd.md` §6). Sin empezar. Presupuesto de compactaciones: 1 |
+| **Último punto estable** | PR #2 (H1: esquemas `gvsd.*`, núcleo y Buzón; 76 tests) fusionado en `version/0.1.0` el 2026-12-05 (`fa1a762`) con CI en verde y confirmación de la persona |
+| **Siguiente paso** | H2, primera sesión (retro H1, P1): especificación `docs/design/h2-repo-datos.md` con Opus `high` (`grilling` + `domain-modeling`; decisiones a la persona). Tras `/clear`, el reparto con `gw-orchestrate-dealer` en Sonnet `medium` |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
