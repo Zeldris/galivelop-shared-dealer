@@ -8,9 +8,9 @@ pasa. Si el estado ya es el pedido, lanza `Unchanged`: no es un fallo, y no hay 
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
-from gvsd import context, datarepo
+from gvsd import context, core, datarepo, ids
 from gvsd.datarepo import Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
@@ -18,7 +18,20 @@ PREFIX = "galivelop-"
 _SHORT = re.compile(r"[a-z0-9][a-z0-9_-]*")  # el de `gvsd.repo/1`
 _MAX_SHORT = 40
 
+# Los Tipos de petición de `docs/design/h1-nucleo.md` (`tests/test_ops_events.py` los compara con el esquema).
+REQUEST_TYPES = ("contrato", "version", "integracion", "activo", "alta", "otro")
+_VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")  # el de `gvsd.event/1`
+_SUBJECT_TITLE = 60  # lo que cabe del título en la primera línea del commit del Repo de datos
+
 Op = Callable[[Snapshot], Write]
+# Las versiones publicadas que se pasan al núcleo, calculadas sobre el estado de cada intento. En B2 no hay más que lo
+# que salga de los Anuncios (el núcleo ya los cuenta); B3 inyecta aquí las etiquetas de los Repos esperados.
+Versions = Callable[[Snapshot], Mapping[str, Iterable[str]]]
+Clock = Callable[[], str]
+
+
+def no_versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
+    return {}
 
 
 class Unchanged(Exception):
@@ -121,4 +134,151 @@ def subscribe(acting: str, target: str, remove: bool, outcome: Dict[str, Any]) -
         outcome.update(action="removed" if remove else "added", document=changed)
         verb = "unsubscribe" if remove else "subscribe"
         return Write({_repo_file(repo): changed}, f"{verb} {repo} {'from' if remove else 'to'} {goal}")
+    return op
+
+
+# --- eventos de los mensajes ---
+
+class NotAllowed(Refused):
+    """El núcleo ignoraría el evento: `reason` es su motivo (`wrong_repo`, `invalid_transition`, `waiting`...)."""
+
+    def __init__(self, message: str, reason: Optional[str] = None) -> None:
+        super().__init__("not_allowed", message)
+        self.reason = reason
+
+
+def parse_wait(text: str) -> Tuple[str, str]:
+    """`grun@0.4` -> (`grun`, `0.4`): el Repo (corto o `owner/nombre`) y la versión, sin `v`; si no, `usage`."""
+    reference, at, version = text.strip().rpartition("@")
+    if not at or not reference.strip() or not _VERSION.fullmatch(version):
+        raise GvsdError("usage", f"not a version wait (expected <repo>@<version>, like grun@0.4, with no v): {text!r}")
+    return reference.strip(), version
+
+
+def _registered(reference: str, snapshot: Snapshot) -> str:
+    """El `owner/nombre` de un Repo que tiene que estar dado de alta (Q-34); si no, `unknown_repo` con la orden."""
+    repo = context.resolve_repo(reference, snapshot.repos)
+    if repo not in snapshot.repos:
+        raise Refused("unknown_repo", f"{repo} is not registered: run `gvsd repo add {repo}` first")
+    return repo
+
+
+def _wait(text: str, snapshot: Snapshot) -> Dict[str, str]:
+    reference, version = parse_wait(text)
+    return {"repo": _registered(reference, snapshot), "version": version}
+
+
+def _event(event_id: str, message: str, kind: str, at: str, repo: str, actor: Dict[str, str],
+           data: Dict[str, Any]) -> Dict[str, Any]:
+    return {"kind": "gvsd.event/1", "id": event_id, "message": message, "event": kind, "at": at, "repo": repo,
+            "actor": actor, "data": data}
+
+
+def _subject(text: str) -> str:
+    """Un texto libre en una sola línea y corto, para el mensaje del commit."""
+    line = " ".join(text.split())
+    return line if len(line) <= _SUBJECT_TITLE else line[:_SUBJECT_TITLE - 3].rstrip() + "..."
+
+
+def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
+    """El motivo del núcleo, en inglés y con los datos del mensaje (el texto del núcleo no sale tal cual)."""
+    if code == core.AFTER_FINAL:
+        return f"the message is already {message.status}"
+    if code == core.WRONG_REPO:
+        to = f" to {message.to}" if message.to else ""
+        return f"{repo} cannot {kind} it: the message is from {message.origin}{to}"
+    if code == core.NOT_PERSON:
+        return f"{kind} is the person's decision, not an agent's"
+    if code == core.WAITING:
+        wait = message.wait or {}
+        return (f"the request waits for {wait.get('repo')}@{wait.get('version')}, which is not published yet, so the "
+                f"destination cannot ack it")
+    if code == core.INVALID_TRANSITION:
+        return f"{kind} is not valid from {message.effective_status}"
+    if code == core.CHANNEL_NOT_ALLOWED:
+        return f"{kind} does not exist in the {message.channel} channel"
+    return code
+
+
+def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before: Optional[core.Message],
+           short: str) -> core.Result:
+    """Aplica `event` con el núcleo sobre el estado del intento; si lo ignoraría, `not_allowed` con su motivo.
+
+    Un evento anterior que dejara de aplicarse por culpa del nuevo (el reloj de otra máquina iba adelantado: el núcleo
+    ordena por `at`) también se rechaza: la CLI no invalida lo ya escrito.
+    """
+    published = versions(snapshot)
+    after = core.compute([*snapshot.events, event], published)
+    known = {ignored.event for ignored in core.compute(snapshot.events, published).ignored}
+    for ignored in after.ignored:
+        if ignored.event == event["id"]:
+            reason = _explain(ignored.code, event["event"], before, event["repo"]) if before else ignored.text
+            raise NotAllowed(f"{event['event']} on {short} is not allowed ({ignored.code}): {reason}", ignored.code)
+        if ignored.event not in known:
+            raise NotAllowed(f"{event['event']} on {short} is not allowed (clock): it would make the event "
+                             f"{ignored.event} stop applying, because that one is dated later than now (clocks out of "
+                             f"step?)", "clock")
+    return after
+
+
+def create(acting: str, channel: str, to: str, title: str, body: Optional[str], request_type: Optional[str],
+           wait: Optional[str], actor: Dict[str, str], outcome: Dict[str, Any], *,
+           versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
+    """`send` (`channel` `request`) y `notify` (`notice`): el `created` de un mensaje nuevo.
+
+    El Origen (`acting`) y el Destino (`to`) tienen que estar dados de alta, y ser distintos; `wait` es `repo@versión`.
+    El id del mensaje y el del evento se eligen una vez: un reintento escribe el mismo mensaje.
+    """
+    message_id, event_id = ids.new_ulid(), ids.new_ulid()
+    short = ids.short_id(channel, message_id)
+
+    def op(snapshot: Snapshot) -> Write:
+        origin = _registered(acting, snapshot)
+        destination = _registered(to, snapshot)
+        if destination == origin:
+            raise NotAllowed(f"{origin} cannot send a message to itself", "same_repo")
+        data: Dict[str, Any] = {"channel": channel, "to": destination, "title": title}
+        if request_type is not None:
+            data["request_type"] = request_type
+        if body is not None:
+            data["body"] = body
+        if wait is not None:
+            data["wait"] = _wait(wait, snapshot)
+        event = _event(event_id, message_id, "created", now(), origin, actor, data)
+        result = _check(snapshot, event, versions, None, short)
+        outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel=channel,
+                       to=destination, status=result.messages[message_id].effective_status)
+        what = "request" if channel == "request" else "notice"
+        return Write({datarepo.event_path(message_id, event_id, "created"): event},
+                     f"{what} {short} to {destination}: {_subject(title)}")
+    return op
+
+
+def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outcome: Dict[str, Any], *,
+               reason: Optional[str] = None, text: Optional[str] = None, wait: Optional[str] = None,
+               versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
+    """`ack`, `accept`, `reject`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero, corto o sufijo).
+
+    El Repo que actúa tiene que estar dado de alta. No hay tabla de transiciones aquí: el evento se aplica con el
+    núcleo sobre el estado del intento y, si lo ignora, `NotAllowed` con su motivo y nada escrito.
+    """
+    event_id = ids.new_ulid()
+
+    def op(snapshot: Snapshot) -> Write:
+        repo = _registered(acting, snapshot)
+        found = context.resolve_message(message, core.compute(snapshot.events, versions(snapshot)))
+        short = ids.short_id(found.channel, found.id)
+        data: Dict[str, Any] = {}
+        if kind == "reply":
+            data["text"] = text
+        elif kind == "wait":
+            data["wait"] = _wait(wait or "", snapshot)
+        elif reason is not None:
+            data["reason"] = reason
+        event = _event(event_id, found.id, kind, now(), repo, actor, data)
+        result = _check(snapshot, event, versions, found, short)
+        outcome.update(message=found.id, short=short, event=kind, event_id=event_id, channel=found.channel,
+                       to=found.to, status=result.messages[found.id].effective_status)
+        detail = f" for {data['wait']['repo']}@{data['wait']['version']}" if kind == "wait" else ""
+        return Write({datarepo.event_path(found.id, event_id, kind): event}, f"{kind} {short}{detail}")
     return op

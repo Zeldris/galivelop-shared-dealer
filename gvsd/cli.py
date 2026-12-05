@@ -15,7 +15,7 @@ import sys
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import context, git, home as homes, ids, ops, privacy
+from gvsd import context, git, home as homes, ids, ops, privacy, views
 from gvsd.datarepo import DataRepo, WriteResult
 from gvsd.errors import GvsdError
 
@@ -170,7 +170,56 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.add_argument("target", metavar="repo", help="owner/name or short name of a registered repo")
     subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
     subscribe.set_defaults(run=_run_subscribe)
+    _add_message_commands(commands)
     return parser
+
+
+def _add_message_commands(commands: Any) -> None:
+    """`send`, `notify` y las transiciones (`docs/design/h3-cli.md`, «Crear» y «Transiciones»)."""
+    send = commands.add_parser("send", parents=[_common(read=False)], help="send a request to another repo",
+                               description="Send a request (a message that asks the destination for something).")
+    send.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
+    send.add_argument("--type", required=True, choices=ops.REQUEST_TYPES, help="the kind of request")
+    send.add_argument("--wait", metavar="REPO@VERSION",
+                      help="the destination cannot ack it until that repo publishes that version")
+    _add_text(send, "--title", "--body", "--body-file")
+    send.set_defaults(run=_run_send)
+    notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
+                                 description="Send a notice (a message that asks for nothing but to be seen).")
+    notify.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
+    _add_text(notify, "--title", "--body", "--body-file")
+    notify.set_defaults(run=_run_notify)
+
+    for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
+                            ("accept", "accept a request (the person's decision)"),
+                            ("reject", "reject a request (the person's decision)"),
+                            ("close", "close a delivered request (the origin)"),
+                            ("withdraw", "withdraw a message (the origin)")):
+        command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
+        command.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+        if name in ("accept", "reject"):
+            command.add_argument("--person", action="store_true",
+                                 help="the person decided it (only the person accepts or rejects)")
+        if name in ("reject", "close", "withdraw"):
+            command.add_argument("--reason", metavar="TEXT", help="why")
+        command.set_defaults(run=_run_transition, event=name)
+    reply = commands.add_parser("reply", parents=[_common(read=False)], help="reply in the thread of a message",
+                                description="Add a reply to the thread of a request.")
+    reply.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    reply.add_argument("text", nargs="?", help="the reply")
+    reply.add_argument("--text-file", metavar="PATH", help="read the reply from a file (- for stdin)")
+    reply.set_defaults(run=_run_transition, event="reply")
+    wait = commands.add_parser("wait", parents=[_common(read=False)], help="make a request wait for a version",
+                               description="Make an open request wait until a repo publishes a version.")
+    wait.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    wait.add_argument("until", metavar="REPO@VERSION", help="the repo and the version, like grun@0.4")
+    wait.set_defaults(run=_run_transition, event="wait")
+
+
+def _add_text(command: argparse.ArgumentParser, title: str, body: str, body_file: str) -> None:
+    command.add_argument(title, required=True, metavar="TEXT", help="the title (one line)")
+    command.add_argument(body, metavar="TEXT", help="the body")
+    command.add_argument(body_file, metavar="PATH", help="read the body from a file (- for stdin)")
 
 
 # Lo que devuelve cada orden: el documento de `--json` y las líneas de texto para personas.
@@ -181,8 +230,9 @@ class _Call:
     """Lo que necesita una orden además de sus opciones."""
 
     def __init__(self, options: argparse.Namespace, repo: DataRepo, env: Optional[Mapping[str, str]],
-                 cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh) -> None:
+                 cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
         self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
+        self.stdin = stdin
 
 
 def _run_init(call: _Call) -> Output:
@@ -263,13 +313,89 @@ def _run_subscribe(call: _Call) -> Output:
     return document, [f"gvsd: {outcome['repo']} {verb} {preposition} {outcome['target']} (commit {result.commit[:7]})"]
 
 
+def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> Optional[str]:
+    """Un texto dado en la línea de órdenes o en un archivo (`-`: la entrada estándar); `None` si no se dio ninguno.
+
+    Sin espacios ni saltos de línea al borde; vacío, `usage`: los esquemas no admiten textos vacíos.
+    """
+    if value is not None and path is not None:
+        raise GvsdError("usage", f"give the {what} as an argument or from a file, not both")
+    if path is not None:
+        try:
+            if path == "-":
+                value = call.stdin.read()
+            else:
+                with open(os.path.join(call.cwd, path), encoding="utf-8") as stream:
+                    value = stream.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise GvsdError("usage", f"cannot read the {what} from {path}: {exc}") from exc
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise GvsdError("usage", f"the {what} is empty")
+    return value
+
+
+def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op]) -> Output:
+    """Escribe un evento con la `op` de `make(outcome)` y devuelve su documento y su línea."""
+    outcome: Dict[str, Any] = {}
+    result = call.repo.write(make(outcome))
+    return views.written_document(outcome, result), [views.written_line(outcome, result)]
+
+
+def _actor(call: _Call, kind: str = "agent") -> Dict[str, str]:
+    return context.actor(kind, context.resolve_via(call.options.via, call.env))
+
+
+def _run_send(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    if options.wait is not None:
+        ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.create(
+        acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome))
+
+
+def _run_notify(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.create(
+        acting, "notice", options.target, title, body, None, None, _actor(call), outcome))
+
+
+def _run_transition(call: _Call) -> Output:
+    options = call.options
+    kind = options.event
+    if kind in ("accept", "reject") and not options.person:
+        raise GvsdError("usage", f"{kind} is the person's decision, not an agent's: ask the person and, if they "
+                                 f"decide, run it again with --person")
+    reason = _text(getattr(options, "reason", None), None, "reason", call)
+    text = _text(getattr(options, "text", None), getattr(options, "text_file", None), "reply", call) \
+        if kind == "reply" else None
+    if kind == "reply" and text is None:
+        raise GvsdError("usage", "give the reply as an argument or with --text-file")
+    wait = getattr(options, "until", None)
+    if wait is not None:
+        ops.parse_wait(wait)  # un `usage` antes de tocar la red
+    acting = context.acting_reference(options.repo, call.cwd)
+    actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
+    return _write_event(call, lambda outcome: ops.transition(
+        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait))
+
+
 def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str]] = None,
          cwd: str | os.PathLike | None = None, query: privacy.Query = privacy.http_get, gh: Gh = run_gh,
-         stdout: Optional[TextIO] = None, stderr: Optional[TextIO] = None) -> int:
+         stdout: Optional[TextIO] = None, stderr: Optional[TextIO] = None, stdin: Optional[TextIO] = None) -> int:
     """Ejecuta la orden y devuelve el código de salida: 0, o 1 con cualquier error."""
     args: List[str] = list(sys.argv[1:] if argv is None else argv)
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
+    source = sys.stdin if stdin is None else stdin
     redact = Redactor()
     for argument in args:
         redact.learn(argument)
@@ -283,9 +409,9 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         repo = DataRepo.open(options.data, env=env, cwd=cwd, query=query, warn=warn)
         redact.learn(repo.remote)
         folder = os.getcwd() if cwd is None else cwd
-        document, lines = options.run(_Call(options, repo, env, folder, warn, gh))
+        document, lines = options.run(_Call(options, repo, env, folder, warn, gh, source))
     except GvsdError as exc:
-        return _fail(exc.code, redact(exc.message), as_json, out, err)
+        return _fail(exc.code, redact(exc.message), as_json, out, err, getattr(exc, "reason", None))
     except Exception as exc:  # `--json` promete un documento también ante un fallo no previsto
         return _fail("internal", redact(f"unexpected error: {type(exc).__name__}: {exc}"), as_json, out, err)
     if options.json:
@@ -307,9 +433,12 @@ def _redacted(value: Any, redact: Redactor) -> Any:
     return value
 
 
-def _fail(code: str, message: str, as_json: bool, out: TextIO, err: TextIO) -> int:
+def _fail(code: str, message: str, as_json: bool, out: TextIO, err: TextIO, reason: Optional[str] = None) -> int:
     if as_json:
-        print(json.dumps({"error": {"code": code, "message": message}}), file=out)
+        error = {"code": code, "message": message}
+        if reason:
+            error["reason"] = reason  # `not_allowed`: el motivo del núcleo (`wrong_repo`, `invalid_transition`...)
+        print(json.dumps({"error": error}), file=out)
     else:
         print(f"gvsd: error [{code}]: {message}", file=err)
     return 1

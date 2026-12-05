@@ -111,6 +111,9 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 - Antes de escribir, la CLI aplica el evento con el núcleo sobre el estado del intento (`compute` con el evento nuevo
   añadido): si el núcleo lo ignoraría, `not_allowed` con su motivo y nada escrito. Así no hay dos tablas de
   transiciones.
+  **(por defecto)** El motivo va entre paréntesis en el mensaje y, con `--json`, en `error.reason`
+  (`{"error": {"code": "not_allowed", "message", "reason"}}`). Si el evento nuevo, por su `at`, haría que otro ya escrito
+  dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve
   el Buzón ya con los estados nuevos. Es lo que llamará el gancho de inicio del flujo (H4). **(por defecto)**
 
