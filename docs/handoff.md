@@ -10,8 +10,8 @@
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05, al día con `claude/h2-repo-datos` = `bb605ff` por avance rápido; sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md): implementado, Q-26 a Q-29 cerrados; sin PR todavía. Presupuesto de compactaciones: 1 |
-| **Último punto estable** | este commit: fases 1 y 2 del PR a `version/0.1.0` hechas; retro de H2 decidida (P2 a P5 aplicadas, P1 rechazada). Check en verde |
-| **Siguiente paso** | PR de `claude/actualizar-siguiente-i2mnhq` (con H2) a `version/0.1.0` (Q-32): `reviewed.sh`, push y skill `pr`; después, H3 empezando por el barrido de leves de `pending.md`. Subagentes: `gw-worker` sin `model` (sonnet low) |
+| **Último punto estable** | PR #3 (H2) a `version/0.1.0` abierto con la marca de revisión de `0ad8f84`; retro de H2 decidida. Check en verde |
+| **Siguiente paso** | Fusionar el PR #3 con el CI en verde y la confirmación de la persona; después, H3 empezando por el barrido de leves de `pending.md`. Subagentes: `gw-worker` sin `model` (sonnet low) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
