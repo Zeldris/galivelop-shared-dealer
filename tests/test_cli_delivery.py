@@ -1,8 +1,11 @@
+import io
 import json
+import subprocess
 import unittest
 from unittest import mock
 
-from gvsd import delivery, git, ids, schemas
+from gvsd.errors import GvsdError
+from gvsd import cli, delivery, git, home, ids, lock, schemas
 from tests.test_cli_messages import SHORT, MessagesTestCase
 from tests.test_versions import hanging, recording
 
@@ -155,6 +158,83 @@ class DeliverTest(DeliveryTestCase):
         self.assertIn("timed out", text)
         self.assert_no_commit()
         self.assertEqual(self.state(message), "accepted")
+
+
+class NetworkOutsideTheLockTest(DeliveryTestCase):
+    """La red de una escritura (`git fetch` de la Entrega, `ls-remote --tags`) corre antes del candado y una vez."""
+
+    def setUp(self):
+        super().setUp()
+        self.lock_file = home.clone_path(self.root / "gvsd", self.remote)
+        self.lock_file = self.lock_file.with_name(self.lock_file.name + ".lock")
+        self.seen = []  # (clase de orden, ¿candado tomado?)
+        self.once = None
+
+    def held(self):
+        try:
+            with lock.file_lock(self.lock_file, 0):
+                return False
+        except GvsdError:
+            return True
+
+    def popen(self, args, *positional, **options):
+        real = self.real_popen
+        kind = None
+        if "--prune" in args:
+            kind = "fetch"
+        elif "--tags" in args and "ls-remote" in args:
+            kind = "tags"
+        elif "push" in args:
+            kind = "push"
+        if kind:
+            self.seen.append((kind, self.held()))
+        if kind == "push" and self.once:
+            hook, self.once = self.once, None
+            hook()
+        return real(args, *positional, **options)
+
+    def patched(self):
+        self.real_popen = subprocess.Popen
+        return mock.patch("gvsd.git.subprocess.Popen", self.popen)
+
+    def waiting_elsewhere(self):
+        """Una Petición que espera `gart@9`: leer las etiquetas de `gart` hace falta en cada escritura."""
+        self.send("--wait", "gart@9")
+        return self.accepted()
+
+    def test_no_fetch_and_no_ls_remote_runs_while_the_lock_is_held(self):
+        message = self.waiting_elsewhere()
+        with self.patched():
+            self.succeeds(*self.deliver_args(message, "--commit", self.pushed_sha), cwd=self.code)
+        self.pushed += 1
+        kinds = [kind for kind, _ in self.seen]
+        self.assertEqual((kinds.count("fetch"), kinds.count("tags")), (1, 1), self.seen)
+        self.assertEqual([held for kind, held in self.seen if kind in ("fetch", "tags")], [False, False])
+        self.assertEqual([held for kind, held in self.seen if kind == "push"], [True])  # la sonda sí ve el candado
+
+    def test_a_rejected_push_retries_without_repeating_the_network(self):
+        message = self.waiting_elsewhere()
+
+        def other_writes():
+            env = {"GVSD_HOME": str(self.root / "other"), "HOME": str(self.root)}
+            out, err = io.StringIO(), io.StringIO()
+            code = cli.main(["notify", "gart", "--title", "Other", "--data", self.remote, "--json"], env=env,
+                            cwd=self.grun, query=self.query, gh=self.gh, stdout=out, stderr=err)
+            self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+
+        self.once = other_writes
+        with self.patched():
+            document = self.succeeds(*self.deliver_args(message, "--commit", self.pushed_sha), cwd=self.code)
+        self.pushed += 2
+        self.assertEqual(document["attempts"], 2)
+        kinds = [kind for kind, _ in self.seen if kind != "push"]
+        self.assertEqual(sorted(kinds), ["fetch", "tags"], self.seen)
+
+    def test_a_delivery_the_core_refuses_still_reports_not_allowed_without_git(self):
+        opened = self.send()["message"]
+        with self.patched():
+            self.refused("invalid_transition", *self.deliver_args(opened, "--commit", self.pushed_sha), cwd=self.code)
+        self.assertEqual([kind for kind, _ in self.seen], [])
 
 
 class AnnounceTest(DeliveryTestCase):

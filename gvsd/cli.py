@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextI
 from urllib.parse import unquote
 
 from gvsd import context, delivery, git, home as homes, ids, ops, privacy, versions, views
-from gvsd.datarepo import DataRepo, WriteResult
+from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
 GH = "gh"
@@ -357,10 +357,18 @@ def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> 
     return value
 
 
-def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op]) -> Output:
-    """Escribe un evento con la `op` de `make(outcome)` y devuelve su documento y su línea."""
+def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
+                 before: Optional[Callable[[Snapshot, ops.Op], None]] = None) -> Output:
+    """Escribe un evento con la `op` de `make(outcome)` y devuelve su documento y su línea.
+
+    `before(snapshot, op)` hace la red (etiquetas, git de la Entrega) sobre una lectura sin candado: la escritura
+    corre con el candado tomado y solo usa lo ya leído.
+    """
     outcome: Dict[str, Any] = {}
-    result = call.repo.write(make(outcome))
+    op = make(outcome)
+    if before is not None:
+        before(call.repo.read(), op)
+    result = call.repo.write(op)
     return views.written_document(outcome, result), [views.written_line(outcome, result)]
 
 
@@ -373,6 +381,19 @@ def _versions(call: _Call, waits: Sequence[str] = ()) -> ops.Versions:
     return versions.published(homes.origin_url(call.cwd), call.warn, waits=waits)
 
 
+def _prefetch(found: ops.Versions, checker: Optional[delivery.Checker] = None) -> Callable[[Snapshot, ops.Op], None]:
+    """Lee las etiquetas con el estado ya leído y congela la lectura; la `op` de prueba (su error lo da la escritura)."""
+    def before(snapshot: Snapshot, op: ops.Op) -> None:
+        found(snapshot)
+        found.freeze()  # type: ignore[attr-defined]
+        try:
+            op(snapshot)  # el núcleo valida primero; si acepta, `confirm` hace su git aquí, fuera del candado
+        except GvsdError as exc:  # lo que no sea del git de la Entrega lo da la escritura, con su código
+            if checker is not None and exc is checker.failed:
+                raise
+    return before
+
+
 def _run_send(call: _Call) -> Output:
     options = call.options
     title = _text(options.title, None, "title", call)
@@ -380,9 +401,10 @@ def _run_send(call: _Call) -> Output:
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
+    found = _versions(call, [options.wait] if options.wait else ())
     return _write_event(call, lambda outcome: ops.create(
         acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
-        versions=_versions(call, [options.wait] if options.wait else ())))
+        versions=found), _prefetch(found))
 
 
 def _run_notify(call: _Call) -> Output:
@@ -410,9 +432,10 @@ def _run_transition(call: _Call) -> Output:
         ops.parse_wait(wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
     actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
+    found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
-        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait,
-        versions=_versions(call, [wait] if wait else ())))
+        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found),
+        _prefetch(found))
 
 
 def _run_deliver(call: _Call) -> Output:
@@ -420,9 +443,10 @@ def _run_deliver(call: _Call) -> Output:
     given = delivery.parse(options.commit, options.version, options.file)
     acting = context.acting_reference(options.repo, call.cwd)
     checker = delivery.Checker(given, call.cwd, call.warn)
+    found = _versions(call)
     return _write_event(call, lambda outcome: ops.transition(
         acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
-        versions=_versions(call)))
+        versions=found), _prefetch(found, checker))
 
 
 def _run_announce(call: _Call) -> Output:

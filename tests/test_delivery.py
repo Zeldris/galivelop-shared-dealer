@@ -76,6 +76,20 @@ class CheckerTest(base.DataRepoTestCase):
         git.run("push", "-q", "origin", f"{self.local}:refs/heads/topic", cwd=self.work)
         self.assertEqual(self.check(commit=self.local), {"commit": self.local})
 
+    def test_a_commit_only_on_a_remote_branch_deleted_in_origin_is_not_pushed(self):
+        git.run("push", "-q", "origin", f"{self.local}:refs/heads/topic", cwd=self.work)
+        self.assertEqual(self.check(commit=self.local), {"commit": self.local})
+        git.run(f"--git-dir={self.code}", "update-ref", "-d", "refs/heads/topic")
+        self.assertIn("not on any branch of origin", self.refuses("not_pushed", commit=self.local))
+
+    def test_a_ref_named_like_hex_is_not_taken_for_an_abbreviated_commit(self):
+        name = next(h for h in ("cafe", "beef", "dead", "face") if not self.pushed.startswith(h))
+        git.run("tag", name, self.pushed, cwd=self.work)
+        message = self.refuses("usage", commit=name)
+        self.assertIn("full commit id", message)
+        self.assertEqual(self.check(commit=self.pushed[:7]), {"commit": self.pushed})
+        self.assertEqual(self.check(commit=self.pushed[:7].upper()), {"commit": self.pushed})
+
     def test_a_file_of_the_default_branch_of_the_remote(self):
         self.assertEqual(self.check(file="pushed.txt"), {"file": "pushed.txt"})
         self.assertIn("local.txt", self.refuses("not_pushed", file="local.txt"))

@@ -70,10 +70,15 @@ class Checker:
     def __init__(self, delivery: Dict[str, str], cwd: str | os.PathLike, warn: Callable[[str], None]) -> None:
         self.delivery, self.cwd, self.warn = delivery, cwd, warn
         self._done: Optional[Dict[str, str]] = None
+        self.failed: Optional[GvsdError] = None
 
     def __call__(self, repo: str, snapshot: Snapshot) -> Dict[str, str]:
         if self._done is None:
-            self._done = self._check(repo, snapshot)
+            try:
+                self._done = self._check(repo, snapshot)
+            except GvsdError as exc:
+                self.failed = exc
+                raise
         return self._done
 
     def _check(self, repo: str, snapshot: Snapshot) -> Dict[str, str]:
@@ -90,7 +95,7 @@ class Checker:
         return {"commit": self._commit()} if "commit" in self.delivery else {"file": self._file()}
 
     def _fetch(self) -> None:
-        result = _remote("fetch", "origin", cwd=self.cwd)
+        result = _remote("fetch", "--prune", "origin", cwd=self.cwd)
         if result.returncode != 0:
             raise GvsdError("not_pushed", f"cannot fetch origin, so nothing proves it is pushed: "
                                           f"{result.stderr.strip() or 'git fetch failed'}")
@@ -103,6 +108,8 @@ class Checker:
         if found.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", sha):
             raise GvsdError("not_pushed", f"{wanted} is not a commit of this repo (or the id is ambiguous): push it "
                                           f"and use its full id")
+        if not sha.startswith(wanted.lower()):  # una etiqueta o rama con nombre de hexadecimal gana al sha abreviado
+            raise GvsdError("usage", f"{wanted} names a ref, not a commit id (or is ambiguous): give the full commit id")
         contained = git.run("branch", "-r", "--list", "origin/*", "--contains", sha, cwd=self.cwd, check=False)
         if contained.returncode != 0 or not contained.stdout.strip():
             raise GvsdError("not_pushed", f"commit {sha[:7]} is not on any branch of origin: push it first")

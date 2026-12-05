@@ -75,6 +75,7 @@ def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bo
     versiones, con un aviso.
     """
     cache: Dict[str, List[str]] = {}
+    frozen = False
 
     def remote(repo: str) -> str:
         return remote_of(repo) if remote_of else homes.complete_short(origin, repo)
@@ -82,7 +83,7 @@ def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bo
     def versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
         if not refresh:
             return {}
-        for repo in expected_repos(snapshot, waits):
+        for repo in () if frozen else expected_repos(snapshot, waits):
             if repo in cache:
                 continue
             try:
@@ -92,4 +93,11 @@ def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bo
                 why = f"timed out after {timeout:g} s" if getattr(exc, "timed_out", False) else exc.message
                 warn(f"cannot read the tags of {repo}: {why}; it counts as having published nothing")
         return {repo: list(found) for repo, found in cache.items()}
+
+    def freeze() -> None:
+        """Desde aquí no se consulta la red (la escritura corre con el candado): lo no leído cuenta como sin versiones."""
+        nonlocal frozen
+        frozen = True
+
+    versions.freeze = freeze  # type: ignore[attr-defined]
     return versions
