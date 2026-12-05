@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
-| **Fase / tarea** | Fase 1, DDD inicial (F1): repaso de los repos hecho ([`docs/design/repaso-repos-2026-12-05.md`](design/repaso-repos-2026-12-05.md)); ronda 1 de preguntas (Q-1 a Q-9) enviada a la persona, sin respuesta |
+| **Fase / tarea** | Fase 1, DDD inicial (F1): repaso hecho ([`docs/design/repaso-repos-2026-12-05.md`](design/repaso-repos-2026-12-05.md)); ronda 1 (Q-1 a Q-9) contestada: todo según la recomendación salvo el nombre, **GVSDealer** (Galivelop Share Dealer), órdenes y skills `gvsd-`; [`GLOSSARY.md`](../GLOSSARY.md) y [ADR 0001](adr/0001-almacen-en-repo-git-de-datos.md) escritos; ronda 2 (Q-10 a Q-18) enviada, sin respuesta |
 | **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
-| **Siguiente paso** | Apuntar las respuestas de Q-1 a Q-9 con `questions.py answer`, empezar `GLOSSARY.md` con los términos resueltos y preparar la ronda 2 (stack de la CLI y de la vista, instalador, encaje en el ADE por manifiesto/panel declarativo, esquemas gart). Después, redactar `docs/design/` |
+| **Siguiente paso** | Apuntar las respuestas de Q-10 a Q-18 con `questions.py answer`, ADR de los eventos inmutables si se acepta Q-17, y redactar el DDD en `docs/design/ddd.md` (dominio, canales, ciclo, almacén, CLI, app e instalador, encaje en ADE, flujo y gart, alcance v0.1 y roadmap) |
 | **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
 
 ## Para la próxima publicación
