@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import time
 from datetime import datetime, timezone
 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+# El de `ulid` en los esquemas gvsd.*; tests/test_schemas.py exige que sean iguales.
+ULID_PATTERN = "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
 MAX_INSTANT_MS = 253402300800000  # 10000-01-01T00:00:00Z: el año de 4 cifras acaba antes
 _LETTERS = {"request": "P", "notice": "A", "announcement": "N"}
 
@@ -23,7 +26,7 @@ def new_ulid(now_ms: int | None = None) -> str:
 
 def ulid_time_ms(ulid: str) -> int:
     """Los milisegundos de un ULID."""
-    if len(ulid) != 26 or any(c not in ALPHABET for c in ulid) or ulid[0] > "7":
+    if not isinstance(ulid, str) or not re.fullmatch(ULID_PATTERN, ulid, flags=re.ASCII):
         raise ValueError(f"not a ULID: {ulid!r}")
     value = 0
     for c in ulid[:10]:

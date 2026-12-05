@@ -1,6 +1,7 @@
 # Retro 2026-12-05: H1, esquemas y núcleo (`claude/h1-nucleo`)
 
-**Estado:** propuestas presentadas a la persona; su decisión se apunta aquí.
+**Estado:** aprobada por la persona el 2026-12-05. P1, P2 y P4 aplicadas; P3 aprobada, la aplica la persona en el
+cliente; las cuatro propuestas al flujo aprobadas y apuntadas abajo para `gw-harvest`.
 
 Sesión `52c56192` (y su continuación tras una compactación): especificación `docs/design/h1-nucleo.md` en la sesión
 principal; código repartido a dos `gw-worker` (esquemas e ids; núcleo y Buzón) y revisado por tres `gw-reviewer`

@@ -114,3 +114,6 @@ creada.
 ## Reglas del proyecto
 
 <!-- Las rellena el proyecto: lo que nunca se publica, reglas del dominio, accesibilidad, rendimiento, seguridad. -->
+
+- Un campo que valida un esquema de `gvsd/schemas/` y lee el código acepta en los dos lo mismo: un patrón más laxo
+  que el parser es un fallo (el de `ulid` lo comprueba `tests/test_schemas.py`; los demás, a criterio).

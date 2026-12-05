@@ -1,7 +1,9 @@
 import copy
+import json
 import unittest
+from pathlib import Path
 
-from gvsd import schemas
+from gvsd import ids, schemas
 
 U1 = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 U2 = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
@@ -68,6 +70,14 @@ class SchemasTest(unittest.TestCase):
             self.rejects(event("ack", {}, **{field: "Z" * 26}), "does not match the expected format")
         self.assertEqual(schemas.validate(event("ack", {}, id="7" + "Z" * 25)), [])
         self.rejects(dict(INBOX, items=[dict(ITEM, id="8" + "0" * 25)]), "does not match the expected format")
+
+    def test_ulid_pattern_matches_ids(self):
+        folder = Path(schemas.__file__).parent / "schemas"
+        for name in ("gvsd.event.1.schema.json", "gvsd.inbox.1.schema.json"):
+            with self.subTest(schema=name):
+                doc = json.loads((folder / name).read_text(encoding="utf-8"))
+                defs = doc.get("$defs") or doc.get("definitions")
+                self.assertEqual(defs["ulid"]["pattern"], ids.ULID_PATTERN)
 
     def test_event_rejections(self):
         self.rejects(event("explode", {}), "must be one of")
