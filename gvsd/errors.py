@@ -5,6 +5,7 @@ from __future__ import annotations
 CODES = frozenset({
     "no_data_repo", "no_remote", "not_a_data_repo", "public_repo", "privacy_unknown",
     "network", "push_rejected", "locked", "bad_write", "git",
+    "usage", "internal",  # solo la CLI: argumentos mal dados y fallo no previsto
 })
 
 
