@@ -1,0 +1,45 @@
+{
+  "$id": "gvsd.repo/1",
+  "$comment": "Un Repo dado de alta en el repo de datos de GVSDealer: su nombre corto y los Repos cuyos Anuncios recibe.",
+  "type": "object",
+  "required": [
+    "kind",
+    "repo",
+    "short",
+    "added",
+    "subscriptions"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.repo/1"
+    },
+    "repo": {
+      "$ref": "#/$defs/repo"
+    },
+    "short": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "maxLength": 40
+    },
+    "added": {
+      "$ref": "#/$defs/instant"
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/repo"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}

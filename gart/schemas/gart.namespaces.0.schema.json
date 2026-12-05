@@ -1,0 +1,31 @@
+{
+  "$comment": "gart.namespaces/0: tabla de namespaces y de su repo dueño (gart-H11, inv. 12). Solo /0: fingerprints.json cubre desde /1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "namespaces"],
+  "properties": {
+    "kind": {"const": "gart.namespaces/0"},
+    "namespaces": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[a-z][a-z0-9]*$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repo", "description"],
+        "properties": {
+          "repo": {"type": "string", "minLength": 1},
+          "description": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["es", "en"],
+            "properties": {
+              "es": {"type": "string", "minLength": 1},
+              "en": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    }
+  }
+}

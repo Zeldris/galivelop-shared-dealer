@@ -1,0 +1,167 @@
+{
+  "$id": "gvsd.inbox/1",
+  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente.",
+  "type": "object",
+  "required": [
+    "kind",
+    "repo",
+    "at",
+    "items"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.inbox/1"
+    },
+    "repo": {
+      "$ref": "#/$defs/repo"
+    },
+    "at": {
+      "$ref": "#/$defs/instant"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ulid": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ulid"
+        },
+        "short": {
+          "type": "string",
+          "pattern": "^[PAN]-[0-9a-z]{6}$"
+        },
+        "channel": {
+          "enum": [
+            "request",
+            "notice"
+          ]
+        },
+        "request_type": {
+          "enum": [
+            "contrato",
+            "version",
+            "integracion",
+            "activo",
+            "alta",
+            "otro"
+          ]
+        },
+        "status": {
+          "enum": [
+            "open",
+            "seen",
+            "accepted",
+            "delivered"
+          ]
+        },
+        "role": {
+          "enum": [
+            "destination",
+            "origin"
+          ]
+        },
+        "action": {
+          "enum": [
+            "ack",
+            "decide",
+            "deliver",
+            "close"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/repo"
+        },
+        "to": {
+          "$ref": "#/$defs/repo"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "created": {
+          "$ref": "#/$defs/instant"
+        },
+        "updated": {
+          "$ref": "#/$defs/instant"
+        },
+        "replies": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "short",
+        "channel",
+        "status",
+        "role",
+        "action",
+        "from",
+        "to",
+        "title",
+        "created",
+        "updated",
+        "replies"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "request"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "then": {
+            "required": [
+              "request_type"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "notice"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "request_type": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

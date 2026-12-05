@@ -66,6 +66,7 @@
   "install": [],
   "setup": [],
   "check": [
+    "python3 -B -m unittest discover -s tests -t .",
     "python3 .claude/gw/scripts/md-links.py",
     "python3 .claude/gw/scripts/agent-map.py",
     "python3 .claude/gw/scripts/ci-local.py --validate",
@@ -362,9 +363,15 @@
     "severity": "warn"
   },
   "testMap": {
-    "rules": [],
-    "command": ""
+    "rules": [
+      {"paths": "^gvsd/(?P<mod>[a-z_]+)\\.py$", "tests": ["tests/test_{mod}.py"]},
+      {"paths": "^gvsd/schemas/", "tests": ["tests/test_schemas.py"]},
+      {"paths": "^gart/", "tests": ["tests/test_vendor.py"]},
+      {"paths": "^tests/test_[a-z_]+\\.py$", "tests": ["{path}"]}
+    ],
+    "command": "python3 -B -m unittest {files}"
   },
+  "ciPython": ["3.10", "3.x"],
   "plan": [],
   "taskId": "[A-Z]{2,5}-\\d+",
   "subagentCap": 30,

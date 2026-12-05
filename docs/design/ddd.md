@@ -185,6 +185,8 @@ Petición, Aviso y Anuncio de versión con Espera de versión; CLI completa con 
 
 Antes de H1, fijar el check del proyecto (tests de Python y, desde H5, de Rust) en `AGENTS.md` y en el CI.
 
+H1 se detalla en [`h1-nucleo.md`](h1-nucleo.md): formato de los esquemas, eventos, transiciones y Buzón.
+
 ## 7. Riesgos y puntos abiertos
 
 - **Windows sin medir** (Freya y Python); lo comprueba la persona en otra máquina, como en el ADE.

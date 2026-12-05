@@ -1,0 +1,59 @@
+{
+  "$comment": "gart.diff/0: tabla de diferencias entre las cuatro copias del validador (gart-H3, inv. 8).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "copies", "rows"],
+  "properties": {
+    "kind": {"const": "gart.diff/0"},
+    "copies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gimg", "gvoice", "gdev", "oi"],
+      "properties": {
+        "gimg": {"$ref": "#/$defs/copy"},
+        "gvoice": {"$ref": "#/$defs/copy"},
+        "gdev": {"$ref": "#/$defs/copy"},
+        "oi": {"$ref": "#/$defs/copy"}
+      }
+    },
+    "rows": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/row"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "copy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "commit"],
+      "properties": {
+        "repo": {"$ref": "#/$defs/text"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"}
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "topic", "copies", "gart", "resolution", "test"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Z][0-9]+$"},
+        "topic": {"$ref": "#/$defs/text"},
+        "copies": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["gimg", "gvoice", "gdev", "oi"],
+          "properties": {
+            "gimg": {"$ref": "#/$defs/text"},
+            "gvoice": {"$ref": "#/$defs/text"},
+            "gdev": {"$ref": "#/$defs/text"},
+            "oi": {"$ref": "#/$defs/text"}
+          }
+        },
+        "gart": {"$ref": "#/$defs/text"},
+        "resolution": {"enum": ["stricter", "exception", "union", "rule", "added"]},
+        "reason": {"$ref": "#/$defs/text"},
+        "test": {"type": "string", "pattern": "^tests\\.test_diff\\.[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$"}
+      },
+      "if": {"properties": {"resolution": {"enum": ["exception", "rule"]}}, "required": ["resolution"]},
+      "then": {"required": ["reason"]}
+    }
+  }
+}
