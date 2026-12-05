@@ -204,7 +204,7 @@ Con `git` real, remoto `--bare` en una carpeta temporal y `GVSD_HOME` temporal p
 - **Lectura:** JSON roto, evento mal colocado, archivo desconocido y Repo inválido acaban en `problems`.
 - **Marca:** repo sin marca → `not_a_data_repo`; `init` en un repo vacío la crea; en uno con otros archivos, falla.
 - **Candado:** dos procesos sobre el mismo `GVSD_HOME` se turnan; el que espera de más da `locked`.
-- **Privacidad:** consulta inyectada `200` → `public_repo`; desconocida → `init` falla y el clon nuevo avisa; remoto
+- **Privacidad:** consulta inyectada `200` con `private: false` → `public_repo`, con `private: true` → privado; desconocida → `init` falla y el clon nuevo avisa; remoto
   local, sin consulta.
 - **Resolución del remoto:** el orden de los cuatro orígenes y la derivación desde `origin` (ssh, https, con `.git`).
 - **Nombres:** ningún archivo escrito lleva caracteres que Windows no admite.

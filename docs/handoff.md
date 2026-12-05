@@ -10,8 +10,8 @@
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05, al día con `claude/h2-repo-datos` = `bb605ff` por avance rápido; sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md): implementado, Q-26 a Q-29 cerrados; sin PR todavía. Presupuesto de compactaciones: 1 |
-| **Último punto estable** | este commit: Q-26 en la nube; la comprobación de privacidad lee `private` de la respuesta (un proxy que pone credenciales daba un 200 con el repo privado); 227 tests y check en verde |
-| **Siguiente paso** | PR de `claude/actualizar-siguiente-i2mnhq` (con H2) a `version/0.1.0` (Q-32): fases antes de la rama de versión (revisión del diff contra `origin/version/0.1.0`, `gw-opt-tokens`, retro presentada a la persona) y skill `pr`; después, H3 |
+| **Último punto estable** | este commit: fase 1 (revisión) del PR a `version/0.1.0` hecha sobre lo posterior a la última revisión de bloque (`6fd5292`): un hallazgo leve, a pendientes; nada que arreglar. Check en verde |
+| **Siguiente paso** | PR de `claude/actualizar-siguiente-i2mnhq` (con H2) a `version/0.1.0` (Q-32): fase 2 (`gw-opt-tokens` y retro presentadas a la persona), fase 3 (`reviewed.sh`) y skill `pr`; después, H3 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
