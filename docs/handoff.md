@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/h2-repo-datos` (sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización: `init`, escribir con pull/push y reintento; cierra con dos escrituras simultáneas sin conflicto, en test con remoto local; `docs/design/ddd.md` §6). Especificación escrita: [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md) (Q-19 a Q-26 con las recomendaciones; ADR 0004). Implementación sin empezar. Presupuesto de compactaciones: 1 |
+| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización: `init`, escribir con pull/push y reintento; cierra con dos escrituras simultáneas sin conflicto, en test con remoto local; `docs/design/ddd.md` §6). Especificación escrita: [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md) (Q-19 a Q-26 con las recomendaciones; ADR 0004). Implementación en curso: trozo A (errors, git, lock, home, privacy; 138 tests, check verde en su worktree) en la rama `agent/H2-base` (`a65d197`), **sin revisar ni fusionar**; faltan B (`datarepo.py`, esquema `gvsd.data.1`) y C (`cli.py`, `__main__.py`, `init`). Presupuesto de compactaciones: 1 |
 | **Último punto estable** | PR #2 (H1: esquemas `gvsd.*`, núcleo y Buzón; 76 tests) fusionado en `version/0.1.0` el 2026-12-05 (`fa1a762`) con CI en verde y confirmación de la persona |
-| **Siguiente paso** | Tras `/clear`, implementar H2 con `gw-orchestrate-dealer` en Sonnet `medium`, por los módulos de la tabla de la especificación (§Módulos); al cerrar, la persona comprueba la nube (pendiente Q-26) |
+| **Siguiente paso** | Revisar `agent/H2-base` con `gw-reviewer` (diff `665f93b..a65d197`), arreglar, fusionar con `merge-branch.sh` y repartir B y luego C; Sonnet `medium`. Dudas del trozo A: `owner/nombre` toma solo protocolo y host del `origin` (con proxy `…/git/o/r` se pierde `/git/`; recomendado: sustituir los dos últimos componentes); `config.json` roto da `no_data_repo` y `a/b` se lee como `owner/nombre` (recomendado: dejarlo). Al cerrar H2, la persona comprueba la nube (Q-26) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
