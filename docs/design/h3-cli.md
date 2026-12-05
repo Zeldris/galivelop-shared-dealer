@@ -1,0 +1,187 @@
+# H3: la CLI `gvsd`
+
+Especificación de H3 de la v0.1 ([`ddd.md`](ddd.md) §6): los subcomandos de la CLI sobre el núcleo de H1
+([`h1-nucleo.md`](h1-nucleo.md)) y el Repo de datos de H2 ([`h2-repo-datos.md`](h2-repo-datos.md)). Usa los términos
+de [`GLOSSARY.md`](../../GLOSSARY.md). Las decisiones marcadas **(por defecto)** las tomó el agente al empezar H3 y
+son revisables hasta publicar la v0.1; las que dependen de la persona están en Q-33 a Q-35 de
+[`docs/questions.md`](../questions.md).
+
+**Cierra cuando:** cada subcomando funciona con y sin `--json`, con tests sobre un remoto local (`--bare`) y sin red,
+y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` de este repo) acaba en el remoto
+(el pendiente de Q-26).
+
+## Stack y límites
+
+- Python ≥3.10, solo la biblioteca estándar; `argparse` como en `init`.
+- La CLI decide **qué** evento escribir y lo comprueba contra el estado que calcula el núcleo; `DataRepo.write` lo
+  escribe con su reintento. Toda operación de escritura es una `op(snapshot)` que vuelve a calcular el estado en cada
+  intento: si el remoto avanzó y la transición ya no vale, se rechaza con `Refused`, sin escribir.
+- La CLI solo toca, fuera del Repo de datos, el repo de la carpeta donde se ejecuta (para saber qué Repo actúa y para
+  comprobar una Entrega) y, en modo lectura, las etiquetas de los Repos esperados.
+- Todo lo que se imprime pasa por el `Redactor` de `init`.
+
+## Convenciones comunes
+
+### Opciones de todos los subcomandos (por defecto)
+
+| Opción | Qué |
+|---|---|
+| `--json` | salida para máquinas: un documento JSON en una línea en stdout |
+| `--data <remoto>` | el Repo de datos (h2 §Dónde vive) |
+| `--repo <owner/nombre o corto>` | el Repo que actúa; sin ella, el del `origin` de la carpeta actual (§El Repo que actúa) |
+| `--no-refresh` | solo en lecturas: lee el clon local sin red (h2 §Leer) |
+| `--via <texto>` | quién escribe, para `actor.via`; sin ella, la variable `GVSD_VIA` y, sin ella, `gvsd-cli` |
+
+### Salida y errores
+
+- Con `--json`: el documento en stdout y salida 0; un error, `{"error": {"code", "message"}}` en stdout y salida 1
+  (como `init`). Sin `--json`: texto para personas en stdout, avisos y errores en stderr (`gvsd: error [<code>]: …`).
+- **(por defecto)** Una lectura con el refresco fallido (`stale`) sigue: avisa en stderr y, con `--json`, lleva
+  `"stale": true` y `"synced"` en el documento.
+- Las escrituras devuelven `{"message": <id>, "short", "event", "event_id", "status" (el estado tras el evento),
+  "commit", "attempts"}`.
+- Códigos nuevos de H3, además de los de H2: `unknown_repo` (Repo sin alta o nombre corto desconocido),
+  `unknown_message`, `ambiguous_id`, `not_allowed` (la transición no vale: lleva el motivo del núcleo, `wrong_repo`,
+  `invalid_transition`…), `not_pushed` (Entrega que no está en el remoto), `not_in_repo` (sin `--repo` y fuera de un
+  repo git con `origin`), `duplicate` (alta o Anuncio repetidos).
+
+### El Repo que actúa (por defecto)
+
+- Sin `--repo`: el `owner/nombre` del `origin` de la carpeta actual, en minúsculas (Q-28), sacado de la ruta de la
+  URL igual que lo completa `home.complete_short` (los dos últimos componentes, sin `.git`). Sin `origin` o con uno
+  local: `not_in_repo`, que dice que se pase `--repo`.
+- `--repo` acepta `owner/nombre` o un nombre corto dado de alta; la app (H5) lo pasa siempre, porque no corre dentro
+  de un repo.
+- El Repo que actúa tiene que estar dado de alta para escribir (salvo `repo add`); para leer (`inbox`, `list`), no.
+
+### Nombrar Repos y mensajes (por defecto)
+
+- **Repo:** `owner/nombre` (en minúsculas al guardarlo) o el nombre corto de su alta. Un nombre corto desconocido da
+  `unknown_repo`.
+- **Mensaje:** el ULID entero, el id corto (`P-7f3a2c`, la letra se comprueba) o sus 6 caracteres solos, sin
+  distinguir mayúsculas. Si dos mensajes casan, `ambiguous_id` con la lista de ids enteros; si ninguno,
+  `unknown_message`.
+
+### Actor
+
+- `actor.kind` es `agent` en todo, salvo en `accept` y `reject`, que solo vale la persona (h1 §Estado): la CLI escribe
+  `person` solo con la opción explícita que fije Q-33. `actor.via` es lo de `--via`.
+
+## Subcomandos
+
+### Repos y Suscripciones
+
+| Orden | Qué hace |
+|---|---|
+| `repo add [<owner/nombre>] [--short <corto>]` | da de alta el Repo (sin argumento, el que actúa); `--short` por defecto **(por defecto)** el nombre sin el prefijo `galivelop-` (`galivelop-grun` → `grun`), en minúsculas. Ya dado de alta con el mismo corto: no escribe nada y lo dice; con otro corto, lo cambia. Corto usado por otro Repo: `duplicate` |
+| `repo list` | los Repos dados de alta: `repo`, `short`, `added`, `subscriptions` |
+| `subscribe <repo>` / `subscribe --remove <repo>` | añade o quita una Suscripción del Repo que actúa a los Anuncios de `<repo>` (dado de alta) |
+
+- `--json` de `repo list`: `{"kind": "gvsd.repos/1", "repos": [<gvsd.repo/1>…]}` por `short`.
+- Las Suscripciones propuestas al dar de alta (ddd §Suscripciones) no entran en la v0.1: no hay de dónde deducirlas
+  sin leer el repo Destino. **(por defecto)**
+
+### Crear
+
+| Orden | Qué escribe |
+|---|---|
+| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>]` | `created` de una Petición |
+| `notify <destino> --title <texto> [--body …]` | `created` de un Aviso |
+| `announce <versión> [--title <texto>] [--body …]` | `created` de un Anuncio de versión; título por defecto `<corto> <versión>` |
+
+- `<destino>` tiene que estar dado de alta, como el Origen (Q-34). Destino = Origen: `not_allowed`.
+- `--type` es un Tipo de petición de h1; `--wait grun@0.4` es una Espera de versión sobre un Repo dado de alta.
+- **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
+  dependa de una opción que se olvida.
+- `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
+
+### Transiciones
+
+| Orden | Evento | Extra |
+|---|---|---|
+| `ack <id>` | `ack` | |
+| `accept <id>` / `reject <id> [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
+| `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>)` | `deliver` | §Entrega |
+| `close <id> [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
+| `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | |
+| `wait <id> <repo>@<versión>` | `wait` | |
+
+- Antes de escribir, la CLI aplica el evento con el núcleo sobre el estado del intento (`compute` con el evento nuevo
+  añadido): si el núcleo lo ignoraría, `not_allowed` con su motivo y nada escrito. Así no hay dos tablas de
+  transiciones.
+- **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve
+  el Buzón ya con los estados nuevos. Es lo que llamará el gancho de inicio del flujo (H4). **(por defecto)**
+
+### Entrega (por defecto)
+
+Se comprueba en el repo de la carpeta actual, que tiene que ser el Destino (su `origin` casa con el Repo que actúa;
+si no, `not_in_repo`):
+
+- `--commit <sha>`: `git fetch origin` y `git branch -r --contains <sha>` no vacío; se guarda el sha entero
+  (`git rev-parse`). Sin fetch o sin rama remota que lo contenga: `not_pushed` (la regla P2 del DDD).
+- `--file <ruta>`: la ruta, relativa a la raíz del repo, existe en la rama por defecto remota (`git cat-file -e
+  origin/HEAD:<ruta>` tras el fetch); si no, `not_pushed`.
+- `--version <v>`: sin comprobación; si el Destino aún no la ha anunciado, un aviso lo recuerda.
+
+### Leer
+
+| Orden | Qué devuelve |
+|---|---|
+| `inbox [--ack]` | el Buzón del Repo que actúa (`gvsd.inbox/1`), más los Anuncios de sus Suscripciones de los últimos 30 días **(por defecto)** en texto; con `--json`, solo el documento del esquema |
+| `list [--channel …] [--status …] [--from <repo>] [--to <repo>] [--all]` | los mensajes (sin `--all`, los no finales y los Anuncios de 30 días), por `created` |
+| `show <id>` | un mensaje con su Hilo, su Entrega, su Espera y la lista de eventos aplicados e ignorados |
+| `check` | §`gvsd check` |
+
+- **Esquemas nuevos (por defecto):** `gvsd.message/1` (lo que da `show --json` y cada item de `list --json`) y
+  `gvsd.list/1` (`kind`, `at`, `stale`, `items`), para que la app (H5) lea un contrato y no la salida de turno.
+  `gvsd.repos/1` para `repo list`. Los cuatro, con el formato de gart y validados en los tests.
+- Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
+
+### Versiones publicadas (Q-35)
+
+- Para cada Repo con una Espera de versión pendiente (en una Petición no final), la CLI lee sus etiquetas con
+  `git ls-remote --tags <remoto>`, con el remoto completado como `home.complete_short` y tiempo límite de 10 s
+  **(por defecto)**; las que no responden se dejan fuera con un aviso. Solo los Anuncios cuentan con `--no-refresh`.
+- Se leen solo los Repos esperados, no todos: una Espera es rara y cada consulta cuesta red.
+
+### `gvsd check`
+
+Informa de lo que no entra en el estado: `problems` del Snapshot (h2), eventos ignorados del núcleo con su motivo
+(h1), eventos inválidos y Repos de `to`, `wait` o `subscriptions` sin alta. `--json`, sin esquema propio
+**(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
+Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**
+
+## Módulos (por defecto)
+
+| Módulo | Qué |
+|---|---|
+| `gvsd/cli.py` | `main`, el parser, salida y errores (lo de `init` sigue aquí) |
+| `gvsd/context.py` | el Repo que actúa, nombrar Repos y mensajes, `actor` |
+| `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta y Suscripción; comprobación con el núcleo |
+| `gvsd/delivery.py` | comprobar una Entrega en el repo de la carpeta actual |
+| `gvsd/versions.py` | versiones publicadas por las etiquetas del remoto (consulta inyectable) |
+| `gvsd/views.py` | documentos de `list`, `show`, `repo list`, `check` y sus textos |
+| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1` |
+
+## Tests
+
+Con `git` real, remoto `--bare` temporal y `GVSD_HOME` temporal, como en H2; sin red (privacidad, etiquetas y `gh`
+inyectados).
+
+- Cada subcomando con y sin `--json`; cada `--json` valida contra su esquema cuando lo tiene.
+- El ciclo entero de una Petición entre dos Repos (dos carpetas con `origin` distinto sobre el mismo Repo de datos):
+  `send` → `inbox` → `ack` → `accept` → `deliver --commit` → `close`, y `reject`, `withdraw`, `reply`, `wait`.
+- Cada transición no válida da `not_allowed` con el motivo del núcleo y no deja commit.
+- Carrera: dos `accept` a la vez desde dos clones: uno entra, el otro acaba en `not_allowed` tras el reintento.
+- Ids: entero, corto, sufijo, mayúsculas, ambiguo, desconocido.
+- Entrega: commit subido, commit solo local (`not_pushed`), archivo en la rama remota y fuera de ella.
+- Espera: `send --wait` deja la Petición en `waiting` y fuera del Buzón; un `announce` o una etiqueta inyectada la
+  devuelve a `open`.
+- `inbox --ack` da el Acuse a todo en un solo commit; `check` informa un evento ignorado y sale con 1.
+- Ningún secreto de un remoto con credenciales sale en ninguna salida.
+
+## Lo que no se prueba aquí
+
+- **Nube (Q-26, resto):** la primera escritura real en `Zeldris/gvsd-data` desde una sesión en la nube; se hace al
+  cerrar H3 con `python3 -m gvsd repo add` en este repo y se apunta en la bitácora.
+- **Windows:** sigue siendo de H6.
