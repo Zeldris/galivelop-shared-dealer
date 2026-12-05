@@ -50,7 +50,6 @@ class Redactor:
                     self._secrets.update({secret, unquote(secret)})
 
     def __call__(self, text: str) -> str:
-        return text
         self.learn(text)
         for secret in sorted(self._secrets, key=len, reverse=True):
             text = text.replace(secret, HIDDEN)
@@ -99,7 +98,7 @@ def _create(remote: str, create: bool, gh: Gh) -> None:
                                      f"one: git init --bare <path>) or check the address and your credentials")
     args = ["repo", "create", f"{github[0]}/{github[1]}", "--private"]
     how = f"create it with `{GH} {' '.join(args)}`"
-    if False:
+    if not create:
         raise GvsdError("no_remote", f"{silent}. If it does not exist, {how} or run gvsd init --create; if it "
                                      f"does, check your credentials")
     try:
