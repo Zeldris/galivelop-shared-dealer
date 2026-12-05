@@ -144,8 +144,9 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
 - Stack: Python ≥3.10 **solo con la biblioteca estándar** (nada que instalar; corre en los contenedores de la nube);
   paquete `gvsd/` en la raíz, tests con `unittest` en `tests/` (`python3 -B -m unittest discover -s tests -t .`, el
   primer comando del check; el CI lo corre con 3.10 y la última 3.x, `ciPython`). Desde H5, también Rust.
-- Esquemas: formato de galivelop-artifacts, en `gvsd/schemas/`, validados con su validador vendorizado en `gvsd/gart/`
-  (copia ajena: no se edita, se actualiza con `gart vendor`); ver [`docs/design/h1-nucleo.md`](docs/design/h1-nucleo.md).
+- Esquemas: formato de galivelop-artifacts, en `gvsd/schemas/`, validados con su validador vendorizado en `gart/`
+  (paquete de primer nivel: gart se importa a sí mismo como `gart`; copia ajena que no se edita, se actualiza con
+  `gart vendor`); ver [`docs/design/h1-nucleo.md`](docs/design/h1-nucleo.md).
 - El núcleo es puro (eventos de entrada, estado de salida); solo la capa del repo de datos toca git y el disco.
 - Diseño: [`docs/design/ddd.md`](docs/design/ddd.md); vocabulario: [`GLOSSARY.md`](GLOSSARY.md); decisiones:
   [`docs/adr/`](docs/adr/). Usa los términos del glosario.
