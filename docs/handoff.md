@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/h2-repo-datos` (sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), especificación en [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md). Trozo A (errors, git, lock, home, privacy) revisado y fusionado; faltan B (`datarepo.py`, esquema `gvsd.data.1`) y C (`cli.py`, `__main__.py`, `init`). Presupuesto de compactaciones: 1 |
+| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), especificación en [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md). Trozos A (errors, git, lock, home, privacy) y B (`datarepo.py`, esquema `gvsd.data.1`) revisados y fusionados; falta C (`cli.py`, `__main__.py`, `init`). Presupuesto de compactaciones: 1 |
 | **Último punto estable** | PR #2 (H1: esquemas `gvsd.*`, núcleo y Buzón; 76 tests) fusionado en `version/0.1.0` el 2026-12-05 (`fa1a762`) con CI en verde y confirmación de la persona |
-| **Siguiente paso** | Repartir B y luego C (`gw-worker` Sonnet `medium`, en worktree, con revisión antes de fusionar). Para C: `init` guarda en `config.json` el remoto ya resuelto y no muestra la contraseña de un `origin` con token. Dudas para la persona: `owner/nombre` con proxy `…/git/o/r` pierde `/git/` (recomendado: sustituir los dos últimos componentes); `config.json` roto da `no_data_repo` y `a/b` es `owner/nombre` (recomendado: dejarlo). Al cerrar H2, la persona comprueba la nube (Q-26) |
+| **Siguiente paso** | Repartir C (`gw-worker` Sonnet `medium`, en worktree, con revisión antes de fusionar). Para C: `init` guarda en `config.json` el remoto ya resuelto y no muestra la contraseña de un `origin` con token. Dudas para la persona: `owner/nombre` con proxy `…/git/o/r` pierde `/git/` (recomendado: sustituir los dos últimos componentes); `config.json` roto da `no_data_repo` y `a/b` es `owner/nombre` (recomendado: dejarlo). ¿Normalizar `owner/nombre` a minúsculas? (hoy se rechaza la ruta que solo difiere en mayúsculas). Al cerrar H2, la persona comprueba la nube (Q-26) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
