@@ -154,7 +154,8 @@ mensaje en stderr. H3 fija el resto de convenciones de la CLI.
 
 `GvsdError(code, message)`, con `code` de esta lista: `no_data_repo`, `no_remote`, `not_a_data_repo`, `public_repo`,
 `privacy_unknown`, `network`, `push_rejected`, `locked`, `bad_write`, `git` (cualquier otro fallo de git, con su
-stderr). `Refused` es la subclase que lanza `op`, con su propio `code`.
+stderr) y, solo de la CLI, `usage` (argumentos mal dados) e `internal` (fallo no previsto). `Refused` es la subclase
+que lanza `op`, con su propio `code`.
 
 ## Módulos (por defecto)
 

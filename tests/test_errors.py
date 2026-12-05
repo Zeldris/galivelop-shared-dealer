@@ -10,7 +10,8 @@ class ErrorsTest(unittest.TestCase):
 
     def test_the_spec_codes(self):
         self.assertEqual(CODES, {"no_data_repo", "no_remote", "not_a_data_repo", "public_repo", "privacy_unknown",
-                                 "network", "push_rejected", "locked", "bad_write", "git"})
+                                 "network", "push_rejected", "locked", "bad_write", "git",
+                                 "usage", "internal"})
 
     def test_unknown_code_is_a_programming_error(self):
         with self.assertRaisesRegex(ValueError, "unknown error code"):

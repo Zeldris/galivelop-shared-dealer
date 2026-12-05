@@ -13,6 +13,7 @@ from unittest import mock
 from gvsd import core, datarepo, git, ids, schemas
 from gvsd.datarepo import DataRepo, Write
 from gvsd.errors import GvsdError, Refused
+from tests.test_git import maintenance_children
 
 ROOT = Path(__file__).resolve().parent.parent
 AT = "2026-12-05T15:32:07.123Z"
@@ -526,6 +527,18 @@ class NetworkAndCloneTest(DataRepoTestCase):
         snapshot = repo.read(refresh=False)
         self.assertEqual((snapshot.repos, snapshot.problems), ({}, []))
         self.assert_clone_equals_remote(repo)
+
+
+    def test_no_git_leaves_maintenance_running_in_the_background(self):
+        # Seguiría vivo sin el candado, y la sesión siguiente le borraría sus `*.lock`.
+        git.run("config", "receive.autogc", "false", cwd=self.remote)  # el del remoto no toca el clon
+        a, b = self.ready("a"), self.ready("b")
+        trace = self.root / "trace"
+        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
+            b.write(adds(event()))
+            a.read()
+            a.write(adds(event()))
+        self.assertEqual(maintenance_children(trace), [])
 
 
 class ReadTest(DataRepoTestCase):

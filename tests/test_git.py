@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -97,6 +98,13 @@ class RunTest(GitTestCase):
         process.kill.assert_called_once()
 
 
+def maintenance_children(trace):
+    """Los `gc` y `maintenance` que lanzó algún git, según `GIT_TRACE2_EVENT`."""
+    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    return [event["argv"] for event in events
+            if event["event"] == "child_start" and {"gc", "maintenance"} & set(event["argv"][:3])]
+
+
 class CommitOptionsTest(GitTestCase):
     def commit(self):
         options = git.commit_options(self.repo, self.root / "home" / "no-hooks")
@@ -116,6 +124,12 @@ class CommitOptionsTest(GitTestCase):
     def test_half_identity_keeps_what_is_configured(self):
         git.run("config", "user.name", "Ana", cwd=self.repo)
         self.assertTrue(self.commit().startswith("Ana <gvsd@invalid>"))
+
+    def test_no_maintenance_is_left_running_after_the_commit(self):
+        trace = self.root / "trace"
+        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
+            self.commit()
+        self.assertEqual(maintenance_children(trace), [])
 
     def test_hooks_and_signing_do_not_stop_the_commit(self):
         hooks = self.root / "hooks"

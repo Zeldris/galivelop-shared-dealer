@@ -409,7 +409,7 @@ class DataRepo:
         """git sobre el clon, nombrando su `.git`: nunca descubre un repositorio de una carpeta superior."""
         clone = clone or self.clone
         if config is None:
-            config = [f"core.hooksPath={homes.hooks_path(self.home)}", "push.gpgsign=false"]
+            config = [f"core.hooksPath={homes.hooks_path(self.home)}", "push.gpgsign=false", *git.NO_MAINTENANCE]
         return git.run(f"--git-dir={clone / '.git'}", f"--work-tree={clone}", *args, cwd=clone, config=config,
                        check=check, timeout=timeout)
 

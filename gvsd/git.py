@@ -23,6 +23,8 @@ _LOCATION_VARIABLES = (
     "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_QUARANTINE_PATH",
 )
 _REAP_SECONDS = 5
+# Sin mantenimiento automático: seguiría en segundo plano con el candado del clon ya suelto.
+NO_MAINTENANCE = ("gc.auto=0", "maintenance.auto=false")
 
 
 @dataclass(frozen=True)
@@ -102,7 +104,7 @@ def commit_options(cwd: str | os.PathLike, hooks_dir: str | os.PathLike) -> list
         raise GvsdError("git", f"cannot prepare the empty hooks folder {folder}: {exc}") from exc
     if occupied:
         raise GvsdError("git", f"the hooks folder must be empty: {folder}")
-    options = ["commit.gpgsign=false", f"core.hooksPath={folder}"]
+    options = ["commit.gpgsign=false", f"core.hooksPath={folder}", *NO_MAINTENANCE]
     for key, fallback in (("user.name", FALLBACK_NAME), ("user.email", FALLBACK_EMAIL)):
         result = run("config", "--get", key, cwd=cwd, check=False)
         if result.returncode != 0 or not result.stdout.strip():
