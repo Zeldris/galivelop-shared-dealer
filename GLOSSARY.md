@@ -1,0 +1,76 @@
+# Galivelop Share Dealer (GVSDealer)
+
+Coordinación de los repos de Galivelop entre sí: cuando un repo necesita algo de otro, se lo dice por GVSDealer, que
+guarda el mensaje, lo hace llegar al destino y sigue su estado hasta que se cierra.
+
+## Repos
+
+**Repo**:
+Un proyecto que participa en GVSDealer, identificado por su remoto `owner/nombre`. Sus copias y worktrees son el
+mismo Repo.
+_Avoid_: proyecto, carpeta, worktree (como identidad)
+
+**Origen**:
+El Repo que escribe un mensaje.
+_Avoid_: remitente, emisor, solicitante
+
+**Destino**:
+El Repo al que va dirigido un mensaje.
+_Avoid_: receptor, proveedor
+
+**Buzón**:
+Los mensajes de un Repo que todavía piden algo de él: Peticiones sin cerrar y Avisos sin acuse.
+_Avoid_: bandeja, inbox, cola
+
+## Canales
+
+**Canal**:
+La clase de un mensaje; decide qué espera el Origen y qué ciclo sigue. Hay cuatro: Petición, Aviso, Anuncio y
+Propuesta al flujo. Los canales no se mezclan.
+_Avoid_: tipo (reservado para el Tipo de petición), tema, sala
+
+**Petición**:
+Mensaje de un Origen a un Destino que pide algo y espera una Entrega.
+_Avoid_: pedido, encargo, issue, ticket, solicitud
+
+**Tipo de petición**:
+Qué se pide en una Petición: un cambio de contrato, una versión, un activo, un alta en un catálogo…
+_Avoid_: categoría, canal
+
+**Aviso**:
+Mensaje de un Origen a un Destino que informa y solo espera un Acuse.
+_Avoid_: notificación, nota
+
+**Anuncio**:
+Mensaje de un Origen a todos los Repos suscritos a él, sin respuesta: una versión publicada, un contrato cambiado.
+_Avoid_: difusión, broadcast, release note
+
+**Suscripción**:
+Que un Repo reciba los Anuncios de otro.
+_Avoid_: seguimiento, watch
+
+**Propuesta al flujo**:
+Mensaje de un Repo a Galivelop-workflow con un cambio para el flujo de trabajo.
+_Avoid_: harvest, sugerencia
+
+## Ciclo de una Petición
+
+**Hilo**:
+Los mensajes que Origen y Destino se cruzan dentro de una misma Petición.
+_Avoid_: conversación, comentarios
+
+**Acuse**:
+La constancia de que el Destino ha visto un mensaje. No es aceptarlo.
+_Avoid_: leído, recibido, ack
+
+**Aceptación**:
+La decisión de la persona de que el Destino hará lo pedido. Su contraria es el **Rechazo**.
+_Avoid_: aprobación, conformidad
+
+**Entrega**:
+Lo que el Destino da para satisfacer una Petición: un commit, una versión o un archivo.
+_Avoid_: respuesta, resolución, fix
+
+**Espera de versión**:
+Condición de una Petición que se cumple cuando un Repo publica una versión igual o superior a la indicada.
+_Avoid_: bloqueo, dependencia
