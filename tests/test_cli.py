@@ -271,6 +271,17 @@ class SecretsTest(CliTestCase):
             self.assert_hidden("init", "--data", WITH_TOKEN)
         self.assert_hidden("init", WITH_TOKEN)
 
+    def test_user_next_to_a_password_is_not_secret(self):
+        name = "zeldris12"
+        url = f"https://{name}:{TOKEN}@github.com/{name}/gvsd-data.git"  # gw-allow-private: token inventado
+        shown = f"https://***@github.com/{name}/gvsd-data.git"  # gw-allow-private: URL de ejemplo
+        self.env["GVSD_HOME"] = str(self.root / name / "gvsd")
+        self.gh.make = self.github(url)
+        self.assertIn(f"gh repo create {name}/gvsd-data --private", self.error("no_remote", "init", "--data", url))
+        document = self.succeeds("init", "--data", url, "--create")
+        clone = home.clone_path(self.root / name / "gvsd", url)
+        self.assertEqual((document["data"], document["clone"]), (shown, str(clone)))
+
     def test_what_is_not_secret_stays(self):
         redact = cli.Redactor()
         for text in ("git@github.com:acme/gvsd-data.git", "ssh://git@github.com/acme/gvsd-data.git",  # gw-allow-private

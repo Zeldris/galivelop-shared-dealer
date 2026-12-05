@@ -41,13 +41,15 @@ class Redactor:
     def learn(self, text: str) -> None:
         for match in _USERINFO.finditer(text):
             user, _, password = match["userinfo"].partition(":")
-            found = [(password, _MIN_PASSWORD)]
-            # En ssh el usuario no es secreto; en http, un token puede ir de usuario.
-            if match["scheme"].lower() not in _SSH_SCHEMES:
-                found.append((user, _MIN_USER))
-            for secret, shortest in found:
-                if len(secret) >= shortest:
-                    self._secrets.update({secret, unquote(secret)})
+            # Con contraseña, el usuario es un nombre (suele ser el `owner`); sin ella, en http puede ser un token.
+            if password:
+                secret, shortest = password, _MIN_PASSWORD
+            elif match["scheme"].lower() not in _SSH_SCHEMES:
+                secret, shortest = user, _MIN_USER
+            else:
+                continue
+            if len(secret) >= shortest:
+                self._secrets.update({secret, unquote(secret)})
 
     def __call__(self, text: str) -> str:
         self.learn(text)
