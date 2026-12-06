@@ -337,7 +337,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
     chosen: Dict[str, str] = {}
 
     def op(snapshot: Snapshot) -> Write:
-        repo = _registered(acting, snapshot)
+        repo = context.resolve_repo(acting, snapshot.repos)  # el alta solo se exige si hay algo que escribir
         published = versions(snapshot)
         before = core.compute(snapshot.events, published)
         at = now()
@@ -345,6 +345,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         pending = [item for item in document["items"] if item["action"] == "ack"]
         if not pending:
             raise Unchanged(f"nothing to acknowledge in the inbox of {repo}", document)
+        _registered(repo, snapshot)
         events = [_event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
                   for item in pending]
         after = core.compute([*snapshot.events, *events], published)

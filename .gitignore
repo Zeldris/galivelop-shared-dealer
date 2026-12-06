@@ -11,3 +11,7 @@
 # galivelop-workflow: private, never committed
 .claude/gw.local.json
 __pycache__/
+
+build/
+*.egg-info/
+dist/

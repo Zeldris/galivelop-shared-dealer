@@ -8,6 +8,8 @@ CODES = frozenset({
     "usage", "internal",  # solo la CLI: argumentos mal dados y fallo no previsto
     # H3 (`docs/design/h3-cli.md`): nombrar Repos y mensajes, y lo que la CLI rechaza antes de escribir.
     "unknown_repo", "unknown_message", "ambiguous_id", "not_allowed", "not_pushed", "not_in_repo", "duplicate",
+    # H4 (`docs/design/h4-skills.md`): `skills install` no pisa una skill que no escribió gvsd.
+    "conflict",
 })
 
 

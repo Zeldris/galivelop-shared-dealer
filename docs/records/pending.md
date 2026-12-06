@@ -8,6 +8,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - **CLI-1 (v0.2, barrido; retro de H3, P3):** cerrar los cuatro leves de `gvsd/cli.py` y `gvsd/context.py` marcados
   abajo con «→ CLI-1» (`repo add ""` y `--repo` ignorado, `inbox --ack` y `stale`, `.git` en `parse_repo`, mensaje
   «pass --repo» de `deliver`).
+- **SKL-1 (v0.2, barrido; retro de H4, P1):** cerrar los dos leves de `gvsd/skillsinstall.py` marcados abajo con
+  «→ SKL-1» (skill editada a mano que se pisa; versión de la marca sin comparar, `newer` y frontmatter vacío).
 - H3 B1 (leve): `context.parse_repo` acepta `owner/nombre.git` como un Repo distinto de `owner/nombre` (el `origin` quita `.git`); quitar `.git` o rechazarlo. → CLI-1
 - H3 B1 (leve): `gvsd repo add ""` llega a `resolve_repo` y da `unknown_repo` en vez de `usage`; y con nombre y `--repo` a la vez, `--repo` se ignora sin aviso. → CLI-1
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
@@ -17,4 +19,5 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino. → CLI-1
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
 - H3 B4 (leve): `inbox --ack` (`cli._run_inbox_ack`) lee con su propio fetch y la escritura vuelve a hacerlo: si falla el primero y la escritura sale bien, el documento lleva `stale: true` y un `synced` viejo, sin aviso en stderr; tomar `stale` de lo que usó la escritura. → CLI-1
-- H3 B4 (leve): `ops.ack_all` exige el alta del Repo antes de ver si hay algo que acusar: `inbox --ack` desde un Repo sin alta da `unknown_repo` aunque no escriba nada (afecta al gancho de inicio de H4); exigir el alta solo si hay Acuses que escribir.
+- H4 (leve): `skillsinstall.install` da `updated` y pisa una skill con la marca de gvsd editada a mano aunque la versión sea la misma: compararla y no perder cambios locales (o decir en `h4-skills.md` que se descartan). → SKL-1
+- H4 (leve): `skillsinstall.install` no compara la versión de la marca con la de gvsd: un gvsd más viejo reescribe skills que instaló uno más nuevo; no escribir y dar `newer`. Y `_FRONTMATTER` no casa un frontmatter vacío (`---\n---\n`). → SKL-1

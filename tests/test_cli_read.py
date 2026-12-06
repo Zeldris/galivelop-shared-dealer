@@ -118,9 +118,16 @@ class InboxTest(ReadTestCase):
         self.assertEqual(self.state(waiting), "waiting")
         self.assert_no_commit()
 
-    def test_ack_needs_a_registered_repo_and_refreshing(self):
+    def test_ack_from_an_unregistered_repo_is_unchanged_without_acks(self):
         self.send()
-        self.error("unknown_repo", "inbox", "--ack", "--repo", "acme/unregistered")
+        document = self.succeeds("inbox", "--ack", "--repo", "acme/unregistered")
+        self.assertEqual(document["ack"]["action"], "unchanged")
+        self.assertEqual(document["items"], [])
+        self.assert_no_commit()
+
+    def test_ack_needs_a_known_repo_and_refreshing(self):
+        self.send()
+        self.error("unknown_repo", "inbox", "--ack", "--repo", "nobody")  # a short name nobody has
         self.assertIn("--no-refresh", self.error("usage", "inbox", "--ack", "--no-refresh", cwd=self.gart))
         self.assert_no_commit()
 

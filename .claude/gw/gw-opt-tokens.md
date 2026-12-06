@@ -32,6 +32,10 @@ las crea una vez; desde entonces son del proyecto.
 - Los arreglos de una revisión van a un `gw-worker` sin `model` (sonnet), salvo ganchos, guardas o seguridad (H3: los
   de B1 corrieron en opus, 1,4 M; retro de H3, P2).
 
+- En el diseño de un hito, `ddd.md` se lee por su índice (`grep -n '^## ' docs/design/ddd.md`) y luego solo las
+  secciones que hagan falta, en una orden; no tramos de líneas que se solapan (H4: 6 lecturas, 141k arrastrados;
+  retro de H4, P2).
+
 ## Ajustes en vigor
 
 - Ventana de compactación automática: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` en `.claude/settings.json`.
