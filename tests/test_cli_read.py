@@ -203,6 +203,28 @@ class ShowTest(ReadTestCase):
         self.assertNotIn("delivery", document)
         self.assertNotIn("stale", document)
 
+    def test_invalid_event_sharing_an_id_with_an_ignored_valid_one(self):
+        message = self.notify()["message"]
+        bad = {"kind": "gvsd.event/1", "id": ULID_B, "message": message, "event": "ack", "repo": "acme/gart",
+               "data": {}}  # sin `at` ni `actor`
+        self.seed({datarepo.event_path(message, ULID_B, "ack"): bad}, mark=False)
+        self.seed_event("accept", "accept", message=message, event_id=ULID_B)
+        document = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)
+        by_event = {e.get("event", "?"): e for e in document["events"] if e["id"] == ULID_B}
+        self.assertEqual(by_event["accept"]["reason"], "channel_not_allowed")
+        self.assertEqual((by_event["?"]["applied"], by_event["?"]["reason"]), (False, "invalid"))
+        code, out, err = self.run_cli("list", "--json", cwd=self.gart)
+        self.assertEqual((code, err), (0, ""))
+
+    def test_duplicate_id_marks_only_the_repeated_event(self):
+        message = self.send("--body", "The body")["message"]
+        first = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)["events"][0]["id"]
+        self.seed_event("again", "reply", message=message, event_id=first, data={"text": "dup"})
+        document = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)
+        self.assertEqual(document["body"], "The body")
+        self.assertEqual([(e["event"], e["applied"], e.get("reason")) for e in document["events"]],
+                         [("created", True, None), ("reply", False, "duplicate_id")])
+
     def test_delivery_and_wait(self):
         message = self.delivered()
         document = self.read_json("gvsd.message/1", "show", message)
@@ -282,6 +304,14 @@ class CheckTest(ReadTestCase):
         code, out, err = self.run_cli("check")
         self.assertEqual((code, err), (1, ""))
         self.assertRegex(out, r"^gvsd: check found 1 problem\(s\)\n  event [0-9A-Z]{26}: invalid_transition: ")
+
+    def test_duplicate_id_does_not_hide_the_applied_event(self):
+        self.seed_event("created", "created", event_id=ULID_B, data={
+            "channel": "notice", "to": "acme/ghost", "title": "t"})
+        self.seed_event("again", "reply", event_id=ULID_B, data={"text": "dup"})
+        problems = self.problems()
+        self.assertEqual(sorted((p["code"], p["event"]) for p in problems),
+                         [("duplicate_id", ULID_B), ("unregistered_repo", ULID_B)])
 
     def test_invalid_event(self):
         self.seed_event("bad", "ack", data={"x": 1})

@@ -68,8 +68,26 @@ def events_by_message(events: Iterable[Any]) -> Dict[str, List[Dict[str, Any]]]:
     return grouped
 
 
-def _event_entry(event: Mapping[str, Any], ignored: Mapping[Optional[str], str]) -> Dict[str, Any]:
-    code = ignored.get(event.get("id"))
+def ignored_codes(events: Iterable[Any], result: core.Result) -> Dict[int, str]:
+    """El motivo de cada evento ignorado, por objeto de evento (`id()`), no por id: un id repetido o un inválido
+    con el id de otro evento válido no pueden confundirse."""
+    by_id = {i.event: i.code for i in result.ignored if i.code not in (core.INVALID, core.DUPLICATE_ID)}
+    codes: Dict[int, str] = {}
+    seen = set()
+    for event in events:
+        if any(i.code == core.INVALID for i in core.compute([event]).ignored):
+            codes[id(event)] = core.INVALID
+        elif event["id"] in seen:
+            codes[id(event)] = core.DUPLICATE_ID
+        else:
+            seen.add(event["id"])
+            if event["id"] in by_id:
+                codes[id(event)] = by_id[event["id"]]
+    return codes
+
+
+def _event_entry(event: Mapping[str, Any], codes: Mapping[int, str]) -> Dict[str, Any]:
+    code = codes.get(id(event))
     entry: Dict[str, Any] = {"id": event.get("id"), "applied": code is None}
     if code != core.INVALID:
         for key in ("event", "at", "repo", "actor"):
@@ -83,7 +101,8 @@ def _event_entry(event: Mapping[str, Any], ignored: Mapping[Optional[str], str])
 
 def message_document(message: core.Message, result: core.Result, events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """El documento `gvsd.message/1`: el mensaje con su Hilo, su Entrega, su Espera y sus eventos."""
-    ignored = {item.event: item.code for item in result.ignored}
+    events = list(events)
+    codes = ignored_codes(events, result)
     ordered = sorted(events, key=lambda e: (str(e.get("at")), str(e.get("id"))))
     document: Dict[str, Any] = {
         "kind": "gvsd.message/1", "id": message.id, "short": ids.short_id(message.channel, message.id),
@@ -97,7 +116,7 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
     if message.version is not None:
         document["version"] = message.version
     for event in ordered:
-        if event.get("event") == "created" and event.get("id") not in ignored and "body" in event["data"]:
+        if event.get("event") == "created" and id(event) not in codes and "body" in event["data"]:
             document["body"] = event["data"]["body"]
             break
     if message.wait:
@@ -106,7 +125,7 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
         document["wait"] = dict(message.wait, met=met)
     if message.delivery:
         document["delivery"] = dict(message.delivery)
-    document["events"] = [_event_entry(e, ignored) for e in ordered]
+    document["events"] = [_event_entry(e, codes) for e in ordered]
     return document
 
 
@@ -201,9 +220,9 @@ def check_document(snapshot: Snapshot, result: core.Result, stale: bool) -> Dict
         {"path": path, "code": reason, "message": _PROBLEM_TEXT.get(reason, reason)}
         for path, reason in snapshot.problems]
     problems += [{"event": item.event, "code": item.code, "message": item.text} for item in result.ignored]
-    skipped = {item.event for item in result.ignored}
+    codes = ignored_codes([e for e in snapshot.events if isinstance(e, dict)], result)
     for event in snapshot.events:
-        if not isinstance(event, dict) or event.get("id") in skipped:
+        if not isinstance(event, dict) or id(event) in codes:
             continue
         data = event["data"]
         named = []
