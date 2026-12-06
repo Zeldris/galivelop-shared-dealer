@@ -190,6 +190,14 @@ inyectados).
 
 ## Lo que no se prueba aquí
 
-- **Nube (Q-26, resto):** la primera escritura real en `Zeldris/gvsd-data` desde una sesión en la nube; se hace al
-  cerrar H3 con `python3 -m gvsd repo add` en este repo y se apunta en la bitácora.
+- **Nube (Q-26, resto):** la primera escritura real en `Zeldris/gvsd-data` desde una sesión en la nube. **Hecha el
+  2026-12-06:** `python3 -m gvsd repo add --json` en este repo dio `added` (`shared-dealer`, commit `96ae349`, un
+  intento) y el commit está en `origin/HEAD` del Repo de datos; repetirla no escribe nada.
+- **Acceso desde la nube (cómo llega cada Repo al Repo de datos):** gvsd no necesita configuración, porque deriva el
+  remoto del `origin` (h2 §Dónde vive, paso 4: `…/zeldris/<repo>` → `…/zeldris/gvsd-data`) y usa el mismo proxy de
+  git de la sesión. Lo que sí hace falta es que la sesión tenga permiso de escritura sobre `zeldris/gvsd-data`: una
+  sesión en la nube solo llega a los repos que tiene enlazados. Se consigue añadiendo `gvsd-data` a los repositorios
+  del entorno de la nube que usan los Repos, o enlazándolo en la sesión (en Claude Code, `add_repo` con acceso de
+  escritura). Sin eso, la primera orden falla al clonar o al subir (no comprobado qué código da). Que el agente de cada
+  Repo se entere de su Buzón sin pedirlo es H4 (el gancho de inicio del flujo).
 - **Windows:** sigue siendo de H6.
