@@ -312,6 +312,8 @@ def _run_skills_install(call: _Call) -> Output:
     target = Path(call.options.target) if call.options.target else skills.repo_root(call.cwd)
     if call.options.target:
         target = target if target.is_absolute() else Path(call.cwd) / target
+        if not target.is_dir():
+            raise GvsdError("usage", f"--target is not an existing folder: {target}")
     done = skills.install(target)
     lines = [f"gvsd: skill {item['name']}: {item['result']} ({item['path']})" for item in done]
     return {"ok": True, "skills": done}, lines

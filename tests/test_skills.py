@@ -70,6 +70,33 @@ class InstallTest(SkillsTestCase):
         self.assertEqual(own.read_text(), "mine\n")
         self.assertFalse(self.path("gvsd-inbox").exists())
 
+    def test_a_file_where_a_skill_folder_goes_is_conflict_and_nothing_is_written(self):
+        folder = self.path("gvsd-send").parent
+        folder.parent.mkdir(parents=True)
+        folder.write_text("a plain file\n")
+        message = self.error("conflict", "skills", "install", "--target", str(self.target))
+        self.assertIn(str(self.path("gvsd-send")), message)
+        self.assertEqual(folder.read_text(), "a plain file\n")
+        self.assertFalse(self.path("gvsd-inbox").exists())
+
+    def test_a_folder_where_skill_md_goes_is_conflict_and_nothing_is_written(self):
+        self.path("gvsd-send").mkdir(parents=True)
+        message = self.error("conflict", "skills", "install", "--target", str(self.target))
+        self.assertIn(str(self.path("gvsd-send")), message)
+        self.assertTrue(self.path("gvsd-send").is_dir())
+        self.assertFalse(self.path("gvsd-inbox").exists())
+
+    def test_target_that_does_not_exist_or_is_not_a_folder_is_usage(self):
+        missing = self.target / "nope" / "deeper"
+        message = self.error("usage", "skills", "install", "--target", str(missing))
+        self.assertIn("not an existing folder", message)
+        self.assertFalse((self.target / "nope").exists())
+        plain = self.target / "file"
+        plain.write_text("x")
+        message = self.error("usage", "skills", "install", "--target", str(plain))
+        self.assertIn("not an existing folder", message)
+        self.assertEqual(plain.read_text(), "x")
+
     def test_text_output_and_no_data_repo_needed(self):
         code, out, err = self.run_cli("skills", "install", "--target", str(self.target))
         self.assertEqual((code, err), (0, ""))

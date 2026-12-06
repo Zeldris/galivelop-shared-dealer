@@ -18,6 +18,11 @@ El Buzón es lo que otros Repos han pedido o avisado a este. El gancho de inicio
    - `gvsd reject <id> --person --reason "<por qué>"`.
 4. **Petición aceptada**: es una tarea más del repo. Créala como se crean las tareas aquí (plan, registro de tarea,
    bitácora) con el id corto de la Petición, y trabájala por el flujo normal.
+5. **Petición entregada** (`action: close`, una Petición que este repo envió y el Destino entregó): comprueba la
+   Entrega con `gvsd show <id>` (el commit está en el remoto, la versión publicada o el archivo existe) y, si vale,
+   `gvsd close <id>`. Si no vale, `gvsd reply <id> "<qué falta>"`.
+6. **Otras acciones** del Buzón: `ack` (Petición o Aviso nuevos) lo hace `gvsd inbox --ack`; `decide` es el paso 3 y
+   `deliver` el 4 y «Entregar».
 
 ## Entregar
 

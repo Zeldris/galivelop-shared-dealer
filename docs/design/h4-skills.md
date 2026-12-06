@@ -5,7 +5,7 @@ Especificación de H4 de la v0.1 ([`ddd.md`](ddd.md) §4 y §6): las skills `gvs
 decisiones de la persona están en Q-36 a Q-39 de [`docs/questions.md`](../questions.md); las marcadas
 **(por defecto)** las tomó el agente y son revisables hasta publicar la v0.1.
 
-**Cerrado el 2026-12-06** (P-xva4sd y P-d0qbrn enviadas). **Cierra cuando:** las dos Peticiones (al flujo y a gart) están enviadas con `gvsd send` y se ven en el Repo de
+**Cumple su «cierra cuando» el 2026-12-06** (P-xva4sd y P-d0qbrn enviadas); faltan la revisión del bloque y el PR. **Cierra cuando:** las dos Peticiones (al flujo y a gart) están enviadas con `gvsd send` y se ven en el Repo de
 datos, y `gvsd skills install` deja las dos skills en un Repo de prueba.
 
 ## Skills (Q-36)
@@ -29,6 +29,8 @@ datos, y `gvsd skills install` deja las dos skills en un Repo de prueba.
 
 - `pyproject.toml` gana `[build-system]` (setuptools), los paquetes `gvsd` y `gart` con sus datos (esquemas y
   skills) y el punto de entrada `gvsd = "gvsd.cli:main"`. El código sigue usando solo la biblioteca estándar.
+- La copia vendorizada de gart se instala como `gvsd._vendor.gart` (no como `gart` de primer nivel) para no chocar
+  con el gart real; `gvsd/__init__.py` pone `gvsd/_vendor` en `sys.path` si existe, y en el checkout se usa `gart/`.
 - En la nube: `pip install "git+https://github.com/zeldris/galivelop-shared-dealer@<etiqueta>"` en el script de
   preparación del entorno; la sesión necesita acceso de lectura a este repo y de escritura a `gvsd-data`
   ([`h3-cli.md`](h3-cli.md) §Lo que no se prueba aquí). En local, el instalador de H6.

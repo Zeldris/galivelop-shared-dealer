@@ -17,3 +17,5 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino. → CLI-1
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
 - H3 B4 (leve): `inbox --ack` (`cli._run_inbox_ack`) lee con su propio fetch y la escritura vuelve a hacerlo: si falla el primero y la escritura sale bien, el documento lleva `stale: true` y un `synced` viejo, sin aviso en stderr; tomar `stale` de lo que usó la escritura. → CLI-1
+- H4 (leve): `skillsinstall.install` da `updated` y pisa una skill con la marca de gvsd editada a mano aunque la versión sea la misma: compararla y no perder cambios locales (o decir en `h4-skills.md` que se descartan).
+- H4 (leve): `skillsinstall.install` no compara la versión de la marca con la de gvsd: un gvsd más viejo reescribe skills que instaló uno más nuevo; no escribir y dar `newer`. Y `_FRONTMATTER` no casa un frontmatter vacío (`---\n---\n`).

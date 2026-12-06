@@ -57,18 +57,30 @@ def repo_root(cwd: str | os.PathLike) -> Path:
     return Path(top)
 
 
+def _blocked(path: Path) -> bool:
+    """Algo que no es del tipo esperado ocupa el sitio: un archivo donde iría una carpeta, o una carpeta donde `SKILL.md`."""
+    for parent in path.parents:
+        if parent.exists() or parent.is_symlink():
+            if not parent.is_dir():
+                return True
+            break
+    return (path.exists() or path.is_symlink()) and not path.is_file()
+
+
 def install(target: Path, version: str = gvsd.__version__) -> List[Dict[str, str]]:
     """Copia las skills a `<target>/.claude/skills/<nombre>/SKILL.md`; el resultado de cada una.
 
     `installed` (no existía), `unchanged` (mismo contenido), `updated` (la escribió `gvsd`, con otra versión u otro
-    contenido), `conflict` (existe sin la marca: no se toca). Con algún `conflict` no se escribe ninguna y falla
+    contenido), `conflict` (existe sin la marca, o es de otro tipo: no se toca). Con algún `conflict` no se escribe ninguna y falla
     con `conflict`.
     """
     plan = []
     for name, text in packaged().items():
         path = target / SKILLS_DIR / name / "SKILL.md"
         wanted = stamped(text, version)
-        if not path.exists():
+        if _blocked(path):
+            result = "conflict"
+        elif not path.exists():
             result = "installed"
         else:
             current = path.read_text(encoding="utf-8", errors="replace")
@@ -76,7 +88,7 @@ def install(target: Path, version: str = gvsd.__version__) -> List[Dict[str, str
         plan.append((name, path, wanted, result))
     clashes = [str(path) for _, path, _, result in plan if result == "conflict"]
     if clashes:
-        raise GvsdError("conflict", "not written by gvsd (no gvsd-skill mark), left untouched; move or remove "
+        raise GvsdError("conflict", "not written by gvsd (no gvsd-skill mark) or not a regular file/folder, left untouched; move or remove "
                                     "them and run again: " + ", ".join(clashes))
     for _, path, wanted, result in plan:
         if result != "unchanged":
