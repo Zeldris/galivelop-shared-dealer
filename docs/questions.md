@@ -321,28 +321,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-36
 - Refs: H4
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: H4: ¿dónde viven las skills gvsd-send y gvsd-inbox y cómo llegan a los demás Repos? a) en este repo + 'gvsd skills install'; b) las reparte el flujo con gw-update; c) copia a mano
 - Recommendation: a) fuente en este repo, skills/gvsd-send/ y skills/gvsd-inbox/, y una orden 'gvsd skills install' que las copia (idempotente, con su versión) a .claude/skills/ del Repo; el flujo solo la invoca
+- Answer: a
+- Answered: 2026-12-06
 
 ## Q-37
 - Refs: H4
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: H4: ¿cómo tiene un Repo la orden gvsd (sobre todo en la nube)? a) pip install desde el repo de código con etiqueta; b) clave en gw.json con la ruta a un clon (python3 -m gvsd); c) solo tras el instalador de H6
 - Recommendation: a) pip install desde el repo de código con la etiqueta de versión, en el script de preparación del entorno de la nube; en local, el instalador de H6. Sin gvsd en el PATH, el gancho calla y da una línea de pista
+- Answer: a
+- Answered: 2026-12-06
 
 ## Q-38
 - Refs: H4
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: H4: el gancho de inicio del flujo, ¿solo enseña el Buzón o además da Acuse? a) enseña y da Acuse con tope de tiempo; b) solo enseña, el Acuse lo da el agente con la skill gvsd-inbox
 - Recommendation: a) muestra el Buzón y da Acuse (gvsd inbox --ack --json) con un tope de 15 s; sin red o sin acceso, una línea de aviso y la sesión sigue. Incluye en H4 el arreglo del pendiente H3 B4 (ack_all exige el alta solo si hay Acuses que escribir)
+- Answer: a
+- Answered: 2026-12-06
 
 ## Q-39
 - Refs: H4
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: H4: Destinos y Tipos de las dos Peticiones: ¿son zeldris/galivelop-workflow ('integracion') y zeldris/galivelop-artifacts ('alta')? a) sí; b) otros nombres u owner (dilos)
 - Recommendation: a) alta con gvsd repo add de zeldris/galivelop-workflow y zeldris/galivelop-artifacts; Petición 'integracion' al flujo (clave en gw.json + gancho, texto de ddd §Enganche) y Petición 'alta' a gart (namespace gvsd con los esquemas de gvsd/schemas/)
+- Answer: a
+- Answered: 2026-12-06
