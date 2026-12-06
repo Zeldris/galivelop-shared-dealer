@@ -291,3 +291,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Después de la comprobación en la nube (Q-26)
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-33
+- Refs: H2
+- Status: open
+- Asked: 2026-12-07
+- Question: El siguiente paso (Q-26 en la nube) no se puede hacer desde esta sesión local: hace falta que des a la app de Claude acceso a Zeldris/gvsd-data y abras una sesión en la nube desde claude/h2-repo-datos. ¿a) lo haces ahora y paro aquí, o b) sigo ya con el PR de H2 a version/0.1.0 (Q-32: revisión, gw-opt-tokens, retro, pr) dejando Q-26 en la nube como pendiente antes de H3?
+- Recommendation: b: el PR de H2 no depende de la prueba en la nube; esa prueba solo condiciona H3 (ADR 0001), así que queda como pendiente que bloquea H3
