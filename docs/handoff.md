@@ -9,7 +9,7 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05), al día con `version/0.1.0` = `0d3619e` (PR #4 de H3 fusionado con el CI en verde); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1: H3 cerrado y fusionado (PR #4; retro `docs/records/retro-2026-12-06-h3-cli.md`). H4 sin empezar. Presupuesto de compactaciones: 1 |
+| **Fase / tarea** | v0.1: H3 cerrado y fusionado (PR #4; retro `docs/records/retro-2026-12-06-h3-cli.md`). H4 empezado (diseño): preguntas Q-36 a Q-39 abiertas en `docs/questions.md`, esperando a la persona. Presupuesto de compactaciones: 1 |
 | **Último punto estable** | `0d3619e`: H3 en `version/0.1.0`; 432 tests. Check y CI en verde |
 | **Siguiente paso** | H4 (`docs/design/ddd.md`, fila H4): diseño de las skills `gvsd-send` y `gvsd-inbox`, la Petición al flujo para el gancho de inicio y la Petición a gart por el namespace; cierra cuando las dos Peticiones se envían con `gvsd`. El barrido `CLI-1` queda para v0.2 (`docs/records/pending.md`). **Autorización de la persona (2026-12-05):** con el CI en verde, el agente fusiona él mismo los PR |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
