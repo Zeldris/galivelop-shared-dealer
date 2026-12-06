@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05), al día con `version/0.1.0` = `0d3619e` (PR #4 de H3 fusionado con el CI en verde); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1: H3 cerrado y fusionado (PR #4; retro `docs/records/retro-2026-12-06-h3-cli.md`). H4 en curso: diseño cerrado en `docs/design/h4-skills.md` (Q-36 a Q-39 respondidas, todas «a»); B1 hecho (empaquetado con `pip install`, `gvsd skills install`, arreglo H3 B4; 441 tests). Falta B2 (texto de las skills) y B3 (las dos Peticiones). Presupuesto de compactaciones: 1 |
+| **Fase / tarea** | v0.1: H3 cerrado y fusionado (PR #4; retro `docs/records/retro-2026-12-06-h3-cli.md`). H4 en curso: diseño cerrado en `docs/design/h4-skills.md` (Q-36 a Q-39 respondidas, todas «a»); B1 hecho (empaquetado con `pip install`, `gvsd skills install`, arreglo H3 B4; 441 tests). B2 hecho (texto de las skills `gvsd-send` y `gvsd-inbox`). Falta B3 (alta de `Zeldris/Galivelop-workflow` como `gw` y `Zeldris/galivelop-artifacts` como `gart`, y las dos Peticiones). Presupuesto de compactaciones: 1 |
 | **Último punto estable** | `0d3619e`: H3 en `version/0.1.0`; 432 tests. Check y CI en verde |
-| **Siguiente paso** | H4 B2 de `docs/design/h4-skills.md` §Bloques (texto de `gvsd/skills/gvsd-send` y `gvsd-inbox`, hoy provisionales); luego B3 (las dos Peticiones). Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` (regla en `AGENTS.md`, persona 2026-12-06). El barrido `CLI-1` queda para v0.2 (`docs/records/pending.md`). **Autorización de la persona (2026-12-05):** con el CI en verde, el agente fusiona él mismo los PR |
+| **Siguiente paso** | H4 B3 de `docs/design/h4-skills.md` §Bloques: `gvsd repo add` de los dos Destinos y `gvsd send` de las dos Peticiones; ids cortos aquí. Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` (regla en `AGENTS.md`, persona 2026-12-06). El barrido `CLI-1` queda para v0.2 (`docs/records/pending.md`). **Autorización de la persona (2026-12-05):** con el CI en verde, el agente fusiona él mismo los PR |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
