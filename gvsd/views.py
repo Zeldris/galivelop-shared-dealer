@@ -1,0 +1,259 @@
+"""Presentación de la CLI: los documentos `--json` y las líneas de texto de las órdenes (`docs/design/h3-cli.md`).
+
+Son funciones puras sobre lo que ya calcularon `ops` y el Repo de datos; no tocan git ni el disco.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+from gvsd import core, datarepo, ids
+from gvsd.datarepo import Snapshot, WriteResult
+
+_SHORT_COMMIT = 7
+
+
+def written_document(outcome: Mapping[str, Any], result: WriteResult) -> Dict[str, Any]:
+    """Lo que devuelven las órdenes que escriben un evento (§Salida y errores del diseño de H3)."""
+    return {"message": outcome["message"], "short": outcome["short"], "event": outcome["event"],
+            "event_id": outcome["event_id"], "status": outcome["status"], "commit": result.commit,
+            "attempts": result.attempts}
+
+
+def written_line(outcome: Mapping[str, Any], result: WriteResult) -> str:
+    """La línea para personas de una escritura de evento."""
+    commit = (result.commit or "")[:_SHORT_COMMIT]
+    short, status = outcome["short"], outcome["status"]
+    if outcome["event"] == "created" and outcome["channel"] == "announcement":
+        return f"gvsd: {short} announced version {outcome['version']} (commit {commit})"
+    if outcome["event"] == "created":
+        what = "notice" if outcome["channel"] == "notice" else "request"
+        return f"gvsd: {short} {what} sent to {outcome['to']} (now {status}, commit {commit})"
+    return f"gvsd: {short} {outcome['event']} written (now {status}, commit {commit})"
+
+
+# --- lecturas: `inbox`, `list`, `show`, `check` (`docs/design/h3-cli.md`, «Leer» y «`gvsd check`») ---
+
+RECENT_DAYS = 30  # los Anuncios que se ven sin `--all`
+ALL_STATUSES = ("open", "waiting", "seen", "accepted", "delivered", "closed", "rejected", "withdrawn", "published")
+_PROBLEM_TEXT = {
+    datarepo.BAD_JSON: "the file is not readable JSON",
+    datarepo.MISPLACED: "the file is not where its content says it belongs (or its name clashes with another by case)",
+    datarepo.INVALID: "the file does not conform to its schema",
+    datarepo.UNKNOWN_FILE: "the data repo does not expect this file",
+}
+
+
+def with_stale(document: Dict[str, Any], stale: bool, synced: Optional[str]) -> Dict[str, Any]:
+    """Añade `stale` y `synced` (solo si el refresco falló) a un documento de lectura."""
+    if stale:
+        document["stale"] = True
+        if synced:
+            document["synced"] = synced
+    return document
+
+
+def is_recent(message: core.Message, now: str) -> bool:
+    """Si el Anuncio se creó en los últimos `RECENT_DAYS` días respecto a `now`."""
+    created, current = core.parse_instant(message.created), core.parse_instant(now)
+    return created is not None and current is not None and current - created <= timedelta(days=RECENT_DAYS)
+
+
+def events_by_message(events: Iterable[Any]) -> Dict[str, List[Dict[str, Any]]]:
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for event in events:
+        if isinstance(event, dict) and isinstance(event.get("message"), str):
+            grouped.setdefault(event["message"], []).append(event)
+    return grouped
+
+
+def ignored_codes(events: Iterable[Any], result: core.Result) -> Dict[int, str]:
+    """El motivo de cada evento ignorado, por objeto de evento (`id()`), no por id: un id repetido o un inválido
+    con el id de otro evento válido no pueden confundirse."""
+    by_id = {i.event: i.code for i in result.ignored if i.code not in (core.INVALID, core.DUPLICATE_ID)}
+    codes: Dict[int, str] = {}
+    seen = set()
+    for event in events:
+        if any(i.code == core.INVALID for i in core.compute([event]).ignored):
+            codes[id(event)] = core.INVALID
+        elif event["id"] in seen:
+            codes[id(event)] = core.DUPLICATE_ID
+        else:
+            seen.add(event["id"])
+            if event["id"] in by_id:
+                codes[id(event)] = by_id[event["id"]]
+    return codes
+
+
+def _event_entry(event: Mapping[str, Any], codes: Mapping[int, str]) -> Dict[str, Any]:
+    code = codes.get(id(event))
+    entry: Dict[str, Any] = {"id": event.get("id"), "applied": code is None}
+    if code != core.INVALID:
+        for key in ("event", "at", "repo", "actor"):
+            entry[key] = event[key]
+        if event["event"] == "reply":
+            entry["text"] = event["data"]["text"]
+    if code is not None:
+        entry["reason"] = code
+    return entry
+
+
+def message_document(message: core.Message, result: core.Result, events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """El documento `gvsd.message/1`: el mensaje con su Hilo, su Entrega, su Espera y sus eventos."""
+    events = list(events)
+    codes = ignored_codes(events, result)
+    ordered = sorted(events, key=lambda e: (str(e.get("at")), str(e.get("id"))))
+    document: Dict[str, Any] = {
+        "kind": "gvsd.message/1", "id": message.id, "short": ids.short_id(message.channel, message.id),
+        "channel": message.channel, "status": message.effective_status, "from": message.origin,
+        "title": message.title, "created": message.created, "updated": message.updated,
+        "replies": [{"repo": r.repo, "actor": r.actor, "at": r.at, "text": r.text} for r in message.replies]}
+    if message.request_type is not None:
+        document["request_type"] = message.request_type
+    if message.to is not None:
+        document["to"] = message.to
+    if message.version is not None:
+        document["version"] = message.version
+    for event in ordered:
+        if event.get("event") == "created" and id(event) not in codes and "body" in event["data"]:
+            document["body"] = event["data"]["body"]
+            break
+    if message.wait:
+        met = any(core.version_at_least(v, message.wait["version"])
+                  for v in result.published.get(message.wait["repo"], ()))
+        document["wait"] = dict(message.wait, met=met)
+    if message.delivery:
+        document["delivery"] = dict(message.delivery)
+    document["events"] = [_event_entry(e, codes) for e in ordered]
+    return document
+
+
+def list_document(result: core.Result, events: Iterable[Any], messages: Iterable[core.Message], at: str,
+                  stale: bool, synced: Optional[str]) -> Dict[str, Any]:
+    """El documento `gvsd.list/1`; `stale` siempre, `synced` solo si el refresco falló."""
+    grouped = events_by_message(events)
+    document: Dict[str, Any] = {"kind": "gvsd.list/1", "at": at, "stale": stale,
+                                "items": [message_document(m, result, grouped.get(m.id, ())) for m in messages]}
+    if stale and synced:
+        document["synced"] = synced
+    return document
+
+
+def select_messages(result: core.Result, at: str, *, channel: Optional[str] = None, status: Optional[str] = None,
+                    origin: Optional[str] = None, to: Optional[str] = None, everything: bool = False) -> List[core.Message]:
+    """Los mensajes de `list` por `created`: sin `everything` ni `status`, los no finales y los Anuncios recientes."""
+    chosen = []
+    for message in sorted(result.messages.values(), key=lambda m: (m.created, m.id)):
+        if channel and message.channel != channel or status and message.effective_status != status \
+                or origin and message.origin != origin or to and message.to != to:
+            continue
+        if not everything and status is None:
+            if message.channel == "announcement":
+                if not is_recent(message, at):
+                    continue
+            elif message.is_final:
+                continue
+        chosen.append(message)
+    return chosen
+
+
+def _kind(item: Mapping[str, Any]) -> str:
+    return f"{item['channel']}/{item['request_type']}" if item.get("request_type") else item["channel"]
+
+
+def message_line(item: Mapping[str, Any]) -> str:
+    """Una línea por mensaje (`list`): id corto, estado, quién a quién y título."""
+    if item["channel"] == "announcement":
+        who = f"{item['from']} {item['version']}"
+    else:
+        who = f"{item['from']} -> {item['to']}"
+    return f"{item['short']}  {item['status']:<9}  {_kind(item):<20}  {who}  {item['title']}"
+
+
+def list_lines(document: Mapping[str, Any]) -> List[str]:
+    return [message_line(item) for item in document["items"]] or ["gvsd: no messages"]
+
+
+def show_lines(document: Mapping[str, Any]) -> List[str]:
+    """El texto de `show`: cabecera, cuerpo, Espera, Entrega, Hilo y eventos (con los ignorados y su motivo)."""
+    lines = [f"{document['short']}  {document['status']}  {_kind(document)}"]
+    if document["channel"] == "announcement":
+        lines.append(f"from {document['from']}, version {document['version']}")
+    else:
+        lines.append(f"from {document['from']} to {document['to']}")
+    lines += [document["title"], f"created {document['created']}, updated {document['updated']}"]
+    if "body" in document:
+        lines += ["", document["body"]]
+    if "wait" in document:
+        wait = document["wait"]
+        lines.append(f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})")
+    if "delivery" in document:
+        (kind, value), = document["delivery"].items()
+        lines.append(f"delivery: {kind} {value}")
+    if document["replies"]:
+        lines += ["", "thread:"]
+        lines += [f"  {r['at']}  {r['repo']} ({r['actor']}): {r['text']}" for r in document["replies"]]
+    lines += ["", "events:"]
+    for entry in document["events"]:
+        who = f"{entry['repo']} ({entry['actor']['kind']}, {entry['actor']['via']})" if "repo" in entry else "?"
+        note = "" if entry["applied"] else f"  [ignored: {entry['reason']}]"
+        lines.append(f"  {entry.get('at', '?')}  {entry.get('event', '?'):<8}  {who}{note}")
+    return lines
+
+
+def inbox_lines(document: Mapping[str, Any], announcements: Iterable[Mapping[str, Any]]) -> List[str]:
+    """El texto de `inbox`: lo que pide cada mensaje y, aparte, los Anuncios recientes de las Suscripciones."""
+    items = document["items"]
+    lines = [f"gvsd: inbox of {document['repo']}: " + (f"{len(items)} pending" if items else "nothing pending")]
+    lines += [f"{i['short']}  {i['action']:<7}  {_kind(i)}  from {i['from']}  {i['title']}" for i in items]
+    announced = list(announcements)
+    if announced:
+        lines.append(f"announcements of the last {RECENT_DAYS} days:")
+        lines += [f"{a['short']}  {a['from']} {a['version']}  {a['title']}" for a in announced]
+    return lines
+
+
+def check_document(snapshot: Snapshot, result: core.Result, stale: bool) -> Dict[str, Any]:
+    """`{"ok", "problems", "stale"}`: lo que no entra en el estado (`docs/design/h3-cli.md`, «`gvsd check`»)."""
+    problems: List[Dict[str, Any]] = [
+        {"path": path, "code": reason, "message": _PROBLEM_TEXT.get(reason, reason)}
+        for path, reason in snapshot.problems]
+    problems += [{"event": item.event, "code": item.code, "message": item.text} for item in result.ignored]
+    codes = ignored_codes([e for e in snapshot.events if isinstance(e, dict)], result)
+    for event in snapshot.events:
+        if not isinstance(event, dict) or id(event) in codes:
+            continue
+        data = event["data"]
+        named = []
+        if event["event"] == "created" and data.get("to"):
+            named.append(("destination", data["to"]))
+        if event["event"] in ("created", "wait") and data.get("wait"):
+            named.append(("awaited repo", data["wait"]["repo"]))
+        for role, repo in named:
+            if repo not in snapshot.repos:
+                problems.append({"event": event["id"], "code": UNREGISTERED,
+                                 "message": f"the {role} {repo} is not registered: run `gvsd repo add {repo}`"})
+    for repo, entry in sorted(snapshot.repos.items()):
+        for target in entry["subscriptions"]:
+            if target not in snapshot.repos:
+                problems.append({"path": datarepo.repo_path(repo), "code": UNREGISTERED,
+                                 "message": f"{repo} is subscribed to {target}, which is not registered: "
+                                            f"run `gvsd repo add {target}`"})
+    document: Dict[str, Any] = {"ok": not problems, "problems": problems, "stale": stale}
+    if stale and snapshot.synced:
+        document["synced"] = snapshot.synced
+    return document
+
+
+def check_lines(document: Mapping[str, Any]) -> List[str]:
+    if document["ok"]:
+        return ["gvsd: check ok: no problems"]
+    lines = [f"gvsd: check found {len(document['problems'])} problem(s)"]
+    for problem in document["problems"]:
+        where = problem["path"] if "path" in problem else f"event {problem['event']}"
+        lines.append(f"  {where}: {problem['code']}: {problem['message']}")
+    return lines
+
+
+UNREGISTERED = "unregistered_repo"

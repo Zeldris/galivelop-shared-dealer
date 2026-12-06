@@ -38,11 +38,13 @@ class CliTestCase(base.DataRepoTestCase):
         self.env = {"GVSD_HOME": str(self.root / "gvsd"), "HOME": str(self.root)}
         self.queries = []
         self.status = 404
+        self.private = False
         self.gh = FakeGh()
 
     def query(self, url, headers, timeout):
         self.queries.append(url)
-        return self.status, b'{"private": false}' if self.status == 200 else b""
+        body = b'{"private": true}' if self.private else b'{"private": false}'
+        return self.status, body if self.status == 200 else b""
 
     def run_cli(self, *args, cwd=None):
         out, err = io.StringIO(), io.StringIO()
@@ -69,6 +71,10 @@ class CliTestCase(base.DataRepoTestCase):
         """git lleva `url` a una carpeta local: un remoto «de GitHub» sin red. Devuelve la orden que lo crea."""
         target = self.root / "hub.git"
         git.run("config", "--global", f"url.{target}.insteadOf", url)
+        # El alias solo evita la red: la comprobación de privacidad tiene que ver la URL de GitHub.
+        patcher = mock.patch.object(datarepo.privacy, "resolve_alias", side_effect=lambda remote: remote)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         def make():
             self.bare("hub.git")
@@ -193,6 +199,14 @@ class InitTest(CliTestCase):
         self.status = 200
         self.error("public_repo", "init", "--data", GITHUB)
         self.assert_untouched()
+
+    def test_private_200_is_used(self):
+        self.github(exists=True)
+        self.status = 200
+        self.private = True
+        document = self.succeeds("init", "--data", GITHUB)
+        self.assertEqual(self.queries, ["https://api.github.com/repos/acme/gvsd-data"])
+        self.assertTrue(document["private"], document)
 
     def test_unknown_privacy_fails(self):
         self.github(exists=True)

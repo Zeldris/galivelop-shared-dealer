@@ -481,6 +481,72 @@ class NetworkAndCloneTest(DataRepoTestCase):
         self.assertTrue(repo.reachable())
         self.assertEqual(len(repo.read().events), 1)
 
+    def intercept(self, repo, command, answer):
+        original = repo._git
+
+        def fake(*args, **kwargs):
+            if args[0] == command:
+                return answer(*args)
+            return original(*args, **kwargs)
+        return mock.patch.object(repo, "_git", fake)
+
+    def test_failed_push_and_sync_says_the_remote_state_is_unknown(self):
+        repo = self.ready()
+
+        def down(*args):
+            raise git.GitError("connection lost")
+        original = repo._sync
+        calls = []
+
+        def sync(*args):
+            calls.append(1)
+            if len(calls) > 1:  # la primera, al empezar el intento, llega; la de después del push fallido, no
+                raise datarepo._FetchFailed("connection lost")
+            return original(*args)
+        with self.intercept(repo, "push", down), mock.patch.object(repo, "_sync", sync):
+            message = self.fails("network", repo.write, adds(event()))
+        self.assertIn("unknown", message)
+        self.assertNotIn("nothing written", message)
+
+    def test_diff_failure_is_an_error_not_a_change(self):
+        repo = self.ready()
+        with self.intercept(repo, "diff", lambda *args: git.GitResult(128, "", "fatal: index broken")):
+            message = self.fails("git", repo.write, adds(event()))
+        self.assertIn("128", message)
+        self.assertIn("index broken", message)
+        self.assertEqual(self.remote_files(), ["README.md", "gvsd-data.json"])
+
+    def test_os_errors_on_locks_and_sync_mark_become_git_errors(self):
+        repo = self.ready()
+        (repo.clone / ".git" / "index.lock").write_text("")
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            self.assertIn("stale lock", self.fails("git", repo.read, refresh=False))
+        with mock.patch.object(Path, "write_text", side_effect=PermissionError("denied")):
+            self.assertIn("denied", self.fails("git", repo._mark_synced))
+
+    def test_sync_mark_failing_after_the_push_only_warns(self):
+        warnings = []
+        self.ready()
+        repo = self.open(warn=warnings.append)
+        before = self.remote_head()
+        original = Path.write_text
+
+        def write_text(path, *args, **kwargs):
+            # Disco lleno solo para la marca y solo cuando el commit ya está en el remoto.
+            if path.name == datarepo._SYNCED and self.remote_head() != before:
+                raise OSError(28, "No space left on device")
+            return original(path, *args, **kwargs)
+        doc = event()
+        with mock.patch.object(Path, "write_text", write_text):
+            result = repo.write(adds(doc))
+        self.assertEqual((result.commit, result.paths), (self.remote_head(), (path_of(doc),)))
+        self.assertNotEqual(result.commit, before)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("the write reached the data repo", warnings[0])
+        self.assertIn("No space left", warnings[0])
+        self.assertEqual(self.open("b").read().events, [doc])
+        self.assert_clone_equals_remote(repo)
+
     def test_no_clone_and_nothing_to_read(self):
         self.ready("a")
         self.assertIn("no local clone", self.fails("network", self.open("b").read, refresh=False))
@@ -649,6 +715,10 @@ class PrivacyTest(DataRepoTestCase):
     def setUp(self):
         super().setUp()
         (self.root / ".gitconfig").write_text(f'[url "{self.remote}"]\n insteadOf = {self.URL}\n')
+        # El alias solo evita la red: la comprobación tiene que ver la URL de GitHub, no el `--bare` al que lleva.
+        patcher = mock.patch.object(datarepo.privacy, "resolve_alias", side_effect=lambda remote: remote)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.warnings, self.queries = [], []
 
     def github(self, status, home="a"):
@@ -674,6 +744,15 @@ class PrivacyTest(DataRepoTestCase):
         repo.read()
         repo.write(adds(event()))
         self.assertEqual((len(self.warnings), len(self.queries)), (1, 2))
+
+    def test_private_200_is_used(self):
+        def query(url, headers, timeout):
+            return 200, b'{"private": true}'
+        repo = self.open("a", remote=self.URL, query=query, warn=self.warnings.append)
+        self.assertTrue(repo.init().private)
+        self.assertEqual(self.warnings, [])
+        self.assertIsNotNone(self.open("b", remote=self.URL, query=query, warn=self.warnings.append).read().head)
+        self.assertEqual(self.warnings, [])
 
     def test_init_checks_even_with_a_clone(self):
         self.assertTrue(self.github(404).init().private)

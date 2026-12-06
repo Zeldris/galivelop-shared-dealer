@@ -1,0 +1,436 @@
+import json
+import unittest
+
+from gvsd import datarepo, ids
+from tests.test_cli_messages import SHORT, MessagesTestCase
+from tests.test_versions import recording
+
+ULID_A = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+ULID_B = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+OLD = "2020-01-01T00:00:00.000Z"
+
+
+def network(launched):
+    """Las órdenes de git que tocan la red (el Repo de datos o las etiquetas)."""
+    return [args for args in launched if "fetch" in args or "ls-remote" in args or "clone" in args or "push" in args]
+
+
+class ReadTestCase(MessagesTestCase):
+    def read_json(self, kind, *args, **kwargs):
+        return self.validated(self.succeeds(*args, **kwargs), kind)
+
+    def seed_event(self, name, event, message=ULID_A, event_id=ULID_B, at=None, repo="acme/gart", data=None,
+                   **extra):
+        """Un evento escrito a mano en el remoto (también inválido), en su sitio."""
+        document = {"kind": "gvsd.event/1", "id": event_id, "message": message, "event": event,
+                    "at": at or ids.now_instant(), "repo": repo, "actor": {"kind": "agent", "via": "t"},
+                    "data": data or {}, **extra}
+        self.seed({datarepo.event_path(message, event_id, event): document}, mark=False)
+        self.pushed += 1
+
+
+class InboxTest(ReadTestCase):
+    def test_json_and_text(self):
+        message = self.send(title="Need it")["message"]
+        document = self.read_json("gvsd.inbox/1", "inbox", cwd=self.gart)
+        self.assertEqual((document["repo"], len(document["items"])), ("acme/gart", 1))
+        item = document["items"][0]
+        self.assertEqual((item["id"], item["action"], item["role"], item["status"]), (message, "ack", "destination", "open"))
+        self.assertNotIn("stale", document)
+        self.assertNotIn("ack", document)
+        self.assertEqual(self.read_json("gvsd.inbox/1", "inbox", cwd=self.grun)["items"], [])
+        code, out, err = self.run_cli("inbox", cwd=self.gart)
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "gvsd: inbox of acme/gart: 1 pending")
+        self.assertRegex(lines[1], rf"^{SHORT}  ack      request/contrato  from acme/galivelop-grun  Need it$")
+        code, out, err = self.run_cli("inbox", cwd=self.grun)
+        self.assertEqual(out, "gvsd: inbox of acme/galivelop-grun: nothing pending\n")
+
+    def test_acting_repo_by_option_and_unknown_short(self):
+        self.send()
+        self.assertEqual(len(self.read_json("gvsd.inbox/1", "inbox", "--repo", "gart")["items"]), 1)
+        self.assertEqual(len(self.read_json("gvsd.inbox/1", "inbox", "--repo", "acme/unregistered")["items"]), 0)
+        self.error("unknown_repo", "inbox", "--repo", "nope")
+        self.error("not_in_repo", "inbox")
+
+    def test_announcements_of_subscriptions_only_in_text(self):
+        self.succeeds("subscribe", "gart", "--repo", "grun")
+        self.succeeds("announce", "0.4", "--title", "Gart 0.4", "--repo", "gart")
+        self.hand(ULID_A, "created", "acme/gart", {"channel": "announcement", "title": "Old", "version": "0.1"},
+                  at=OLD)
+        self.hand(ULID_B, "created", "acme/stranger", {"channel": "announcement", "title": "Other", "version": "1"})
+        self.pushed = self.commits()
+        document = self.read_json("gvsd.inbox/1", "inbox", cwd=self.grun)
+        self.assertEqual(document["items"], [])
+        code, out, err = self.run_cli("inbox", cwd=self.grun)
+        self.assertEqual(out.splitlines()[1], "announcements of the last 30 days:")
+        self.assertRegex(out.splitlines()[2], r"^N-[0-9a-z]{6}  acme/gart 0\.4  Gart 0\.4$")
+        self.assertEqual(len(out.splitlines()), 3)
+
+    def test_waiting_request_is_not_in_the_inbox(self):
+        self.send("--wait", "gart@0.4")
+        self.assertEqual(self.succeeds("inbox", "--json", cwd=self.gart)["items"], [])
+
+    def test_ack_is_one_commit_and_the_second_is_unchanged(self):
+        first = self.send(title="One")["message"]
+        second = self.notify(title="Two")["message"]
+        self.send(title="Three", type="otro")  # y uno que no es de gart
+        self.hand(ULID_A, "created", "acme/gart", {"channel": "notice", "to": "acme/galivelop-grun", "title": "Mine"})
+        self.pushed = self.commits()
+        document = self.read_json("gvsd.inbox/1", "inbox", "--ack", cwd=self.gart)
+        self.assert_one_commit()
+        self.assertEqual(document["ack"]["action"], "acked")
+        self.assertEqual(len(document["ack"]["messages"]), 3)
+        self.assertEqual(document["ack"]["commit"], self.remote_head())
+        self.assertEqual(document["ack"]["attempts"], 1)
+        statuses = {item["id"]: (item["status"], item["action"]) for item in document["items"]}
+        self.assertEqual(statuses[first], ("seen", "decide"))
+        self.assertNotIn(second, statuses)  # un Aviso con Acuse es final
+        self.assertEqual(self.state(second), "seen")
+        acks = [e for e in self.events() if e["event"] == "ack"]
+        self.assertEqual(len(acks), 3)
+        self.assertEqual({e["repo"] for e in acks}, {"acme/gart"})
+        self.assertEqual(self.subject(), "ack " + ", ".join(m["short"] for m in document["ack"]["messages"]))
+        again = self.read_json("gvsd.inbox/1", "inbox", "--ack", cwd=self.gart)
+        self.assert_no_commit()
+        self.assertEqual(again["ack"], {"action": "unchanged", "messages": [], "commit": None, "attempts": None})
+        self.assertEqual(len(again["items"]), 2)
+
+    def subject(self):
+        from gvsd import git
+        return git.run("log", "-1", "--format=%s", "main", cwd=self.remote).stdout.strip()
+
+    def test_ack_text_and_nothing_to_ack(self):
+        self.send()
+        code, out, err = self.run_cli("inbox", "--ack", cwd=self.gart)
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out.splitlines()[0], r"^gvsd: acknowledged 1 message\(s\) \(commit [0-9a-f]{7}\)$")
+        self.assertEqual(out.splitlines()[1], "gvsd: inbox of acme/gart: 1 pending")
+        self.pushed = self.commits()
+        code, out, err = self.run_cli("inbox", "--ack", cwd=self.gart)
+        self.assertEqual(out.splitlines()[0], "gvsd: nothing to acknowledge in the inbox of acme/gart: nothing written")
+        self.assert_no_commit()
+
+    def test_ack_leaves_waiting_requests_alone(self):
+        waiting = self.send("--wait", "gart@0.4")["message"]
+        self.assertEqual(self.succeeds("inbox", "--ack", cwd=self.gart)["ack"]["action"], "unchanged")
+        self.assertEqual(self.state(waiting), "waiting")
+        self.assert_no_commit()
+
+    def test_ack_needs_a_registered_repo_and_refreshing(self):
+        self.send()
+        self.error("unknown_repo", "inbox", "--ack", "--repo", "acme/unregistered")
+        self.assertIn("--no-refresh", self.error("usage", "inbox", "--ack", "--no-refresh", cwd=self.gart))
+        self.assert_no_commit()
+
+
+class ListTest(ReadTestCase):
+    def setUp(self):
+        super().setUp()
+        self.request = self.send(title="Request")["message"]
+        self.notice = self.notify(title="Notice")["message"]
+        self.closed = self.send(title="Closed", type="otro")["message"]
+        self.step("withdraw", self.closed, self.grun)
+        self.succeeds("announce", "0.4", "--repo", "gart")
+        self.pushed += 1
+        self.hand(ULID_A, "created", "acme/gart", {"channel": "announcement", "title": "Old", "version": "0.1"}, at=OLD)
+
+    def titles(self, *args, **kwargs):
+        document = self.read_json("gvsd.list/1", "list", *args, **kwargs)
+        return [item["title"] for item in document["items"]]
+
+    def test_default_hides_final_messages_and_old_announcements(self):
+        self.assertEqual(self.titles(), ["Request", "Notice", "gart 0.4"])
+        document = self.read_json("gvsd.list/1", "list")
+        self.assertIs(document["stale"], False)
+        self.assertEqual([i["created"] for i in document["items"]], sorted(i["created"] for i in document["items"]))
+
+    def test_all_and_filters(self):
+        self.assertEqual(self.titles("--all"), ["Old", "Request", "Notice", "Closed", "gart 0.4"])
+        self.assertEqual(self.titles("--channel", "notice"), ["Notice"])
+        self.assertEqual(self.titles("--channel", "request", "--all"), ["Request", "Closed"])
+        self.assertEqual(self.titles("--channel", "announcement"), ["gart 0.4"])
+        self.assertEqual(self.titles("--channel", "announcement", "--all"), ["Old", "gart 0.4"])
+        self.assertEqual(self.titles("--status", "withdrawn"), ["Closed"])  # un estado final se pide sin --all
+        self.assertEqual(self.titles("--status", "open"), ["Request", "Notice"])
+        self.assertEqual(self.titles("--status", "published"), ["Old", "gart 0.4"])
+        self.assertEqual(self.titles("--from", "grun"), ["Request", "Notice"])
+        self.assertEqual(self.titles("--from", "ACME/Gart", "--all"), ["Old", "gart 0.4"])
+        self.assertEqual(self.titles("--to", "gart"), ["Request", "Notice"])
+        self.assertEqual(self.titles("--to", "grun", "--all"), [])
+        self.assertEqual(self.titles("--from", "grun", "--channel", "notice", "--status", "open"), ["Notice"])
+        self.error("unknown_repo", "list", "--from", "nope")
+        self.error("usage", "list", "--status", "nope")
+        self.error("usage", "list", "--channel", "nope")
+
+    def test_status_waiting(self):
+        waiting = self.send("--wait", "gart@9", title="Waits")["message"]
+        self.assertEqual(self.titles("--status", "waiting"), ["Waits"])
+        self.assertEqual(self.titles("--status", "open"), ["Request", "Notice"])
+        self.assertIn(waiting, [i["id"] for i in self.succeeds("list")["items"]])
+
+    def test_items_are_messages(self):
+        item = self.succeeds("list", "--channel", "request")["items"][0]
+        self.assertEqual((item["kind"], item["id"], item["status"]), ("gvsd.message/1", self.request, "open"))
+        self.assertEqual([e["event"] for e in item["events"]], ["created"])
+
+    def test_text_one_line_per_message(self):
+        code, out, err = self.run_cli("list")
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertRegex(lines[0], rf"^{SHORT}  open       request/contrato      acme/galivelop-grun -> acme/gart  Request$")
+        self.assertRegex(lines[1], rf"^{SHORT}  open       notice                acme/galivelop-grun -> acme/gart  Notice$")
+        self.assertRegex(lines[2], r"^N-[0-9a-z]{6}  published  announcement {10}acme/gart 0\.4  gart 0\.4$")
+        code, out, err = self.run_cli("list", "--status", "seen")
+        self.assertEqual(out, "gvsd: no messages\n")
+
+
+class ShowTest(ReadTestCase):
+    def test_full_message(self):
+        message = self.send("--body", "The body", title="Need it")["message"]
+        self.step("ack", message, self.gart)
+        self.succeeds("reply", message, "Looking", "--repo", "gart")
+        self.pushed += 1
+        self.hand(message, "reject", "acme/gart", {"reason": "agent cannot"})  # un agente: se ignora
+        document = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)
+        self.assertEqual((document["id"], document["status"], document["body"]), (message, "seen", "The body"))
+        self.assertEqual([(r["repo"], r["text"]) for r in document["replies"]], [("acme/gart", "Looking")])
+        self.assertEqual([(e["event"], e["applied"]) for e in document["events"]],
+                         [("created", True), ("ack", True), ("reply", True), ("reject", False)])
+        self.assertEqual(document["events"][-1]["reason"], "not_person")
+        self.assertNotIn("delivery", document)
+        self.assertNotIn("stale", document)
+
+    def test_invalid_event_sharing_an_id_with_an_ignored_valid_one(self):
+        message = self.notify()["message"]
+        bad = {"kind": "gvsd.event/1", "id": ULID_B, "message": message, "event": "ack", "repo": "acme/gart",
+               "data": {}}  # sin `at` ni `actor`
+        self.seed({datarepo.event_path(message, ULID_B, "ack"): bad}, mark=False)
+        self.seed_event("accept", "accept", message=message, event_id=ULID_B)
+        document = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)
+        by_event = {e.get("event", "?"): e for e in document["events"] if e["id"] == ULID_B}
+        self.assertEqual(by_event["accept"]["reason"], "channel_not_allowed")
+        self.assertEqual((by_event["?"]["applied"], by_event["?"]["reason"]), (False, "invalid"))
+        code, out, err = self.run_cli("list", "--json", cwd=self.gart)
+        self.assertEqual((code, err), (0, ""))
+
+    def test_duplicate_id_marks_only_the_repeated_event(self):
+        message = self.send("--body", "The body")["message"]
+        first = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)["events"][0]["id"]
+        self.seed_event("again", "reply", message=message, event_id=first, data={"text": "dup"})
+        document = self.read_json("gvsd.message/1", "show", message, cwd=self.gart)
+        self.assertEqual(document["body"], "The body")
+        self.assertEqual([(e["event"], e["applied"], e.get("reason")) for e in document["events"]],
+                         [("created", True, None), ("reply", False, "duplicate_id")])
+
+    def test_delivery_and_wait(self):
+        message = self.delivered()
+        document = self.read_json("gvsd.message/1", "show", message)
+        self.assertEqual((document["status"], document["delivery"]), ("delivered", {"version": "0.4"}))
+        waiting = self.send("--wait", "gart@0.4")["message"]
+        document = self.read_json("gvsd.message/1", "show", waiting)
+        self.assertEqual((document["status"], document["wait"]), ("waiting", {"repo": "acme/gart", "version": "0.4", "met": False}))
+        self.succeeds("announce", "0.4", "--repo", "gart")
+        document = self.read_json("gvsd.message/1", "show", waiting)
+        self.assertEqual((document["status"], document["wait"]["met"]), ("open", True))
+
+    def test_announcement_and_notice(self):
+        self.succeeds("announce", "0.4", "--repo", "gart", "--body", "Notes")
+        announcement = self.succeeds("list")["items"][0]
+        document = self.read_json("gvsd.message/1", "show", announcement["short"][2:])
+        self.assertEqual((document["channel"], document["version"], document["body"]), ("announcement", "0.4", "Notes"))
+        self.assertNotIn("to", document)
+        notice = self.notify()["message"]
+        self.assertEqual(self.read_json("gvsd.message/1", "show", notice)["channel"], "notice")
+
+    def test_text(self):
+        message = self.send("--body", "The body", title="Need it", type="contrato")["message"]
+        self.succeeds("reply", message, "Hello", "--repo", "gart")
+        code, out, err = self.run_cli("show", message)
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertRegex(lines[0], rf"^{SHORT}  open  request/contrato$")
+        self.assertEqual(lines[1:3], ["from acme/galivelop-grun to acme/gart", "Need it"])
+        self.assertIn("The body", lines)
+        self.assertIn("thread:", lines)
+        self.assertRegex(out, r"  acme/gart \(agent\): Hello\n")
+        self.assertRegex(out, r"created  +acme/galivelop-grun \(agent, gvsd-cli\)\n")
+
+    def test_ids_unknown_and_ambiguous(self):
+        message = self.send()["message"]
+        short = ids.short_id("request", message)
+        for given in (message, message.lower(), short, short.upper(), message[-6:], message[-6:].lower()):
+            self.assertEqual(self.succeeds("show", given)["id"], message, given)
+        self.assertIn("no message has the id", self.error("unknown_message", "show", "P-zzzzzz"))
+        self.error("unknown_message", "show", ULID_A)
+        self.error("usage", "show", "nope")
+        self.hand(ULID_A[:-6] + message[-6:], "created", "acme/galivelop-grun",
+                  {"channel": "notice", "to": "acme/gart", "title": "Twin"})
+        text = self.error("ambiguous_id", "show", message[-6:])
+        self.assertIn(message, text)
+        self.assertIn(ULID_A[:-6] + message[-6:], text)
+        self.assertEqual(self.succeeds("show", short)["id"], message)  # la letra desambigua
+
+
+class CheckTest(ReadTestCase):
+    def check(self, *args, **kwargs):
+        code, out, err = self.run_cli("check", "--json", *args, **kwargs)
+        self.assertEqual(err, "")
+        return code, json.loads(out)
+
+    def problems(self, *args):
+        code, document = self.check(*args)
+        self.assertEqual((code, document["ok"]), (1, False), document)
+        self.assertEqual(set(document), {"ok", "problems", "stale"})
+        return document["problems"]
+
+    def test_clean_repo_is_ok(self):
+        self.send()
+        code, document = self.check()
+        self.assertEqual((code, document), (0, {"ok": True, "problems": [], "stale": False}))
+        code, out, err = self.run_cli("check")
+        self.assertEqual((code, out, err), (0, "gvsd: check ok: no problems\n", ""))
+
+    def test_ignored_event_with_its_reason(self):
+        message = self.send()["message"]
+        self.hand(message, "accept", "acme/gart", {}, actor="person")  # sin Acuse: invalid_transition
+        [problem] = self.problems()
+        self.assertEqual(problem["code"], "invalid_transition")
+        self.assertIn("event", problem)
+        self.assertNotIn("path", problem)
+        self.assertIn("accept", problem["message"])
+        code, out, err = self.run_cli("check")
+        self.assertEqual((code, err), (1, ""))
+        self.assertRegex(out, r"^gvsd: check found 1 problem\(s\)\n  event [0-9A-Z]{26}: invalid_transition: ")
+
+    def test_duplicate_id_does_not_hide_the_applied_event(self):
+        self.seed_event("created", "created", event_id=ULID_B, data={
+            "channel": "notice", "to": "acme/ghost", "title": "t"})
+        self.seed_event("again", "reply", event_id=ULID_B, data={"text": "dup"})
+        problems = self.problems()
+        self.assertEqual(sorted((p["code"], p["event"]) for p in problems),
+                         [("duplicate_id", ULID_B), ("unregistered_repo", ULID_B)])
+
+    def test_invalid_event(self):
+        self.seed_event("bad", "ack", data={"x": 1})
+        [problem] = self.problems()
+        self.assertEqual((problem["event"], problem["code"]), (ULID_B, "invalid"))
+        self.assertIn("unknown property", problem["message"])
+
+    def test_event_without_created_and_repeated_created(self):
+        self.seed_event("orphan", "ack")
+        self.assertEqual([p["code"] for p in self.problems()], ["no_created"])
+        message = self.send()["message"]
+        self.hand(message, "created", "acme/galivelop-grun", {"channel": "notice", "to": "acme/gart", "title": "again"})
+        self.assertEqual(sorted(p["code"] for p in self.problems()), ["no_created", "repeated_created"])
+
+    def test_file_problems_of_the_snapshot(self):
+        self.seed({"notes.txt": "x", "repos/bad.json": "{not json"}, mark=False)
+        problems = {p["path"]: p["code"] for p in self.problems()}
+        self.assertEqual(problems, {"notes.txt": "unknown_file", "repos/bad.json": "bad_json"})
+        text = self.run_cli("check")[1]
+        self.assertIn("  notes.txt: unknown_file: the data repo does not expect this file\n", text)
+
+    def test_unregistered_repos_of_to_wait_and_subscriptions(self):
+        message = self.send()["message"]
+        self.hand(ULID_A, "created", "acme/galivelop-grun",
+                  {"channel": "request", "request_type": "otro", "to": "acme/ghost", "title": "t",
+                   "wait": {"repo": "acme/phantom", "version": "1"}})
+        self.hand(message, "wait", "acme/galivelop-grun", {"wait": {"repo": "acme/shadow", "version": "1"}})
+        self.succeeds("subscribe", "gart", "--repo", "grun")
+        self.pushed += 1
+        self.seed({datarepo.repo_path("acme/galivelop-grun"): {
+            "kind": "gvsd.repo/1", "repo": "acme/galivelop-grun", "short": "grun", "added": ids.now_instant(),
+            "subscriptions": ["acme/gart", "acme/lost"]}}, mark=False)
+        self.pushed += 1
+        messages = [p["message"] for p in self.problems() if p["code"] == "unregistered_repo"]
+        self.assertEqual(len(messages), 4, messages)
+        for text, fragment in zip(sorted(messages), sorted([
+                "the destination acme/ghost is not registered: run `gvsd repo add acme/ghost`",
+                "the awaited repo acme/phantom is not registered: run `gvsd repo add acme/phantom`",
+                "the awaited repo acme/shadow is not registered: run `gvsd repo add acme/shadow`",
+                "acme/galivelop-grun is subscribed to acme/lost, which is not registered: run `gvsd repo add acme/lost`"])):
+            self.assertEqual(text, fragment)
+        paths = [p["path"] for p in self.problems() if "path" in p]
+        self.assertEqual(paths, [datarepo.repo_path("acme/galivelop-grun")])
+
+    def test_stale(self):
+        self.send()
+        self.unplug()
+        code, out, err = self.run_cli("check", "--json")
+        document = json.loads(out)
+        self.assertEqual((code, document["ok"], document["stale"]), (0, True, True))
+        self.assertIn("synced", document)
+        self.assertIn("could not refresh", err)
+
+
+class StaleAndNoRefreshTest(ReadTestCase):
+    def test_stale_reads_warn_and_say_so_in_json(self):
+        message = self.send()["message"]
+        self.unplug()
+        for args, kind in ((("inbox",), "gvsd.inbox/1"), (("list",), "gvsd.list/1"),
+                           (("show", message), "gvsd.message/1")):
+            with self.subTest(command=args[0]):
+                code, out, err = self.run_cli(*args, "--json", cwd=self.gart)
+                self.assertEqual(code, 0, err)
+                self.assertIn("gvsd: warning: could not refresh", err)
+                document = self.validated(json.loads(out), kind)
+                self.assertIs(document["stale"], True)
+                self.assertRegex(document["synced"], r"^\d{4}-")
+                self.assertIn(document["synced"], err)
+                code, out, err = self.run_cli(*args, cwd=self.gart)
+                self.assertEqual(code, 0)
+                self.assertIn("could not refresh", err)
+        self.plug()
+        self.assertNotIn("stale", self.succeeds("inbox", cwd=self.gart))
+
+    def test_no_refresh_makes_no_network_call(self):
+        message = self.send("--wait", "gart@0.4")["message"]
+        self.succeeds("inbox", cwd=self.gart)  # el clon al día
+        for args in (("inbox",), ("list",), ("show", message), ("check",)):
+            with self.subTest(command=args[0]):
+                launched, patch = recording()
+                with patch:
+                    code, out, err = self.run_cli(*args, "--no-refresh", "--json", cwd=self.gart)
+                self.assertEqual((code, err), (0, ""), out)
+                self.assertTrue(launched)
+                self.assertEqual(network(launched), [])
+        # sin `--no-refresh` y con una Espera, sí se leen las etiquetas del Repo esperado
+        launched, patch = recording()
+        with patch:
+            self.succeeds("list", cwd=self.gart)
+        self.assertTrue([args for args in launched if "ls-remote" in args and "--tags" in args])
+
+    def test_tags_are_read_only_for_repos_with_a_pending_wait(self):
+        self.send()
+        launched, patch = recording()
+        with patch:
+            self.succeeds("list", cwd=self.gart)
+        self.assertEqual([args for args in launched if "--tags" in args], [])
+
+    def test_no_refresh_without_a_clone_is_a_network_error(self):
+        self.env["GVSD_HOME"] = str(self.root / "elsewhere")
+        self.error("network", "list", "--no-refresh", "--data", self.remote, cwd=self.gart)
+
+    def test_a_published_tag_ends_the_wait_in_every_read(self):
+        message = self.send("--wait", "gart@0.4")["message"]
+        self.assertEqual(self.succeeds("show", message)["status"], "waiting")
+        from gvsd import git
+        work = self.work("gart-code", "https://github.com/acme/gart-code")
+        git.run("config", "user.name", "t", cwd=work)
+        git.run("config", "user.email", "t@invalid", cwd=work)
+        (work / "f").write_text("f")
+        git.run("add", "f", cwd=work)
+        git.run("commit", "-q", "-m", "f", cwd=work)
+        git.run("tag", "v0.4", cwd=work)
+        git.run("push", "-q", self.gart_tags, "v0.4", cwd=work)
+        self.assertEqual(self.succeeds("show", message)["status"], "open")
+        self.assertEqual(len(self.succeeds("inbox", cwd=self.gart)["items"]), 1)
+        self.assertEqual(self.succeeds("show", message, "--no-refresh")["status"], "waiting")
+        self.assertIs(self.succeeds("check")["ok"], True)
+
+
+if __name__ == "__main__":
+    unittest.main()

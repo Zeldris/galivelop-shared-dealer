@@ -6,6 +6,8 @@ CODES = frozenset({
     "no_data_repo", "no_remote", "not_a_data_repo", "public_repo", "privacy_unknown",
     "network", "push_rejected", "locked", "bad_write", "git",
     "usage", "internal",  # solo la CLI: argumentos mal dados y fallo no previsto
+    # H3 (`docs/design/h3-cli.md`): nombrar Repos y mensajes, y lo que la CLI rechaza antes de escribir.
+    "unknown_repo", "unknown_message", "ambiguous_id", "not_allowed", "not_pushed", "not_in_repo", "duplicate",
 })
 
 

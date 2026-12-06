@@ -1,4 +1,4 @@
-"""La CLI `gvsd`; en H2 solo `init` (`docs/design/h2-repo-datos.md`, «`gvsd init`»).
+"""La CLI `gvsd`: `init` (`docs/design/h2-repo-datos.md`) y los subcomandos de H3 (`docs/design/h3-cli.md`).
 
 Todo lo que se imprime pasa por `Redactor`: un remoto puede llevar una contraseña o un token (el `origin` de una
 sesión en la nube) y no sale en ninguna salida. `config.json` y el clon guardan el remoto entero, como git.
@@ -12,11 +12,11 @@ import os
 import re
 import subprocess
 import sys
-from typing import Callable, List, Mapping, Optional, Sequence, TextIO
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import git, home as homes, privacy
-from gvsd.datarepo import DataRepo
+from gvsd import context, core, delivery, git, home as homes, ids, inbox, ops, privacy, versions, views
+from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
 GH = "gh"
@@ -129,6 +129,20 @@ class _Parser(argparse.ArgumentParser):
         raise GvsdError("usage", f"{message} ({self.format_usage().strip()})")
 
 
+def _common(*, read: bool) -> argparse.ArgumentParser:
+    """Las opciones de todos los subcomandos (`docs/design/h3-cli.md`, «Convenciones comunes»)."""
+    common = _Parser(add_help=False)
+    common.add_argument("--json", action="store_true", help="machine-readable output")
+    common.add_argument("--data", metavar="REMOTE", help="data repo: git URL, path or owner/name")
+    common.add_argument("--repo", metavar="REPO", help="the acting repo: owner/name or a short name "
+                                                       "(default: the origin of the current folder)")
+    common.add_argument("--via", metavar="TEXT", help=f"who writes (default: ${context.VIA_VARIABLE}, then "
+                                                      f"{context.DEFAULT_VIA})")
+    if read:
+        common.add_argument("--no-refresh", action="store_true", help="read the local clone without the network")
+    return common
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="gvsd", description="GVSDealer: messages between repos.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
@@ -137,16 +151,433 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--create", action="store_true",
                          help="if it does not answer and is on github.com, create it (private) with gh")
     command.add_argument("--json", action="store_true", help="machine-readable output")
+    command.set_defaults(run=_run_init)
+
+    repo = commands.add_parser("repo", help="the registered repos", description="The registered repos.")
+    repo_commands = repo.add_subparsers(dest="subcommand", required=True, metavar="subcommand")
+    add = repo_commands.add_parser("add", parents=[_common(read=False)], help="register a repo",
+                                   description="Register a repo (default: the acting one).")
+    add.add_argument("name", nargs="?", metavar="owner/name", help="the repo to register")
+    add.add_argument("--short", metavar="SHORT", help=f"its short name (default: the name without {ops.PREFIX})")
+    add.set_defaults(run=_run_repo_add)
+    listing = repo_commands.add_parser("list", parents=[_common(read=True)], help="list the registered repos",
+                                       description="List the registered repos.")
+    listing.set_defaults(run=_run_repo_list)
+
+    subscribe = commands.add_parser("subscribe", parents=[_common(read=False)],
+                                    help="receive the announcements of a repo",
+                                    description="Subscribe the acting repo to the announcements of another.")
+    subscribe.add_argument("target", metavar="repo", help="owner/name or short name of a registered repo")
+    subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
+    subscribe.set_defaults(run=_run_subscribe)
+    _add_message_commands(commands)
+    _add_delivery_commands(commands)
+    _add_read_commands(commands)
     return parser
 
 
+def _add_read_commands(commands: Any) -> None:
+    """`inbox`, `list`, `show` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
+    box = commands.add_parser("inbox", parents=[_common(read=True)], help="what the acting repo has pending",
+                              description="The inbox of the acting repo.")
+    box.add_argument("--ack", action="store_true", help="acknowledge everything that waits for an ack, in one commit")
+    box.set_defaults(run=_run_inbox)
+    listing = commands.add_parser("list", parents=[_common(read=True)], help="list messages",
+                                  description="List messages (default: the not final ones and the announcements of "
+                                              f"the last {views.RECENT_DAYS} days).")
+    listing.add_argument("--channel", choices=("request", "notice", "announcement"), help="only this channel")
+    listing.add_argument("--status", choices=views.ALL_STATUSES, help="only this status (final ones included)")
+    listing.add_argument("--from", dest="origin", metavar="REPO", help="only messages from this repo")
+    listing.add_argument("--to", metavar="REPO", help="only messages to this repo")
+    listing.add_argument("--all", action="store_true", help="final messages and old announcements too")
+    listing.set_defaults(run=_run_list)
+    show = commands.add_parser("show", parents=[_common(read=True)], help="show a message with its thread and events",
+                               description="Show a message, its thread, delivery, wait and events.")
+    show.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    show.set_defaults(run=_run_show)
+    check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
+                                description="Report problems of the data repo; exit 1 if there are any.")
+    check.set_defaults(run=_run_check)
+
+
+def _add_message_commands(commands: Any) -> None:
+    """`send`, `notify` y las transiciones (`docs/design/h3-cli.md`, «Crear» y «Transiciones»)."""
+    send = commands.add_parser("send", parents=[_common(read=False)], help="send a request to another repo",
+                               description="Send a request (a message that asks the destination for something).")
+    send.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
+    send.add_argument("--type", required=True, choices=ops.REQUEST_TYPES, help="the kind of request")
+    send.add_argument("--wait", metavar="REPO@VERSION",
+                      help="the destination cannot ack it until that repo publishes that version")
+    _add_text(send, "--title", "--body", "--body-file")
+    send.set_defaults(run=_run_send)
+    notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
+                                 description="Send a notice (a message that asks for nothing but to be seen).")
+    notify.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
+    _add_text(notify, "--title", "--body", "--body-file")
+    notify.set_defaults(run=_run_notify)
+
+    for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
+                            ("accept", "accept a request (the person's decision)"),
+                            ("reject", "reject a request (the person's decision)"),
+                            ("close", "close a delivered request (the origin)"),
+                            ("withdraw", "withdraw a message (the origin)")):
+        command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
+        command.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+        if name in ("accept", "reject"):
+            command.add_argument("--person", action="store_true",
+                                 help="the person decided it (only the person accepts or rejects)")
+        if name in ("reject", "close", "withdraw"):
+            command.add_argument("--reason", metavar="TEXT", help="why")
+        command.set_defaults(run=_run_transition, event=name)
+    reply = commands.add_parser("reply", parents=[_common(read=False)], help="reply in the thread of a message",
+                                description="Add a reply to the thread of a request.")
+    reply.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    reply.add_argument("text", nargs="?", help="the reply")
+    reply.add_argument("--text-file", metavar="PATH", help="read the reply from a file (- for stdin)")
+    reply.set_defaults(run=_run_transition, event="reply")
+    wait = commands.add_parser("wait", parents=[_common(read=False)], help="make a request wait for a version",
+                               description="Make an open request wait until a repo publishes a version.")
+    wait.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    wait.add_argument("until", metavar="REPO@VERSION", help="the repo and the version, like grun@0.4")
+    wait.set_defaults(run=_run_transition, event="wait")
+
+
+def _add_delivery_commands(commands: Any) -> None:
+    """`deliver` y `announce` (`docs/design/h3-cli.md`, «Entrega» y «Crear»)."""
+    deliver = commands.add_parser("deliver", parents=[_common(read=False)], help="deliver an accepted request",
+                                  description="Deliver an accepted request, checked in the destination's checkout.")
+    deliver.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    what = deliver.add_mutually_exclusive_group(required=True)
+    what.add_argument("--commit", metavar="SHA", help="a commit that is on a remote branch")
+    what.add_argument("--version", metavar="VERSION", help="a version, like 0.4 (not checked)")
+    what.add_argument("--file", metavar="PATH", help="a file of the default branch of origin, from the repo root")
+    deliver.set_defaults(run=_run_deliver)
+    announce = commands.add_parser("announce", parents=[_common(read=False)], help="announce a version",
+                                   description="Announce a version of the acting repo to its subscribers.")
+    announce.add_argument("version", metavar="version", help="the version, like 0.4 (no v)")
+    announce.add_argument("--title", metavar="TEXT", help="the title (default: <short> <version>)")
+    announce.add_argument("--body", metavar="TEXT", help="the body")
+    announce.add_argument("--body-file", metavar="PATH", help="read the body from a file (- for stdin)")
+    announce.set_defaults(run=_run_announce)
+
+
+def _add_text(command: argparse.ArgumentParser, title: str, body: str, body_file: str) -> None:
+    command.add_argument(title, required=True, metavar="TEXT", help="the title (one line)")
+    command.add_argument(body, metavar="TEXT", help="the body")
+    command.add_argument(body_file, metavar="PATH", help="read the body from a file (- for stdin)")
+
+
+# Lo que devuelve cada orden: el documento de `--json` y las líneas de texto para personas.
+Output = Tuple[Dict[str, Any], List[str]]
+
+
+class _Call:
+    """Lo que necesita una orden además de sus opciones."""
+
+    def __init__(self, options: argparse.Namespace, repo: DataRepo, env: Optional[Mapping[str, str]],
+                 cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
+        self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
+        self.stdin = stdin
+        self.exit_code = 0  # `check` sale con 1 si hay problemas, con su documento en stdout
+
+
+def _run_init(call: _Call) -> Output:
+    document = init(call.repo, create=call.options.create, gh=call.gh)
+    lines = [f"gvsd: data repo {document['data']} ready: branch {document['branch']}, "
+             f"{'mark created' if document['created'] else 'mark already there'}, "
+             f"{'private' if document['private'] else 'privacy not checked'}",
+             f"gvsd: clone in {document['clone']}"]
+    if not document["stored"]:
+        lines.append("gvsd: not saved in config.json: it carries credentials and comes from origin, which gives it "
+                     "again on every command")
+    return document, lines
+
+
+def _written(result: Optional[WriteResult]) -> Dict[str, Any]:
+    """`commit` y `attempts` de una escritura; `null` si no hubo escritura (`Unchanged`)."""
+    return {"commit": result.commit if result else None, "attempts": result.attempts if result else None}
+
+
+def _run_repo_add(call: _Call) -> Output:
+    options = call.options
+    reference = options.name.strip() if options.name is not None else \
+        context.acting_reference(options.repo, call.cwd)
+    outcome: Dict[str, Any] = {}
+    try:
+        result = call.repo.write(ops.add_repo(reference, options.short, ids.now_instant(), outcome))
+    except ops.Unchanged as unchanged:
+        document = {"repo": unchanged.document["repo"], "short": unchanged.document["short"],
+                    "action": "unchanged", **_written(None)}
+        return document, [f"gvsd: {unchanged.message}: nothing written"]
+    registered = outcome["document"]
+    document = {"repo": registered["repo"], "short": registered["short"], "action": outcome["action"],
+                **_written(result)}
+    verb = "registered" if outcome["action"] == "added" else "changed the short name of"
+    return document, [f"gvsd: {verb} {registered['repo']} as {registered['short']} (commit {result.commit[:7]})"]
+
+
+def _run_repo_list(call: _Call) -> Output:
+    snapshot = call.repo.read(refresh=not call.options.no_refresh)
+    document = repos_document(snapshot.repos, snapshot.stale, snapshot.synced)
+    if snapshot.stale:
+        call.warn(f"could not refresh the data repo: showing the local copy synced at {snapshot.synced or 'never'}")
+    rows = [(entry["short"], entry["repo"], ", ".join(entry["subscriptions"]) or "-") for entry in document["repos"]]
+    if not rows:
+        return document, ["gvsd: no repos registered: run gvsd repo add"]
+    width = max(len(row[0]) for row in rows)
+    width_repo = max(len(row[1]) for row in rows)
+    return document, [f"{short:<{width}}  {name:<{width_repo}}  subscribed to: {subscriptions}"
+                      for short, name, subscriptions in rows]
+
+
+def repos_document(repos: Mapping[str, Mapping[str, Any]], stale: bool, synced: Optional[str]) -> Dict[str, Any]:
+    """El documento `gvsd.repos/1`: los Repos dados de alta, por nombre corto."""
+    ordered = sorted(repos.values(), key=lambda entry: (entry["short"], entry["repo"]))
+    document: Dict[str, Any] = {"kind": "gvsd.repos/1", "repos": [dict(entry) for entry in ordered]}
+    if stale:
+        document["stale"] = True
+        if synced:
+            document["synced"] = synced
+    return document
+
+
+def _run_subscribe(call: _Call) -> Output:
+    options = call.options
+    acting = context.acting_reference(options.repo, call.cwd)
+    outcome: Dict[str, Any] = {}
+    try:
+        result = call.repo.write(ops.subscribe(acting, options.target, options.remove, outcome))
+    except ops.Unchanged as unchanged:
+        document = {"repo": outcome["repo"], "subscription": outcome["target"], "action": "unchanged",
+                    "subscriptions": unchanged.document["subscriptions"], **_written(None)}
+        return document, [f"gvsd: {unchanged.message}: nothing written"]
+    changed = outcome["document"]
+    document = {"repo": outcome["repo"], "subscription": outcome["target"], "action": outcome["action"],
+                "subscriptions": changed["subscriptions"], **_written(result)}
+    verb = "unsubscribed" if options.remove else "subscribed"
+    preposition = "from" if options.remove else "to"
+    return document, [f"gvsd: {outcome['repo']} {verb} {preposition} {outcome['target']} (commit {result.commit[:7]})"]
+
+
+def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> Optional[str]:
+    """Un texto dado en la línea de órdenes o en un archivo (`-`: la entrada estándar); `None` si no se dio ninguno.
+
+    Sin espacios ni saltos de línea al borde; vacío, `usage`: los esquemas no admiten textos vacíos.
+    """
+    if value is not None and path is not None:
+        raise GvsdError("usage", f"give the {what} as an argument or from a file, not both")
+    if path is not None:
+        try:
+            if path == "-":
+                value = call.stdin.read()
+            else:
+                with open(os.path.join(call.cwd, path), encoding="utf-8") as stream:
+                    value = stream.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise GvsdError("usage", f"cannot read the {what} from {path}: {exc}") from exc
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise GvsdError("usage", f"the {what} is empty")
+    return value
+
+
+def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
+                 before: Optional[Callable[[Snapshot, ops.Op], None]] = None) -> Output:
+    """Escribe un evento con la `op` de `make(outcome)` y devuelve su documento y su línea.
+
+    `before(snapshot, op)` hace la red (etiquetas, git de la Entrega) sobre una lectura sin candado: la escritura
+    corre con el candado tomado y solo usa lo ya leído.
+    """
+    outcome: Dict[str, Any] = {}
+    op = make(outcome)
+    if before is not None:
+        before(call.repo.read(), op)
+    result = call.repo.write(op)
+    return views.written_document(outcome, result), [views.written_line(outcome, result)]
+
+
+def _actor(call: _Call, kind: str = "agent") -> Dict[str, str]:
+    return context.actor(kind, context.resolve_via(call.options.via, call.env))
+
+
+def _versions(call: _Call, waits: Sequence[str] = (), *, refresh: bool = True) -> ops.Versions:
+    """Las versiones publicadas de las etiquetas de los Repos esperados (una escritura siempre refresca)."""
+    return versions.published(homes.origin_url(call.cwd), call.warn, waits=waits, refresh=refresh)
+
+
+def _prefetch(found: ops.Versions, checker: Optional[delivery.Checker] = None) -> Callable[[Snapshot, ops.Op], None]:
+    """Lee las etiquetas con el estado ya leído y congela la lectura; la `op` de prueba (su error lo da la escritura)."""
+    def before(snapshot: Snapshot, op: ops.Op) -> None:
+        found(snapshot)
+        found.freeze()  # type: ignore[attr-defined]
+        try:
+            op(snapshot)  # el núcleo valida primero; si acepta, `confirm` hace su git aquí, fuera del candado
+        except GvsdError as exc:  # lo que no sea del git de la Entrega lo da la escritura, con su código
+            if checker is not None and exc is checker.failed:
+                raise
+    return before
+
+
+def _run_send(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    if options.wait is not None:
+        ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
+    acting = context.acting_reference(options.repo, call.cwd)
+    found = _versions(call, [options.wait] if options.wait else ())
+    return _write_event(call, lambda outcome: ops.create(
+        acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
+        versions=found), _prefetch(found))
+
+
+def _run_notify(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.create(
+        acting, "notice", options.target, title, body, None, None, _actor(call), outcome))
+
+
+def _run_transition(call: _Call) -> Output:
+    options = call.options
+    kind = options.event
+    if kind in ("accept", "reject") and not options.person:
+        raise GvsdError("usage", f"{kind} is the person's decision, not an agent's: ask the person and, if they "
+                                 f"decide, run it again with --person")
+    reason = _text(getattr(options, "reason", None), None, "reason", call)
+    text = _text(getattr(options, "text", None), getattr(options, "text_file", None), "reply", call) \
+        if kind == "reply" else None
+    if kind == "reply" and text is None:
+        raise GvsdError("usage", "give the reply as an argument or with --text-file")
+    wait = getattr(options, "until", None)
+    if wait is not None:
+        ops.parse_wait(wait)  # un `usage` antes de tocar la red
+    acting = context.acting_reference(options.repo, call.cwd)
+    actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
+    found = _versions(call, [wait] if wait else ())
+    return _write_event(call, lambda outcome: ops.transition(
+        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found),
+        _prefetch(found))
+
+
+def _run_deliver(call: _Call) -> Output:
+    options = call.options
+    given = delivery.parse(options.commit, options.version, options.file)
+    acting = context.acting_reference(options.repo, call.cwd)
+    checker = delivery.Checker(given, call.cwd, call.warn)
+    found = _versions(call)
+    return _write_event(call, lambda outcome: ops.transition(
+        acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
+        versions=found), _prefetch(found, checker))
+
+
+def _run_announce(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.announce(
+        acting, options.version, title, body, _actor(call), outcome))
+
+
+# --- lecturas ---
+
+def _read(call: _Call) -> Tuple[Snapshot, core.Result, str]:
+    """El Repo de datos y el estado que calcula el núcleo con las versiones de §Versiones publicadas.
+
+    La red (`fetch`, `ls-remote`) va antes de calcular y fuera de todo candado; con `--no-refresh` no hay ninguna.
+    Si el refresco falló (`stale`), avisa en stderr.
+    """
+    refresh = not call.options.no_refresh
+    snapshot = call.repo.read(refresh=refresh)
+    if snapshot.stale:
+        call.warn(f"could not refresh the data repo: showing the local copy synced at {snapshot.synced or 'never'}")
+    found = _versions(call, refresh=refresh)
+    return snapshot, core.compute(snapshot.events, found(snapshot)), ids.now_instant()
+
+
+def _run_inbox(call: _Call) -> Output:
+    options = call.options
+    if options.ack:
+        if options.no_refresh:
+            raise GvsdError("usage", "--ack writes, so it always reads the data repo fresh: drop --no-refresh")
+        return _run_inbox_ack(call)
+    snapshot, result, at = _read(call)
+    repo = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
+    build = inbox.build_inbox(result, repo, at)
+    document = views.with_stale(dict(build), snapshot.stale, snapshot.synced)
+    return document, views.inbox_lines(build, _news(result, snapshot, repo, at))
+
+
+def _news(result: core.Result, snapshot: Snapshot, repo: str, at: str) -> List[Dict[str, Any]]:
+    """Los Anuncios de las Suscripciones del Repo de los últimos 30 días (solo en el texto de `inbox`)."""
+    entry = snapshot.repos.get(repo)
+    watched = set(entry["subscriptions"]) if entry else set()
+    return [views.message_document(m, result, ())
+            for m in sorted(result.messages.values(), key=lambda m: (m.created, m.id))
+            if m.channel == "announcement" and m.origin in watched and views.is_recent(m, at)]
+
+
+def _run_inbox_ack(call: _Call) -> Output:
+    options = call.options
+    acting = context.acting_reference(options.repo, call.cwd)
+    outcome: Dict[str, Any] = {}
+    found = _versions(call)
+    op = ops.ack_all(acting, _actor(call), outcome, versions=found)
+    snapshot = call.repo.read()
+    result = core.compute(snapshot.events, found(snapshot))  # solo para los Anuncios: un Acuse no los cambia
+    try:
+        _prefetch(found)(snapshot, op)  # la red, fuera del candado; `Unchanged` sale aquí sin escribir
+        written = call.repo.write(op)
+        build, acked = outcome["inbox"], outcome["acked"]
+        head = [f"gvsd: acknowledged {len(acked)} message(s) (commit {written.commit[:7]})"]
+    except ops.Unchanged as unchanged:
+        build, acked, written = unchanged.document, [], None
+        head = [f"gvsd: {unchanged.message}: nothing written"]
+    document = views.with_stale(dict(build), snapshot.stale, snapshot.synced)
+    document["ack"] = {"action": "acked" if acked else "unchanged", "messages": acked, **_written(written)}
+    return document, head + views.inbox_lines(build, _news(result, snapshot, build["repo"], build["at"]))
+
+
+def _run_list(call: _Call) -> Output:
+    options = call.options
+    snapshot, result, at = _read(call)
+    origin = context.resolve_repo(options.origin, snapshot.repos) if options.origin else None
+    to = context.resolve_repo(options.to, snapshot.repos) if options.to else None
+    chosen = views.select_messages(result, at, channel=options.channel, status=options.status, origin=origin, to=to,
+                                   everything=options.all)
+    document = views.list_document(result, snapshot.events, chosen, at, snapshot.stale, snapshot.synced)
+    return document, views.list_lines(document)
+
+
+def _run_show(call: _Call) -> Output:
+    snapshot, result, _ = _read(call)
+    message = context.resolve_message(call.options.message, result)
+    events = views.events_by_message(snapshot.events).get(message.id, ())
+    document = views.with_stale(views.message_document(message, result, events), snapshot.stale, snapshot.synced)
+    return document, views.show_lines(document)
+
+
+def _run_check(call: _Call) -> Output:
+    snapshot, result, _ = _read(call)
+    document = views.check_document(snapshot, result, snapshot.stale)
+    if not document["ok"]:
+        call.exit_code = 1
+    return document, views.check_lines(document)
+
+
 def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str]] = None,
-         cwd: str | os.PathLike | None = None, query: privacy.Query = privacy.http_status, gh: Gh = run_gh,
-         stdout: Optional[TextIO] = None, stderr: Optional[TextIO] = None) -> int:
+         cwd: str | os.PathLike | None = None, query: privacy.Query = privacy.http_get, gh: Gh = run_gh,
+         stdout: Optional[TextIO] = None, stderr: Optional[TextIO] = None, stdin: Optional[TextIO] = None) -> int:
     """Ejecuta la orden y devuelve el código de salida: 0, o 1 con cualquier error."""
     args: List[str] = list(sys.argv[1:] if argv is None else argv)
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
+    source = sys.stdin if stdin is None else stdin
     redact = Redactor()
     for argument in args:
         redact.learn(argument)
@@ -159,28 +590,38 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         options = _parser().parse_args(args)
         repo = DataRepo.open(options.data, env=env, cwd=cwd, query=query, warn=warn)
         redact.learn(repo.remote)
-        document = init(repo, create=options.create, gh=gh)
+        folder = os.getcwd() if cwd is None else cwd
+        call = _Call(options, repo, env, folder, warn, gh, source)
+        document, lines = options.run(call)
     except GvsdError as exc:
-        return _fail(exc.code, redact(exc.message), as_json, out, err)
+        return _fail(exc.code, redact(exc.message), as_json, out, err, getattr(exc, "reason", None))
     except Exception as exc:  # `--json` promete un documento también ante un fallo no previsto
         return _fail("internal", redact(f"unexpected error: {type(exc).__name__}: {exc}"), as_json, out, err)
-    document = {key: redact(value) if isinstance(value, str) else value for key, value in document.items()}
     if options.json:
-        print(json.dumps(document), file=out)
+        print(json.dumps(_redacted(document, redact)), file=out)
     else:
-        mark = "mark created" if document["created"] else "mark already there"
-        checked = "private" if document["private"] else "privacy not checked"
-        print(f"gvsd: data repo {document['data']} ready: branch {document['branch']}, {mark}, {checked}\n"
-              f"gvsd: clone in {document['clone']}", file=out)
-        if not document["stored"]:
-            print("gvsd: not saved in config.json: it carries credentials and comes from origin, which gives it "
-                  "again on every command", file=out)
-    return 0
+        for line in lines:
+            print(redact(line), file=out)
+    return call.exit_code
 
 
-def _fail(code: str, message: str, as_json: bool, out: TextIO, err: TextIO) -> int:
+def _redacted(value: Any, redact: Redactor) -> Any:
+    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {key: _redacted(item, redact) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redacted(item, redact) for item in value]
+    return value
+
+
+def _fail(code: str, message: str, as_json: bool, out: TextIO, err: TextIO, reason: Optional[str] = None) -> int:
     if as_json:
-        print(json.dumps({"error": {"code": code, "message": message}}), file=out)
+        error = {"code": code, "message": message}
+        if reason:
+            error["reason"] = reason  # `not_allowed`: el motivo del núcleo (`wrong_repo`, `invalid_transition`...)
+        print(json.dumps({"error": error}), file=out)
     else:
         print(f"gvsd: error [{code}]: {message}", file=err)
     return 1

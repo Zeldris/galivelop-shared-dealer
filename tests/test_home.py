@@ -190,6 +190,14 @@ class ResolveTest(TemporaryCase):
                 self.assertEqual(home.derive_remote(origin), expected)
 
 
+    def test_origin_without_owner_is_refused(self):
+        for origin in ("https://github.com/grun", "https://github.com/grun.git/", "ssh://git@github.com/grun"):
+            with self.subTest(origin=origin):
+                with self.assertRaises(GvsdError) as caught:
+                    home.derive_remote(origin)
+                self.assertEqual(caught.exception.code, "no_data_repo")
+                self.assertIn("has no owner", str(caught.exception))
+
     def test_owner_case_matches_short_name(self):
         for origin in ("https://github.com/Zeldris/grun", "git@github.com:Zeldris/grun.git",
                        "http://u@127.0.0.1:81/git/Zeldris/grun"):

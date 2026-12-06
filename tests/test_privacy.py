@@ -54,6 +54,49 @@ class UrlTest(unittest.TestCase):
                 self.assertEqual(privacy.check(remote, never), privacy.UNKNOWN)
 
 
+class AliasTest(unittest.TestCase):
+    def test_insteadof_alias_to_github_is_checked(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            config = os.path.join(folder, "gitconfig")
+            with open(config, "w") as handle:
+                handle.write('[url "https://github.com/"]\n insteadOf = gh:\n')
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1"}):
+                self.assertEqual(privacy.check("gh:zeldris/gvsd-data", answer(200, PUBLIC_BODY)), privacy.PUBLIC)
+                with self.assertRaises(GvsdError) as caught:
+                    privacy.require_private("gh:zeldris/gvsd-data", strict=True, query=answer(200, PUBLIC_BODY))
+                self.assertEqual(caught.exception.code, "public_repo")
+                self.assertIsNone(privacy.check("gl:zeldris/gvsd-data", never))
+
+    def test_alias_of_a_github_remote_is_the_one_checked(self):
+        import tempfile
+        queried = []
+
+        def query(url, headers, timeout):
+            queried.append(url)
+            return (200, PUBLIC_BODY) if "/acme-public/" in url else (404, b"")
+        remote = "https://github.com/acme/gvsd-data"
+        with tempfile.TemporaryDirectory() as folder:
+            config = os.path.join(folder, "gitconfig")
+            with open(config, "w") as handle:
+                handle.write('[url "https://github.com/acme-public/"]\n insteadOf = https://github.com/acme/\n'
+                             '[url "/srv/mirror/"]\n insteadOf = https://github.com/mirrored/\n')
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1",
+                                              "HOME": folder, "XDG_CONFIG_HOME": folder}):
+                self.assertEqual(privacy.check(remote, query), privacy.PUBLIC)
+                self.assertEqual(queried, [f"{privacy.API}acme-public/gvsd-data"])
+                with self.assertRaises(GvsdError) as caught:
+                    privacy.require_private(remote, strict=True, query=query)
+                self.assertEqual(caught.exception.code, "public_repo")
+                self.assertIn(remote, caught.exception.message)  # el mensaje nombra el remoto dado
+                # Un alias que saca el remoto de GitHub: git no sube a GitHub, no hay consulta.
+                self.assertIsNone(privacy.check("https://github.com/mirrored/gvsd-data", never))
+
+    def test_deeply_nested_json_is_unknown(self):
+        body = b"[" * 100000 + b"]" * 100000
+        self.assertEqual(privacy.check(REMOTE, answer(200, body)), privacy.UNKNOWN)
+
+
 class CheckTest(unittest.TestCase):
     def test_query_is_anonymous(self):
         calls = []
@@ -134,9 +177,9 @@ class HttpStatusTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         base = f"http://127.0.0.1:{server.server_port}/"
         with mock.patch.dict(os.environ, dict(no_proxy="*", NO_PROXY="*")):
-            self.assertEqual(privacy.http_status(base + "200", privacy.HEADERS, 5), (200, PUBLIC_BODY))
+            self.assertEqual(privacy.http_get(base + "200", privacy.HEADERS, 5), (200, PUBLIC_BODY))
             for status in (404, 503):
-                self.assertEqual(privacy.http_status(base + str(status), privacy.HEADERS, 5), (status, b""))
+                self.assertEqual(privacy.http_get(base + str(status), privacy.HEADERS, 5), (status, b""))
         self.assertEqual(server.seen[0]["User-Agent"], "gvsd")
         self.assertNotIn("Authorization", server.seen[0])
 

@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05, al día con `claude/h2-repo-datos` = `bb605ff` por avance rápido; sale de `version/0.1.0` = `fa1a762`, con H1 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H2 (repo de datos y sincronización), [`docs/design/h2-repo-datos.md`](design/h2-repo-datos.md): implementado, Q-26 a Q-29 cerrados; sin PR todavía. Presupuesto de compactaciones: 1 |
-| **Último punto estable** | PR #3 (H2) a `version/0.1.0` abierto con la marca de revisión de `0ad8f84`; retro de H2 decidida. Check en verde |
-| **Siguiente paso** | Fusionar el PR #3 con el CI en verde y la confirmación de la persona; después, H3 empezando por el barrido de leves de `pending.md`. Subagentes: `gw-worker` sin `model` (sonnet low) |
+| **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05), al día con `version/0.1.0` = `dfd855e` (PR #3 de H2 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
+| **Fase / tarea** | v0.1, H3: diseño cerrado (`docs/design/h3-cli.md`, Q-33 a Q-35 contestadas); B1 hecho y revisado (1 medio y 2 leves arreglados, 5 leves a pendientes); B2 (`b33143d`) y B3 (`9b34831`) hechos; revisión del bloque B2+B3 cerrada (`44cc235`, `Findings: 3`: el medio y 2 leves arreglados, 3 leves a pendientes); B4 hecho (`inbox`, `list`, `show`, `check`, esquemas `gvsd.message/1` y `gvsd.list/1`, `tests/test_cli_read.py`: la cobertura casa con «Leer» y «`gvsd check`» del diseño; 429 tests); revisión del bloque B4 cerrada (`Findings: 1`: el medio y el leve de la misma causa arreglados en `gvsd/views.py`; 2 leves a pendientes); B5 hecho: primera escritura real desde la nube (`repo add` → `96ae349` en `zeldris/gvsd-data`), con lo que H3 cumple «Cierra cuando». Presupuesto de compactaciones: 1 |
+| **Último punto estable** | H3 cerrado: revisión final (solo docs, sin hallazgos), `gw-opt-tokens` y retro presentadas y decididas (`docs/records/retro-2026-12-06-h3-cli.md`: P1 a P4 aprobadas). 432 tests. Check en verde |
+| **Siguiente paso** | `reviewed.sh`, PR de H3 a `version/0.1.0` con la skill `pr` y, con el CI en verde, fusionarlo (autorización de la persona del 2026-12-05). Después, H4. El barrido `CLI-1` queda para v0.2 (`docs/records/pending.md`) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
@@ -20,11 +20,11 @@ v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de vers
 
 ## Hecho (5 últimas)
 
-1. 2026-12-05 — H2 (Q-26) en la nube: con acceso de la app y `add_repo`, `init` daba `public_repo` con `Zeldris/gvsd-data` privado, porque el proxy de la sesión pone credenciales y la API responde 200; `gvsd/privacy.py` lee ahora el campo `private` (200 sin él: desconocido). Después, `init` clona el repo (`private: true`) y repetirlo no cambia nada; el permiso de escritura, comprobado con `git push --dry-run` desde el clon, sin subir nada.
-2. 2026-12-05 — H2 (Q-26): desde local, `python3 -m gvsd init --create` creó el Repo de datos privado `Zeldris/gvsd-data` y dejó `config.json`; un segundo `init` da `created: false`.
-3. 2026-12-05 — H2: Q-27 (no se guarda en `config.json` un remoto con credenciales del `origin`), Q-28 (`owner/nombre` en minúsculas en esquemas, Repo de datos, núcleo y derivación) y Q-29 (se conserva el prefijo del `origin`, p. ej. `/git/`); revisión con 3 hallazgos arreglados; 223 tests.
-4. 2026-12-05 — H2: repo de datos y sincronización implementados (errors, git, lock, home, privacy, datarepo, esquema gvsd.data.1, cli con init), revisados por trozos y fusionados; 216 tests, cierre de escrituras simultáneas incluido.
-5. 2026-12-05 — H2: especificación `docs/design/h2-repo-datos.md`, ADR 0004 (escritura solo en el remoto, reintento rehaciendo la operación), «Repo de datos» en el glosario.
+1. 2026-12-06 — H3 B5: primera escritura real desde la nube en `zeldris/gvsd-data` (`repo add` → `96ae349`, repetirla no escribe); el acceso de una sesión en la nube, en `docs/design/h3-cli.md`; pendiente de Q-26 cerrado.
+2. 2026-12-05 — H3 B2+B3 revisado: la red (fetch de la Entrega, etiquetas) sale del cerrojo del repo de datos, `fetch --prune`, sha abreviado que choca con una etiqueta es `usage`; 3 leves a pendientes; 398 tests.
+3. 2026-12-05 — H3 B3: `deliver` (`gvsd/delivery.py`: commit subido, archivo en `origin/HEAD`, versión con aviso), versiones publicadas desde etiquetas solo para Esperas pendientes (`gvsd/versions.py`), `announce` con `duplicate`; 393 tests.
+4. 2026-12-05 — H3 B2: `send`, `notify` y transiciones (`ack`, `accept --person`, `reject --person`, `close`, `withdraw`, `reply`, `wait`) comprobadas con `core.compute` (`not_allowed` con `error.reason`, motivo `clock`), `gvsd/views.py`; 348 tests.
+5. 2026-12-05 — H3 B1 revisado: corto por defecto ajustado al esquema, alias `insteadOf` resuelto también sobre remotos de GitHub (privacidad), fallo de la marca `synced` tras el push solo avisa; 5 leves a pendientes; 305 tests.
 
 ## Pendiente
 
