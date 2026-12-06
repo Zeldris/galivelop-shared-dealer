@@ -1,6 +1,7 @@
 # Retro 2026-12-06: H4, skills `gvsd-send`/`gvsd-inbox` y Peticiones a gw y gart (`claude/actualizar-siguiente-i2mnhq`)
 
-**Estado:** presentada a la persona; falta su decisión.
+**Estado:** decidida por la persona el 2026-12-06 («seguimos tus recomendaciones»): P1 a P3 aprobadas; P1 y P2
+aplicadas en esta rama, P3 apuntada abajo para el flujo.
 
 Tramo medido: sesión `01fb830b` desde `0d3619e` (diseño de H4, B1 a B3 y los arreglos de la revisión del bloque,
 `c84f009`, `Findings: 6`). Sin desviaciones (`task.py deviations` vacío).
