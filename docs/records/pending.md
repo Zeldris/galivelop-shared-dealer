@@ -17,4 +17,3 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino. → CLI-1
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
 - H3 B4 (leve): `inbox --ack` (`cli._run_inbox_ack`) lee con su propio fetch y la escritura vuelve a hacerlo: si falla el primero y la escritura sale bien, el documento lleva `stale: true` y un `synced` viejo, sin aviso en stderr; tomar `stale` de lo que usó la escritura. → CLI-1
-- H3 B4 (leve): `ops.ack_all` exige el alta del Repo antes de ver si hay algo que acusar: `inbox --ack` desde un Repo sin alta da `unknown_repo` aunque no escriba nada (afecta al gancho de inicio de H4); exigir el alta solo si hay Acuses que escribir.

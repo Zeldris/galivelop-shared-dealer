@@ -12,10 +12,11 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import context, core, delivery, git, home as homes, ids, inbox, ops, privacy, versions, views
+from gvsd import context, core, delivery, git, home as homes, ids, inbox, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -173,6 +174,15 @@ def _parser() -> argparse.ArgumentParser:
     _add_message_commands(commands)
     _add_delivery_commands(commands)
     _add_read_commands(commands)
+    group = commands.add_parser("skills", help="the skills gvsd ships", description="The skills gvsd ships.")
+    group_commands = group.add_subparsers(dest="subcommand", required=True, metavar="subcommand")
+    install = group_commands.add_parser("install", help="copy the skills to .claude/skills/",
+                                        description="Copy the skills of gvsd to <target>/.claude/skills/ (no "
+                                                    "network, no data repo).")
+    install.add_argument("--target", metavar="FOLDER", help="where to install (default: the root of the git "
+                                                            "checkout of the current folder)")
+    install.add_argument("--json", action="store_true", help="machine-readable output")
+    install.set_defaults(run=_run_skills_install)
     return parser
 
 
@@ -274,7 +284,7 @@ Output = Tuple[Dict[str, Any], List[str]]
 class _Call:
     """Lo que necesita una orden además de sus opciones."""
 
-    def __init__(self, options: argparse.Namespace, repo: DataRepo, env: Optional[Mapping[str, str]],
+    def __init__(self, options: argparse.Namespace, repo: Optional[DataRepo], env: Optional[Mapping[str, str]],
                  cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
         self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
         self.stdin = stdin
@@ -296,6 +306,15 @@ def _run_init(call: _Call) -> Output:
 def _written(result: Optional[WriteResult]) -> Dict[str, Any]:
     """`commit` y `attempts` de una escritura; `null` si no hubo escritura (`Unchanged`)."""
     return {"commit": result.commit if result else None, "attempts": result.attempts if result else None}
+
+
+def _run_skills_install(call: _Call) -> Output:
+    target = Path(call.options.target) if call.options.target else skills.repo_root(call.cwd)
+    if call.options.target:
+        target = target if target.is_absolute() else Path(call.cwd) / target
+    done = skills.install(target)
+    lines = [f"gvsd: skill {item['name']}: {item['result']} ({item['path']})" for item in done]
+    return {"ok": True, "skills": done}, lines
 
 
 def _run_repo_add(call: _Call) -> Output:
@@ -588,8 +607,10 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
 
     try:
         options = _parser().parse_args(args)
-        repo = DataRepo.open(options.data, env=env, cwd=cwd, query=query, warn=warn)
-        redact.learn(repo.remote)
+        repo = None if options.command == "skills" else DataRepo.open(options.data, env=env, cwd=cwd, query=query,
+                                                                       warn=warn)
+        if repo is not None:
+            redact.learn(repo.remote)
         folder = os.getcwd() if cwd is None else cwd
         call = _Call(options, repo, env, folder, warn, gh, source)
         document, lines = options.run(call)
