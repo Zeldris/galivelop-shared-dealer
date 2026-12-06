@@ -1,0 +1,274 @@
+{
+  "$id": "gvsd.message/1",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo.",
+  "type": "object",
+  "required": [
+    "kind",
+    "id",
+    "short",
+    "channel",
+    "status",
+    "from",
+    "title",
+    "created",
+    "updated",
+    "replies",
+    "events"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.message/1"
+    },
+    "id": {
+      "$ref": "#/$defs/ulid"
+    },
+    "short": {
+      "$ref": "#/$defs/short"
+    },
+    "channel": {
+      "enum": [
+        "request",
+        "notice",
+        "announcement"
+      ]
+    },
+    "request_type": {
+      "enum": [
+        "contrato",
+        "version",
+        "integracion",
+        "activo",
+        "alta",
+        "otro"
+      ]
+    },
+    "status": {
+      "enum": [
+        "open",
+        "waiting",
+        "seen",
+        "accepted",
+        "delivered",
+        "closed",
+        "rejected",
+        "withdrawn",
+        "published"
+      ]
+    },
+    "from": {
+      "$ref": "#/$defs/repo"
+    },
+    "to": {
+      "$ref": "#/$defs/repo"
+    },
+    "title": {
+      "$ref": "#/$defs/text"
+    },
+    "body": {
+      "$ref": "#/$defs/text"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$"
+    },
+    "created": {
+      "$ref": "#/$defs/instant"
+    },
+    "updated": {
+      "$ref": "#/$defs/instant"
+    },
+    "wait": {
+      "type": "object",
+      "required": [
+        "repo",
+        "version",
+        "met"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "$ref": "#/$defs/repo"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)*$"
+        },
+        "met": {
+          "type": "boolean"
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,64}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)*$"
+        },
+        "file": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "replies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "repo",
+          "actor",
+          "at",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "$ref": "#/$defs/repo"
+          },
+          "actor": {
+            "enum": [
+              "agent",
+              "person"
+            ]
+          },
+          "at": {
+            "$ref": "#/$defs/instant"
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "applied"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event": {
+            "enum": [
+              "created",
+              "ack",
+              "accept",
+              "reject",
+              "deliver",
+              "close",
+              "withdraw",
+              "reply",
+              "wait"
+            ]
+          },
+          "at": {
+            "$ref": "#/$defs/instant"
+          },
+          "repo": {
+            "$ref": "#/$defs/repo"
+          },
+          "actor": {
+            "type": "object",
+            "required": [
+              "kind",
+              "via"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "agent",
+                  "person"
+                ]
+              },
+              "via": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "stale": {
+      "const": true
+    },
+    "synced": {
+      "$ref": "#/$defs/instant"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "announcement"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "then": {
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "to": false
+        }
+      },
+      "else": {
+        "required": [
+          "to"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "ulid": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "short": {
+      "type": "string",
+      "pattern": "^[PAN]-[0-9a-z]{6}$"
+    }
+  }
+}

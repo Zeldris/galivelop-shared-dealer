@@ -40,6 +40,17 @@ ITEM = {"id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "co
         "created": AT, "updated": AT, "replies": 0}
 REPOS = {"kind": "gvsd.repos/1", "repos": [REPO]}
 INBOX = {"kind": "gvsd.inbox/1", "repo": "zeldris/gart", "at": AT, "items": [ITEM]}
+MESSAGE = {"kind": "gvsd.message/1", "id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato",
+           "status": "waiting", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t", "body": "b", "created": AT,
+           "updated": AT, "wait": {"repo": "zeldris/gart", "version": "0.4", "met": False},
+           "delivery": {"commit": "abc1234"}, "replies": [{"repo": "zeldris/gart", "actor": "agent", "at": AT, "text": "x"}],
+           "events": [{"id": U2, "event": "created", "at": AT, "repo": "zeldris/grun",
+                       "actor": {"kind": "agent", "via": "t"}, "applied": True},
+                      {"id": None, "applied": False, "reason": "invalid"}]}
+ANNOUNCEMENT = {"kind": "gvsd.message/1", "id": U1, "short": "N-9g5fav", "channel": "announcement",
+                "status": "published", "from": "zeldris/gart", "title": "t", "version": "0.4", "created": AT,
+                "updated": AT, "replies": [], "events": []}
+LIST = {"kind": "gvsd.list/1", "at": AT, "stale": False, "items": [MESSAGE, ANNOUNCEMENT]}
 
 
 class SchemasTest(unittest.TestCase):
@@ -69,6 +80,25 @@ class SchemasTest(unittest.TestCase):
         self.rejects({"kind": "gvsd.repos/1"}, 'missing required property "repos"')
         self.rejects(dict(REPOS, repos=[dict(REPO, short="Grun!")]), "/repos/0/short: does not match")
         self.rejects(dict(REPOS, repos=[dict(REPO, kind="gvsd.repos/1")]), "must be exactly")
+
+    def test_message_and_list(self):
+        for doc in (MESSAGE, ANNOUNCEMENT, dict(MESSAGE, stale=True, synced=AT), LIST,
+                    dict(LIST, items=[], stale=True, synced=AT)):
+            self.assertEqual(schemas.validate(doc), [], doc["kind"])
+        self.rejects(dict(ANNOUNCEMENT, to="zeldris/grun"), "no value is allowed here")
+        self.rejects({k: v for k, v in ANNOUNCEMENT.items() if k != "version"}, 'missing required property "version"')
+        self.rejects({k: v for k, v in MESSAGE.items() if k != "to"}, 'missing required property "to"')
+        self.rejects(dict(MESSAGE, status="done"), "must be one of")
+        self.rejects(dict(MESSAGE, stale=False), "must be exactly true")
+        self.rejects(dict(MESSAGE, delivery={}), "at least 1 properties")
+        self.rejects(dict(MESSAGE, wait={"repo": "zeldris/gart", "version": "0.4"}), 'missing required property "met"')
+        self.rejects(dict(LIST, items=[dict(MESSAGE, extra=1)]), 'unknown property "extra"')
+        self.rejects({k: v for k, v in LIST.items() if k != "stale"}, 'missing required property "stale"')
+        self.assertEqual(schemas.validate(dict(INBOX, stale=True, synced=AT, ack={
+            "action": "acked", "messages": [{"message": U1, "short": "P-9g5fav"}], "commit": "a" * 40, "attempts": 1})), [])
+        self.assertEqual(schemas.validate(dict(INBOX, ack={"action": "unchanged", "messages": [], "commit": None,
+                                                           "attempts": None})), [])
+        self.rejects(dict(INBOX, ack={"action": "x", "messages": [], "commit": None, "attempts": None}), "must be one of")
 
     def test_data_mark(self):
         mark = {"kind": "gvsd.data/1", "created": AT}

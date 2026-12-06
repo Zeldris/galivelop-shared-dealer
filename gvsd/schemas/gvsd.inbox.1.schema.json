@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.inbox/1",
-  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente.",
+  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente. stale y synced solo van si el refresco fallo (como en gvsd.repos/1); ack solo con --ack: lo que hizo (action acked o unchanged, los mensajes con Acuse, commit y attempts, null si no hubo escritura).",
   "type": "object",
   "required": [
     "kind",
@@ -22,6 +22,62 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/item"
+      }
+    },
+    "stale": {
+      "const": true
+    },
+    "synced": {
+      "$ref": "#/$defs/instant"
+    },
+    "ack": {
+      "type": "object",
+      "required": [
+        "action",
+        "messages",
+        "commit",
+        "attempts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "acked",
+            "unchanged"
+          ]
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "message",
+              "short"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "$ref": "#/$defs/ulid"
+              },
+              "short": {
+                "type": "string",
+                "pattern": "^[PAN]-[0-9a-z]{6}$"
+              }
+            }
+          }
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attempts": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
       }
     }
   },

@@ -50,8 +50,9 @@ def expected_repos(snapshot: Snapshot, extra: Iterable[str] = ()) -> List[str]:
         wait = message.wait
         if message.channel != "request" or message.is_final or not wait:
             continue
-        if not any(core.version_at_least(v, wait["version"]) for v in result.published.get(wait["repo"], ())):
-            pending[wait["repo"]] = None
+        if wait["repo"] in snapshot.repos and \
+                not any(core.version_at_least(v, wait["version"]) for v in result.published.get(wait["repo"], ())):
+            pending[wait["repo"]] = None  # un Repo sin alta no se consulta (`check` lo informa)
     for text in extra:
         try:
             reference, version = ops.parse_wait(text)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
-from gvsd import context, core, datarepo, ids
+from gvsd import context, core, datarepo, ids, inbox
 from gvsd.datarepo import Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
@@ -324,4 +324,41 @@ def announce(acting: str, version: str, title: Optional[str], body: Optional[str
                        to=None, version=version, status=result.messages[message_id].effective_status)
         return Write({datarepo.event_path(message_id, event_id, "created"): event},
                      f"announcement {short} {origin} {version}")
+    return op
+
+
+def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, versions: Versions = no_versions,
+            now: Clock = ids.now_instant) -> Op:
+    """`inbox --ack`: el Acuse a cada item del Buzón con `action: ack`, en una sola escritura (un commit).
+
+    Sin nada pendiente, `Unchanged` con el Buzón que hay. `outcome` queda con `acked` (`message` y `short` de cada uno)
+    y `inbox`, el Buzón ya con los estados nuevos. Los ids de los eventos se eligen una vez por mensaje.
+    """
+    chosen: Dict[str, str] = {}
+
+    def op(snapshot: Snapshot) -> Write:
+        repo = _registered(acting, snapshot)
+        published = versions(snapshot)
+        before = core.compute(snapshot.events, published)
+        at = now()
+        document = inbox.build_inbox(before, repo, at)
+        pending = [item for item in document["items"] if item["action"] == "ack"]
+        if not pending:
+            raise Unchanged(f"nothing to acknowledge in the inbox of {repo}", document)
+        events = [_event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
+                  for item in pending]
+        after = core.compute([*snapshot.events, *events], published)
+        known = {ignored.event for ignored in before.ignored}
+        new = {event["id"] for event in events}
+        for ignored in after.ignored:
+            if ignored.event in new or ignored.event not in known:
+                shown = ignored.event if ignored.event not in new else "the ack"
+                raise NotAllowed(f"ack is not allowed ({ignored.code}): it would not apply or would invalidate "
+                                 f"{shown}: {ignored.text}", ignored.code)
+        shorts = [item["short"] for item in pending]
+        outcome.update(acked=[{"message": item["id"], "short": item["short"]} for item in pending],
+                       inbox=inbox.build_inbox(after, repo, at))
+        subject = ", ".join(shorts) if len(shorts) <= 4 else f"{len(shorts)} messages"
+        return Write({datarepo.event_path(event["message"], event["id"], "ack"): event for event in events},
+                     f"ack {subject}")
     return op
