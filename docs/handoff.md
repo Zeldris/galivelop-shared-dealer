@@ -10,8 +10,8 @@
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-05), al día con `version/0.1.0` = `dfd855e` (PR #3 de H2 fusionado); PR a `version/0.1.0`, y de ahí a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, H3: diseño cerrado (`docs/design/h3-cli.md`, Q-33 a Q-35 contestadas); B1 hecho y revisado (1 medio y 2 leves arreglados, 5 leves a pendientes); B2 (`b33143d`) y B3 (`9b34831`) hechos; revisión del bloque B2+B3 cerrada (`44cc235`, `Findings: 3`: el medio y 2 leves arreglados, 3 leves a pendientes); B4 hecho (`inbox`, `list`, `show`, `check`, esquemas `gvsd.message/1` y `gvsd.list/1`, `tests/test_cli_read.py`: la cobertura casa con «Leer» y «`gvsd check`» del diseño; 429 tests); revisión del bloque B4 cerrada (`Findings: 1`: el medio y el leve de la misma causa arreglados en `gvsd/views.py`; 2 leves a pendientes); B5 hecho: primera escritura real desde la nube (`repo add` → `96ae349` en `zeldris/gvsd-data`), con lo que H3 cumple «Cierra cuando». Presupuesto de compactaciones: 1 |
-| **Último punto estable** | H3 B5: escritura real desde la nube apuntada en `docs/design/h3-cli.md`; 432 tests. Check en verde |
-| **Siguiente paso** | Cierre de H3 hacia `version/0.1.0`: revisión del diff desde `3bfcf75` (solo docs: trivial), `gw-opt-tokens` y `retro` presentadas a la persona, `reviewed.sh`, PR con la skill `pr`. **Autorización de la persona (2026-12-05):** con el CI en verde, el agente fusiona él mismo los PR (sigue haciendo falta la marca de revisión y la retro presentada) |
+| **Último punto estable** | H3 cerrado: revisión final (solo docs, sin hallazgos), `gw-opt-tokens` y retro presentadas y decididas (`docs/records/retro-2026-12-06-h3-cli.md`: P1 a P4 aprobadas). 432 tests. Check en verde |
+| **Siguiente paso** | `reviewed.sh`, PR de H3 a `version/0.1.0` con la skill `pr` y, con el CI en verde, fusionarlo (autorización de la persona del 2026-12-05). Después, H4. El barrido `CLI-1` queda para v0.2 (`docs/records/pending.md`) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación

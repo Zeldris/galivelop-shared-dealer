@@ -27,6 +27,11 @@ las crea una vez; desde entonces son del proyecto.
 - Los encargos a `gw-worker` no pasan `model`: corre en el `sonnet low` de su definición y sube un peldaño solo tras
   un fallo (H2: un worker en opus gastó 1,3 M).
 
+- Pese a la nota de arriba, en H3 se releyeron enteros `ddd.md` (9 veces, 308k arrastrados), la bitácora (28, 197k) y
+  `pending.md` (14, 126k): la regla pasó a «Reglas del proyecto» de `AGENTS.md` (retro de H3, P1), que sí se carga.
+- Los arreglos de una revisión van a un `gw-worker` sin `model` (sonnet), salvo ganchos, guardas o seguridad (H3: los
+  de B1 corrieron en opus, 1,4 M; retro de H3, P2).
+
 ## Ajustes en vigor
 
 - Ventana de compactación automática: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` en `.claude/settings.json`.
@@ -43,3 +48,6 @@ las crea una vez; desde entonces son del proyecto.
 - 2026-12-05, sesión `70dbd972` desde `fa1a762` (H2, Q-26 a Q-29): principal opus 88 llamadas, contexto medio 99k
   (suelo 81k, techo 121k), 0 compactaciones, 8,7 M de entrada (98 % caché); arranque fijo ~73k por llamada (74 %).
   Subagentes: 4 en opus (2 `gw-worker`, 1 `gw-reviewer`, 1 general), 45 llamadas, 1,8 M de entrada.
+- 2026-12-06, sesión `70dbd972` desde `dfd855e` (H3, B1 a B5): principal opus 157 llamadas, contexto medio 113k
+  (suelo 88k, techo 144k), 1 compactación, 17,8 M de entrada (97 % caché); arranque fijo ~77k por llamada (68 %).
+  Subagentes: 10 (5 `gw-worker` sonnet; en opus 1 `gw-worker`, 2 `gw-reviewer`, 2 general), 193 llamadas, 13,1 M.
