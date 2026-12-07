@@ -10,6 +10,8 @@ las crea una vez; desde entonces son del proyecto.
 - `python3 .claude/gw/scripts/recover.py --state` y `--search "<texto>"`: recuperar lo que se llevó una
   compactación.
 - `gw-orchestrate-dealer`: el trabajo de más de un paso, repartido a subagentes de contexto limpio.
+- `bash tools/shot.sh <hoja.png> [vista]...`: ver `gvsd-app` con una orden y una lectura (hoja a media resolución;
+  `tools/sheet.sh` monta capturas sueltas, `screenshotSheet.command`). Retro de H5, P1 de `gw-opt-tokens`.
 
 ## Costes conocidos
 
@@ -36,6 +38,11 @@ las crea una vez; desde entonces son del proyecto.
   secciones que hagan falta, en una orden; no tramos de líneas que se solapan (H4: 6 lecturas, 141k arrastrados;
   retro de H4, P2).
 
+- Capturas de la app leídas una a una: 7 en H5, ≈750k arrastrados (cada una 1,6k que se arrastra en cada llamada
+  siguiente); se usa `tools/shot.sh` (arriba).
+- Tramos solapados de un mismo documento (`docs/design/h5-app.md` 4 veces, 126k; ficha de marca del ADE 3, 90k):
+  leer por secciones de una vez (regla de `AGENTS.md`).
+
 ## Ajustes en vigor
 
 - Ventana de compactación automática: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` en `.claude/settings.json`.
@@ -55,3 +62,6 @@ las crea una vez; desde entonces son del proyecto.
 - 2026-12-06, sesión `70dbd972` desde `dfd855e` (H3, B1 a B5): principal opus 157 llamadas, contexto medio 113k
   (suelo 88k, techo 144k), 1 compactación, 17,8 M de entrada (97 % caché); arranque fijo ~77k por llamada (68 %).
   Subagentes: 10 (5 `gw-worker` sonnet; en opus 1 `gw-worker`, 2 `gw-reviewer`, 2 general), 193 llamadas, 13,1 M.
+- 2026-12-07, sesión `d8ec08e1` desde `216f115` (H5, app y marca): principal sonnet 141 llamadas, contexto medio 105k
+  (suelo 65k, techo 135k de media; 165k en el primer tramo), 1 compactación, 14,9 M de entrada (98 % caché).
+  Subagentes: 5 (2 `gw-worker` y 1 Explore sonnet; 1 `gw-reviewer` y 1 general opus), 101 llamadas, 5,2 M.

@@ -538,7 +538,7 @@
       ".webp",
       ".bmp"
     ],
-    "command": "",
+    "command": "bash tools/shot.sh <hoja.png> [repos|buzon|mensajes|detalle]... (la app); bash tools/sheet.sh <hoja.png> <img>... (capturas sueltas)",
     "ignorePaths": []
   },
   "models": {
