@@ -426,3 +426,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: azul del hueco Portal–Workflow; queda lejos de los verdes de estado (hecho, ok-texto) y del teal de Developer, con el que el jade casi se confunde (#0E9A93 frente a #0ca387)
 - Answer: a
 - Answered: 2026-12-07
+
+## Q-48
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6: ¿cómo llega la CLI con la app? a) el instalador lleva el paquete Python (pip install --target en el CI) y el primer arranque lo copia a GVSD_HOME/cli/<versión>; la app lo lanza con el Python del sistema (≥3.10), python -m gvsd y PYTHONPATH; b) el primer arranque hace pip install --user desde el repo con la etiqueta; c) como a, pero llevando también un Python propio (python-build-standalone)
+- Recommendation: a: no depende de pip (SteamOS no lo trae) ni de la red, y la CLI es siempre la de la versión de la app; un Python propio pesa 30-40 MB y solo hace falta si Windows lo pide
+
+## Q-49
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6: ¿qué gvsd usa la app? a) GVSD_BIN si está (desarrollo, tools/start.sh); si no, su propia copia; sin copia (el binario suelto del CI), el gvsd del PATH; b) primero el del PATH y luego su copia
+- Recommendation: a: app y CLI de la misma versión por construcción; el gvsd del PATH puede ser otra versión (un pip install de un Repo). La app no lanza nunca un .cmd en Windows: con texto libre (reply), escapar argumentos de cmd falla
+
+## Q-50
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6: ¿gvsd en el PATH para los agentes en local? a) el primer arranque pone un lanzador (Linux: ~/.local/bin/gvsd; Windows: %LOCALAPPDATA%\gvsd\bin\gvsd.cmd y esa carpeta en el PATH del usuario) hacia la copia de la app, solo si no hay otro gvsd que no sea suyo; si lo hay, lo dice y no lo toca; b) no tocar el PATH: la pantalla da la línea para hacerlo a mano; c) siempre, pisando el que haya
+- Recommendation: a: los agentes en local necesitan gvsd en el PATH (gancho y skills de H4) y así no se pisa un gvsd que puso otro
+
+## Q-51
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6: ¿qué hace el primer arranque? a) una vista Preparación con comprobaciones (Python ≥3.10, git, CLI copiada, gvsd en el PATH, Repo de datos), cada una con ✓/✗ y cómo arreglarla, más un formulario para el Repo de datos (remoto y «crearlo si no existe» → gvsd init --data … [--create]); la app abre en ella mientras falte algo y luego se llega desde la barra; en Linux, si corre como AppImage, un botón «Añadir al menú» escribe el .desktop; b) a más dar de alta los Repos de una carpeta; c) solo las comprobaciones, sin formulario (gvsd init a mano)
+- Recommendation: a: lo mínimo para que la app funcione sola; dar de alta Repos ya lo hacen los agentes con gvsd repo add y la skill de H4; b queda para la v0.2
+
+## Q-52
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6: ¿cómo se publica? a) release.yml: con una etiqueta v* corre el check (workflow_call) y cargo-packager en ubuntu-24.04 (AppImage y .deb) y windows-latest (NSIS por usuario, en %LOCALAPPDATA%\Programs, sin admin), y sube todo a una GitHub Release marcada prerelease si la versión lleva a/b/rc; con workflow_dispatch en cualquier rama, solo artefactos, para probar sin etiqueta; Windows sin firmar; b) igual sin .deb (la Deck usa AppImage; se corrige el ADR 0003); c) firmar ya en Windows
+- Recommendation: a: el .deb casi no cuesta con cargo-packager y el ADR 0003 lo nombra; la firma de Windows cuesta dinero y se apunta en docs como aviso de SmartScreen
+
+## Q-53
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6: ¿versión y etiqueta? a) app y gvsd comparten versión: app/Cargo.toml pasa de 0.0.0 a 0.1.0-alpha.2 y gvsd.__version__ a 0.1.0a2; un test comprueba que casan y release.yml, que la etiqueta casa con ellas; H6 se cierra probando la etiqueta v0.1.0-a2 (la creo yo tras tu confirmación, al fusionar en version/0.1.0); b) versiones separadas para la app y la CLI
+- Recommendation: a: una sola versión evita una app que habla con una CLI de otro contrato; v0.1.0-a2 deja la v0.1.0 para el cierre de la versión
