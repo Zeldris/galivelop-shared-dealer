@@ -190,6 +190,8 @@ H1 se detalla en [`h1-nucleo.md`](h1-nucleo.md): formato de los esquemas, evento
 H2, en [`h2-repo-datos.md`](h2-repo-datos.md): dónde vive el Repo de datos, leer, escribir con reintento e `init`.
 H3, en [`h3-cli.md`](h3-cli.md): convenciones de la CLI, subcomandos, Entrega, versiones publicadas y `check`.
 H5, en [`h5-app.md`](h5-app.md): stack de Rust y Freya, llamada a `gvsd`, contratos, vistas y tests de la app.
+H6, en [`h6-instalador.md`](h6-instalador.md): la CLI dentro del instalador, qué `gvsd` usa la app, PATH, vista
+Preparación, `release.yml` y versión compartida.
 
 ## 7. Riesgos y puntos abiertos
 

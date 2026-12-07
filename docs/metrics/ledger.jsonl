@@ -404,3 +404,7 @@
 {"agent":"main","branch":"claude/h5-app","cacheRead":439846,"cacheWrite":2196,"date":"2026-12-07","input":6,"model":"claude-sonnet-5-5","output":634,"recorded":"2026-12-07T22:37:58Z","refs":[],"session":"d8ec08e1"}
 {"agent":"main","branch":"claude/h5-app","cacheRead":296472,"cacheWrite":557,"date":"2026-12-07","input":6,"model":"claude-sonnet-5-5","output":351,"recorded":"2026-12-07T22:42:07Z","refs":[],"session":"d8ec08e1"}
 {"agent":"main","branch":"claude/h5-app","cacheRead":190850,"cacheWrite":28151,"date":"2026-12-07","input":10,"model":"claude-sonnet-5-5","output":1480,"recorded":"2026-12-07T23:19:06Z","refs":[],"session":"dba5ba38"}
+{"agent":"Explore","branch":"claude/h6-instalador","cacheRead":207246,"cacheWrite":53074,"date":"2026-12-07","input":14,"model":"claude-haiku-5-5","output":7334,"recorded":"2026-12-07T23:28:04Z","refs":[],"session":"dba5ba38"}
+{"agent":"main","branch":"claude/h6-instalador","cacheRead":997403,"cacheWrite":65802,"date":"2026-12-07","input":28,"model":"claude-opus-5-5","output":14638,"recorded":"2026-12-07T23:28:04Z","refs":[],"session":"dba5ba38"}
+{"agent":"main","branch":"claude/h6-instalador","cacheRead":282871,"cacheWrite":2941,"date":"2026-12-07","input":6,"model":"claude-opus-5-5","output":1892,"recorded":"2026-12-07T23:28:11Z","refs":[],"session":"dba5ba38"}
+{"agent":"main","branch":"claude/h6-instalador","cacheRead":193107,"cacheWrite":587,"date":"2026-12-07","input":6,"model":"claude-opus-5-5","output":226,"recorded":"2026-12-07T23:33:01Z","refs":[],"session":"dba5ba38"}
