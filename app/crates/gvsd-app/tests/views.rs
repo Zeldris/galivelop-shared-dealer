@@ -7,7 +7,8 @@ use freya::prelude::*;
 use freya_testing::prelude::*;
 use gvsd_app::model::{ActionKind, CONFIRM_DELAY};
 use gvsd_app::state::StateFile;
-use gvsd_app::{Client, strings};
+use gvsd_app::views::{MARK_ERROR, MARK_STALE, marked};
+use gvsd_app::{Client, layout, strings};
 use gvsd_client::{
     CallError, ErrorAnswer, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer,
 };
@@ -143,8 +144,13 @@ impl Drop for Place {
 }
 
 fn start(fake: Arc<Fake>, place: &Place) -> TestingRunner {
+    start_at(fake, place, (1280., 800.))
+}
+
+/// The app in a window of `size`.
+fn start_at(fake: Arc<Fake>, place: &Place, size: (f32, f32)) -> TestingRunner {
     let app = gvsd_app::app(Client::Ready(fake), Some(place.state()));
-    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    let (mut runner, ()) = TestingRunner::new(app, size.into(), |_| {}, 1.);
     runner.sync_and_update();
     runner.sync_and_update();
     runner
@@ -198,7 +204,7 @@ fn without_a_remembered_repo_it_shows_the_repos() {
     assert!(shows(&runner, strings::NO_REPO));
     wait_for(&mut runner, "acme/gart");
     assert!(shows(&runner, "acme/galivelop-grun"));
-    assert!(!shows(&runner, strings::STALE));
+    assert!(!shows(&runner, &marked(MARK_STALE, strings::STALE)));
 }
 
 #[test]
@@ -212,15 +218,9 @@ fn choosing_a_repo_remembers_it_and_shows_its_inbox() {
     wait_for(&mut runner, "Need a contract");
     assert!(shows(&runner, &strings::inbox_of("acme/gart")));
     assert!(shows(&runner, &strings::acting("acme/gart")));
-    // One item per line: short, Canal, Origen, title, status, pending action.
+    // One item per line: short, Canal, Origen (by its short name), title, status (icon and value), pending action.
     for text in [
-        "P-000001",
-        "request",
-        "acme/galivelop-grun",
-        "seen",
-        "decide",
-        "A-000005",
-        "ack",
+        "P-000001", "request", "grun", "◐ seen", "decide", "A-000005", "○ open", "ack",
     ] {
         assert!(shows(&runner, text), "{text:?} missing");
     }
@@ -252,7 +252,7 @@ fn a_stale_answer_says_so_in_the_heading() {
     });
     let mut runner = start(fake, &place);
     wait_for(&mut runner, "Need a contract");
-    assert!(shows(&runner, strings::STALE));
+    assert!(shows(&runner, &marked(MARK_STALE, strings::STALE)));
 }
 
 #[test]
@@ -264,7 +264,10 @@ fn an_error_of_the_cli_shows_its_code_and_reason() {
         ..Fake::default()
     });
     let mut runner = start(fake, &place);
-    wait_for(&mut runner, &strings::error_code("not_allowed"));
+    wait_for(
+        &mut runner,
+        &marked(MARK_ERROR, &strings::error_code("not_allowed")),
+    );
     assert!(shows(&runner, &strings::error_reason("wrong_repo")));
     assert!(!shows(&runner, "Need a contract"));
 }
@@ -278,7 +281,7 @@ fn the_messages_list_and_its_filters() {
     wait_for(&mut runner, "Need a contract");
     click(&mut runner, strings::TAB_MESSAGES);
     wait_for(&mut runner, "Gart 0.4");
-    assert!(shows(&runner, "published"));
+    assert!(shows(&runner, "◆ published"));
     click(&mut runner, &strings::filter_channel(strings::FILTER_ANY));
     wait_for(&mut runner, &strings::filter_channel("request"));
     click(&mut runner, strings::SHOW_CLOSED);
@@ -303,6 +306,32 @@ fn the_messages_list_and_its_filters() {
     }
 }
 
+/// The widths of the labels reading `text`.
+fn widths(runner: &TestingRunner, text: &str) -> Vec<f32> {
+    runner.find_many(|node, element| {
+        Label::try_downcast(element)
+            .filter(|label| label.text == text)
+            .map(|_| node.layout().area.width())
+    })
+}
+
+#[test]
+fn at_700_px_the_list_shows_whole_ids_and_short_repos() {
+    let place = Place::new("narrow");
+    place.remember("acme/gart");
+    let mut runner = start_at(Arc::new(Fake::default()), &place, (700., 600.));
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    // The Id column is fixed, not a share of the line.
+    assert_eq!(widths(&runner, "P-000001"), vec![layout::ID_WIDTH]);
+    // Origen and Destino by the short name of the Repo, not `owner/name`.
+    assert!(shows(&runner, "grun"));
+    assert!(shows(&runner, "gart"));
+    assert!(!shows(&runner, "acme/galivelop-grun"));
+    assert!(!shows(&runner, "acme/gart"));
+}
+
 #[test]
 fn the_detail_shows_header_body_delivery_wait_thread_and_events() {
     let place = Place::new("detail");
@@ -323,6 +352,7 @@ fn the_detail_shows_header_body_delivery_wait_thread_and_events() {
     click(&mut runner, &strings::open_message("P-000001"));
     wait_for(&mut runner, "The fields of the contract.");
     assert!(shows(&runner, "P-000001 · Need a contract"));
+    assert!(shows(&runner, "◐ seen"));
     assert!(shows(
         &runner,
         &strings::route("acme/galivelop-grun", Some("acme/gart"))
@@ -348,7 +378,7 @@ fn without_gvsd_it_says_how_to_install_it() {
     let app = gvsd_app::app(Client::Missing("gvsd".into()), None);
     let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
     runner.sync_and_update();
-    assert!(shows(&runner, strings::MISSING_TITLE));
+    assert!(shows(&runner, &marked(MARK_ERROR, strings::MISSING_TITLE)));
     assert!(shows(&runner, &strings::missing_program("gvsd")));
     assert!(shows(&runner, strings::MISSING_HOW));
 }
@@ -584,7 +614,10 @@ fn only_the_actions_that_fit_status_and_role_show() {
 fn a_refused_action_shows_its_code_and_reason_and_reloads() {
     let (_place, fake, mut runner) = detail_as("refused", "seen", "acme/gart", vec!["accept"]);
     click(&mut runner, strings::ACT_ACCEPT);
-    wait_for(&mut runner, &strings::error_code("not_allowed"));
+    wait_for(
+        &mut runner,
+        &marked(MARK_ERROR, &strings::error_code("not_allowed")),
+    );
     assert!(shows(&runner, &strings::error_reason("wrong_repo")));
     let shows_of = |fake: &Fake| {
         fake.calls()
@@ -672,7 +705,10 @@ fn a_reply_draft_survives_a_refused_action_and_goes_with_a_done_one() {
     runner.write_text("On it");
     runner.sync_and_update();
     send_reply(&mut runner, &fake, &call, 1);
-    assert!(shows(&runner, &strings::error_code("not_allowed")));
+    assert!(shows(
+        &runner,
+        &marked(MARK_ERROR, &strings::error_code("not_allowed"))
+    ));
     // The text is still there: Responder sends it again.
     send_reply(&mut runner, &fake, &call, 2);
 

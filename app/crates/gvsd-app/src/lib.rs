@@ -9,6 +9,7 @@ pub mod layout;
 pub mod model;
 pub mod state;
 pub mod strings;
+pub mod tokens;
 pub mod views;
 
 use model::{Model, Screen, SharedGvsd};
@@ -69,7 +70,13 @@ pub fn search(
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
     let app = app(Client::from_env(), StateFile::default_location());
-    WindowConfig::new(app).with_title(strings::APP_NAME)
+    let (width, height) = layout::WINDOW_SIZE;
+    let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
+    WindowConfig::new(app)
+        .with_title(strings::APP_NAME)
+        .with_size(width, height)
+        .with_min_size(min_width, min_height)
+        .with_background(tokens::FONDO.color())
 }
 
 /// Runs the queued calls off the UI thread; their answers come back to the model.
@@ -105,10 +112,11 @@ fn ready(client: &SharedGvsd, state_file: Option<&StateFile>) -> Element {
         Screen::Messages => views::MessagesView.into_element(),
         Screen::Detail => views::DetailView.into_element(),
     };
-    rect()
+    let root = rect()
         .expanded()
-        .background(Color::from_rgb(30, 31, 36))
-        .color(Color::from_rgb(230, 230, 230))
+        .background(tokens::FONDO.color())
+        .color(tokens::TINTA.color());
+    tokens::fonts(root, tokens::FUENTE_DATOS)
         .child(views::Bar)
         .child(
             rect()

@@ -1,13 +1,16 @@
 //! Sizes of the interface, from the size of the window (`Size::flex` fails in Freya 0.5.4: nothing here uses it).
 
+/// The window opens at the size of the Deck, and stays usable down to the minimum (docs/marca.md).
+pub const WINDOW_SIZE: (f64, f64) = (1280., 800.);
+pub const WINDOW_MIN_SIZE: (f64, f64) = (960., 600.);
+/// One line of the Buzón, the list or the Repos, and every button: the touch target of 44 px.
+pub const ROW_HEIGHT: f32 = 44.;
 /// The bar of tabs and the reload button.
-pub const BAR_HEIGHT: f32 = 48.;
-/// The heading of a view (its title, «sin actualizar», «cargando»).
-pub const HEADING_HEIGHT: f32 = 40.;
+pub const BAR_HEIGHT: f32 = ROW_HEIGHT + 12.;
+/// The heading of a view (its title, «sin actualizar», «cargando»); in the Detalle, beside the back button.
+pub const HEADING_HEIGHT: f32 = ROW_HEIGHT;
 /// The row of the filters of the list.
-pub const FILTERS_HEIGHT: f32 = 48.;
-/// One line of the Buzón, the list or the Repos.
-pub const ROW_HEIGHT: f32 = 36.;
+pub const FILTERS_HEIGHT: f32 = ROW_HEIGHT + 12.;
 /// The space around the content.
 pub const PADDING: f32 = 12.;
 pub const SPACING: f32 = 8.;
@@ -29,15 +32,31 @@ pub fn content_width(window_width: f32) -> f32 {
 
 /// The widths of the columns of a line of the Buzón or the list, in the order of `shares` (fractions of the line).
 pub fn columns<const N: usize>(window_width: f32, shares: [f32; N]) -> [f32; N] {
+    share_out(content_width(window_width), shares)
+}
+
+fn share_out<const N: usize>(width: f32, shares: [f32; N]) -> [f32; N] {
     let total: f32 = shares.iter().sum();
-    let room = content_width(window_width) - SPACING * (N.saturating_sub(1)) as f32;
+    let room = width - SPACING * (N.saturating_sub(1)) as f32;
     shares.map(|share| (room * share / total).max(0.))
 }
 
-/// Columns of a line of the Buzón: Id, Canal, Origen, título, estado, acción pendiente.
-pub const INBOX_SHARES: [f32; 6] = [1., 1., 2., 4., 1., 1.2];
-/// Columns of a line of the list: Id, Canal, Origen, Destino, título, estado.
-pub const LIST_SHARES: [f32; 6] = [1., 1., 2., 2., 4., 1.];
+/// The Id column: a short id (`P-xva4sd`, 8 characters) whole, in a monospace font at `TEXT` (about 0.6 em a
+/// character), with room to spare.
+pub const ID_WIDTH: f32 = 6. * TEXT;
+// Eight characters at 0.6 em fit, with a fifth to spare.
+const _: () = assert!(ID_WIDTH >= 8. * 0.6 * TEXT * 1.2);
+
+/// The Id column, fixed, and the others sharing what is left of the line by `shares`.
+pub fn id_and_columns<const N: usize>(window_width: f32, shares: [f32; N]) -> (f32, [f32; N]) {
+    let rest = content_width(window_width) - ID_WIDTH - SPACING;
+    (ID_WIDTH, share_out(rest.max(0.), shares))
+}
+
+/// Columns of a line of the Buzón after the Id: Canal, Origen, título, estado, acción pendiente.
+pub const INBOX_SHARES: [f32; 5] = [1.4, 1.2, 4., 1.5, 1.2];
+/// Columns of a line of the list after the Id: Canal, Origen, Destino, título, estado.
+pub const LIST_SHARES: [f32; 5] = [1.4, 1.2, 1.2, 4., 1.5];
 
 #[cfg(test)]
 mod tests {
@@ -48,6 +67,19 @@ mod tests {
         let widths = columns(1000., [1., 3.]);
         assert!((widths[0] + widths[1] + SPACING - content_width(1000.)).abs() < 0.01);
         assert!((widths[1] - 3. * widths[0]).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_id_keeps_its_width_and_the_rest_fills_the_line() {
+        for width in [700., 1280.] {
+            let (id, rest) = id_and_columns(width, LIST_SHARES);
+            assert_eq!(id, ID_WIDTH);
+            let used = id + rest.iter().sum::<f32>() + SPACING * rest.len() as f32;
+            assert!(
+                (used - content_width(width)).abs() < 0.01,
+                "{width}: {used}"
+            );
+        }
     }
 
     #[test]
