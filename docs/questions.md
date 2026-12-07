@@ -357,21 +357,27 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-40
 - Refs: H5
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: H5: ¿compilo la app en la Deck dentro de la box gvade-build del ADE? a) sí, la misma; b) una box propia gvsd-build
 - Recommendation: a) reutilizar gvade-build (mismas dependencias de Freya; nada nuevo que crear)
+- Answer: a
+- Answered: 2026-12-07
 
 ## Q-41
 - Refs: H5
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: H5: ¿idioma de la interfaz de la app? a) solo español en la v0.1; b) español e inglés desde ya
 - Recommendation: a) español, con los textos en un módulo strings.rs para traducir después
+- Answer: a
+- Answered: 2026-12-07
 
 ## Q-42
 - Refs: H5
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: H5: Aceptación y Rechazo desde la app: ¿las marca como decisión de la persona (actor person) sin confirmar nada más que el botón? a) sí; b) con un diálogo de confirmación antes
 - Recommendation: a) sí: la app las escribe con --person --via gvsd-app; es la vía prevista en ddd §7 para la persona
+- Answer: a
+- Answered: 2026-12-07

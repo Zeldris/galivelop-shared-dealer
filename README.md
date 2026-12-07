@@ -40,6 +40,7 @@ clonar o al subir. Sin `gvsd` en el PATH, el gancho de inicio del flujo calla y 
 - Paquete `gvsd` (núcleo puro: esquemas, ids, estado de los mensajes y Buzón; Repo de datos y CLI): Python ≥3.10,
   sin dependencias.
 - Tests: `python3 -B -m unittest discover -s tests -t .`
+- App de escritorio (Rust, en `app/`): cómo compilarla y probarla en [`docs/build.md`](docs/build.md).
 
 ## Licencia
 

@@ -1,0 +1,21 @@
+[package]
+name = "gvsd-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gvsd-app"
+path = "src/main.rs"
+
+[dependencies]
+blocking = "1"
+freya = { version = "=0.5.4", features = ["engine"] }
+
+[dev-dependencies]
+freya-testing = { version = "=0.5.4" }

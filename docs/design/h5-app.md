@@ -74,6 +74,8 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
 
 ## Compilar y comprobar
 
+Cómo compilar y probar: [`docs/build.md`](../build.md).
+
 - En la Deck, en la box `gvade-build` del ADE (Q-40): mismas dependencias de sistema. Los binarios de la box no
   arrancan en SteamOS (glibc): los del host salen del CI.
 - Check del proyecto, además del de Python: `bash tools/cargo.sh fmt --all --check`,
