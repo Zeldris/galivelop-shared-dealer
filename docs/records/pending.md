@@ -25,3 +25,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H5 (leve): las fixtures de `gvsd-client` no tienen las respuestas de `accept`, `reject --reason`, `close` ni `withdraw`, e `InboxAck` no tiene uso ni fixture.
 - H5 (leve): `blocking` está declarado en `gvsd-app` sin uso (lo usa el paso 3 de `h5-app.md`).
 - H5 (leve): `cargo test` directo (sin `tools/cargo.sh`) deja `$TMPDIR/gvsd-fake-<pid>` sin borrar.
+- H5 (pendiente, H6; quién: la persona; dónde: Windows): comprobar que la app encuentra `gvsd.exe` en el PATH (`find_program` con `PATHEXT`, probado solo en Linux con `search`).
+- H5 B3 (leve): `save_error` solo se pinta en ReposView y `choose_repo` salta al Buzón: el aviso de no poder guardar `state.json` no se ve (`model.rs` `choose_repo`, `views.rs` ReposView).
+- H5 B3 (leve): `channel_values`/`status_values` (`views.rs`) repiten a mano listas que están en el contrato: sacarlas de los enums de `gvsd_client::contract`.
+- H5 B3 (leve): «sin actualizar» y error solo probados en el Buzón; faltan en Repos, Mensajes y Detalle (`tests/views.rs`).
+- H5 B3 (leve): en el Detalle se ilumina siempre la pestaña Mensajes aunque se abriera desde el Buzón (`views.rs` `Bar`; usar `Model::back`).
+- H5 B3 (observaciones): la recarga borra lo visible mientras carga; `content_height` no descuenta el párrafo de `save_error`; los filtros Origen/Destino solo recorren los Repos de `repo list`; `StateFile::save` no es atómico (`fs::write`); `Place` de los tests usa carpeta fija en `temp_dir()`.

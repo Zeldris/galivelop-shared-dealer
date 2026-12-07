@@ -117,6 +117,8 @@ pub struct Model {
     next_seq: u64,
     seqs: Seqs,
     jobs: Vec<Job>,
+    /// The Buzón of the remembered Repo waits for `repo list` before it is asked.
+    inbox_after_repos: bool,
 }
 
 impl Model {
@@ -139,12 +141,17 @@ impl Model {
             next_seq: 0,
             seqs: Seqs::default(),
             jobs: Vec::new(),
+            inbox_after_repos: false,
         };
         model.ask(Request::Repos);
         match remembered.repo {
             Some(repo) => {
+                // gvsd takes a file lock per call (up to 30 s): the Buzón is asked once `repo list` is back,
+                // not at the same time, so the two calls never queue on the lock.
                 model.repo = Some(repo);
-                model.go(Screen::Inbox);
+                model.screen = Screen::Inbox;
+                model.inbox = Load::Loading;
+                model.inbox_after_repos = true;
             }
             None => model.go(Screen::Repos),
         }
@@ -213,8 +220,12 @@ impl Model {
         }
     }
 
-    /// Asks `gvsd` again for the view on screen.
+    /// Asks `gvsd` again for the view on screen, unless its call is still running: a second one would only
+    /// queue on the lock of gvsd.
     pub fn reload(&mut self) {
+        if self.view_loading() {
+            return;
+        }
         let request = match self.screen {
             Screen::Repos => Some(Request::Repos),
             Screen::Inbox => self.repo.clone().map(Request::Inbox),
@@ -223,6 +234,16 @@ impl Model {
         };
         if let Some(request) = request {
             self.ask(request);
+        }
+    }
+
+    /// Whether the call of the view on screen is still running.
+    pub fn view_loading(&self) -> bool {
+        match self.screen {
+            Screen::Repos => self.repos.is_loading(),
+            Screen::Inbox => self.inbox.is_loading(),
+            Screen::Messages => self.list.is_loading(),
+            Screen::Detail => self.detail.is_loading(),
         }
     }
 
@@ -236,6 +257,7 @@ impl Model {
             .err()
             .map(|error| format!("{}: {error}", file.path().display()))
         });
+        self.inbox_after_repos = false;
         self.inbox = Load::Idle;
         self.go(Screen::Inbox);
     }
@@ -300,11 +322,148 @@ impl Model {
         }
         let seq = outcome.seq;
         match outcome.answer {
-            Answer::Repos(result) if seq == self.seqs.repos => self.repos = into(result),
+            Answer::Repos(result) if seq == self.seqs.repos => {
+                self.repos = into(result);
+                if std::mem::take(&mut self.inbox_after_repos)
+                    && let Some(repo) = self.repo.clone()
+                {
+                    self.ask(Request::Inbox(repo));
+                }
+            }
             Answer::Inbox(result) if seq == self.seqs.inbox => self.inbox = into(result),
             Answer::List(result) if seq == self.seqs.list => self.list = into(result),
             Answer::Show(result) if seq == self.seqs.detail => self.detail = into(*result),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use gvsd_client::WriteAnswer;
+
+    use super::*;
+
+    /// Fails every call with `ExitCode { code: <n> }`, `n` counting the calls, so each answer is told apart.
+    #[derive(Default)]
+    struct Fake {
+        calls: Mutex<i32>,
+    }
+
+    impl Fake {
+        fn next<T>(&self) -> Result<T, CallError> {
+            let mut calls = self.calls.lock().expect("calls");
+            *calls += 1;
+            Err(CallError::ExitCode {
+                code: Some(*calls),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    impl Gvsd for Fake {
+        fn repo_list(&self) -> Result<Repos, CallError> {
+            self.next()
+        }
+        fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
+            self.next()
+        }
+        fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
+            self.next()
+        }
+        fn show(&self, _: &str) -> Result<Message, CallError> {
+            self.next()
+        }
+        fn ack(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn accept(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn reject(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn close(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn withdraw(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+    }
+
+    fn model() -> Model {
+        Model::load(Arc::new(Fake::default()), None)
+    }
+
+    fn code<T>(load: &Load<T>) -> Option<i32> {
+        match load {
+            Load::Failed(CallError::ExitCode { code, .. }) => *code,
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_reload_waits_for_the_call_running() {
+        let mut model = model();
+        assert_eq!(model.take_jobs().len(), 1);
+        model.reload();
+        model.reload();
+        assert!(!model.has_jobs(), "no second repo list while one runs");
+    }
+
+    #[test]
+    fn the_remembered_inbox_waits_for_repo_list() {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-model-{}", std::process::id()));
+        let file = StateFile::new(dir.join("state.json"));
+        file.save(&AppState {
+            repo: Some("acme/gart".into()),
+        })
+        .expect("save");
+        let mut model = Model::load(Arc::new(Fake::default()), Some(file));
+        let _ = std::fs::remove_dir_all(&dir);
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request, Request::Repos);
+        assert!(model.inbox().is_loading());
+        model.reload();
+        assert!(!model.has_jobs());
+        let repos = jobs.into_iter().next().expect("repos").run();
+        model.apply(repos);
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request, Request::Inbox("acme/gart".into()));
+    }
+
+    #[test]
+    fn an_old_answer_never_overwrites_a_newer_one() {
+        let mut model = model();
+        let first = model.take_jobs().pop().expect("first");
+        model.repos = Load::Idle;
+        model.reload();
+        let second = model.take_jobs().pop().expect("second");
+        let (old, new) = (first.run(), second.run());
+        model.apply(new);
+        model.apply(old);
+        assert_eq!(code(model.repos()), Some(2));
+    }
+
+    #[test]
+    fn the_inbox_of_an_older_repo_is_dropped() {
+        let mut model = model();
+        model.take_jobs();
+        model.choose_repo("acme/a");
+        let a = model.take_jobs().pop().expect("a");
+        model.choose_repo("acme/b");
+        let b = model.take_jobs().pop().expect("b");
+        assert_eq!(b.request, Request::Inbox("acme/b".into()));
+        let (old, new) = (a.run(), b.run());
+        model.apply(new);
+        model.apply(old);
+        assert_eq!(code(model.inbox()), Some(2));
     }
 }

@@ -261,7 +261,6 @@ fn the_messages_list_and_its_filters() {
     wait_for(&mut runner, &strings::filter_channel("request"));
     click(&mut runner, strings::SHOW_CLOSED);
     wait_for(&mut runner, strings::HIDE_CLOSED);
-    let calls = fake.calls();
     let wanted = format!(
         "list {:?}",
         ListFilters {
@@ -270,7 +269,16 @@ fn the_messages_list_and_its_filters() {
             ..ListFilters::default()
         }
     );
-    assert!(calls.contains(&wanted), "{calls:?}");
+    // The label changes before the call reaches the client: wait for the call too.
+    let started = Instant::now();
+    while !fake.calls().contains(&wanted) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {wanted:?} in {:?}",
+            fake.calls()
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
 }
 
 #[test]

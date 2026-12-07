@@ -34,14 +34,36 @@ impl Client {
     }
 }
 
-/// Whether `program` can be found: a path as it is, a bare name in one of the folders of `path`.
+/// Whether `program` can be found: a path as it is, a bare name in one of the folders of `path`; on Windows,
+/// also with the extensions of `PATHEXT` (`gvsd` is `gvsd.exe` there).
 pub fn find_program(program: &Path, path: Option<&std::ffi::OsStr>) -> bool {
+    let pathext = std::env::var_os("PATHEXT");
+    search(program, path, cfg!(windows).then_some(pathext.as_deref()))
+}
+
+/// The search of [`find_program`]: `windows` is `Some(PATHEXT)` on Windows (`None` there means the default).
+pub fn search(
+    program: &Path,
+    path: Option<&std::ffi::OsStr>,
+    windows: Option<Option<&std::ffi::OsStr>>,
+) -> bool {
+    let mut names = vec![program.to_path_buf()];
+    if let Some(pathext) = windows {
+        let exts = pathext
+            .and_then(std::ffi::OsStr::to_str)
+            .unwrap_or(".EXE;.CMD;.BAT;.COM");
+        for ext in exts.split(';').filter(|ext| !ext.is_empty()) {
+            let mut name = program.as_os_str().to_owned();
+            name.push(ext);
+            names.push(name.into());
+        }
+    }
     if program.components().count() > 1 || program.is_absolute() {
-        return program.is_file();
+        return names.iter().any(|name| name.is_file());
     }
     path.into_iter()
         .flat_map(std::env::split_paths)
-        .any(|dir| dir.join(program).is_file())
+        .any(|dir| names.iter().any(|name| dir.join(name).is_file()))
 }
 
 /// The window of the app, over the `gvsd` found and the state file of the system.
@@ -95,4 +117,29 @@ fn ready(client: &SharedGvsd, state_file: Option<&StateFile>) -> Element {
                 .child(screen),
         )
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use super::*;
+
+    #[test]
+    fn windows_tries_the_extensions_of_pathext() {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-pathext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("gvsd.EXE"), "").expect("exe");
+        let path = OsString::from(&dir);
+        let gvsd = Path::new("gvsd");
+        let found = (
+            search(gvsd, Some(&path), None),
+            search(gvsd, Some(&path), Some(None)),
+            search(gvsd, Some(&path), Some(Some(".cmd;.EXE".as_ref()))),
+            search(gvsd, Some(&path), Some(Some(".BAT".as_ref()))),
+            search(&dir.join("gvsd"), None, Some(None)),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, (false, true, true, false, true));
+    }
 }
