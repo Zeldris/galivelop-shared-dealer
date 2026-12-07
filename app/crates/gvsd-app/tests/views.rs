@@ -611,3 +611,51 @@ fn a_done_action_says_what_it_did() {
         ),
     );
 }
+
+fn count(fake: &Fake, call: &str) -> usize {
+    fake.calls().iter().filter(|said| *said == call).count()
+}
+
+/// Runs the interface until the fake got `call` `times` times, for at most ten seconds.
+fn wait_count(runner: &mut TestingRunner, fake: &Fake, call: &str, times: usize) {
+    let started = Instant::now();
+    while count(fake, call) < times {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {times} {call:?} in {:?}",
+            fake.calls()
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+}
+
+/// Writes a respuesta, sends it and waits for its answer and the reload of the detail.
+fn send_reply(runner: &mut TestingRunner, fake: &Fake, call: &str, sent: usize) {
+    click(runner, strings::ACT_REPLY);
+    wait_count(runner, fake, call, sent);
+    wait_count(runner, fake, &format!("show {ID}"), sent + 1);
+    wait_for(runner, "The fields of the contract.");
+}
+
+#[test]
+fn a_reply_draft_survives_a_refused_action_and_goes_with_a_done_one() {
+    let call = format!("reply acme/gart {ID} On it");
+    let (_place, fake, mut runner) = detail_as("draft-refused", "seen", "acme/gart", vec!["reply"]);
+    click(&mut runner, strings::REPLY_FIELD);
+    runner.write_text("On it");
+    runner.sync_and_update();
+    send_reply(&mut runner, &fake, &call, 1);
+    assert!(shows(&runner, &strings::error_code("not_allowed")));
+    // The text is still there: Responder sends it again.
+    send_reply(&mut runner, &fake, &call, 2);
+
+    let (_place, fake, mut runner) = detail_as("draft-done", "seen", "acme/gart", Vec::new());
+    click(&mut runner, strings::REPLY_FIELD);
+    runner.write_text("On it");
+    runner.sync_and_update();
+    send_reply(&mut runner, &fake, &call, 1);
+    // The text went with the respuesta: Responder is off again.
+    click(&mut runner, strings::ACT_REPLY);
+    runner.poll(Duration::from_millis(5), Duration::from_millis(300));
+    assert_eq!(count(&fake, &call), 1, "{:?}", fake.calls());
+}

@@ -4,7 +4,7 @@ use gvsd_client::contract::{Channel, EventEntry, Status};
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
 use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
-use crate::model::{Action, ActionKind, Load, Model, Screen};
+use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen};
 use crate::strings;
 
 const INK: (u8, u8, u8) = (230, 230, 230);
@@ -503,7 +503,10 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
         .width(Size::fill())
         .spacing(SPACING * 1.5)
         .child(header)
-        .maybe_child((!actions.is_empty()).then_some(Actions { kinds: actions }))
+        .maybe_child((!actions.is_empty()).then(|| Actions {
+            id: message.id.clone(),
+            kinds: actions,
+        }))
         .child(section(strings::BODY))
         .child(para(
             message
@@ -565,23 +568,44 @@ fn action_button(text: &'static str, enabled: bool, on_press: impl FnMut() + 'st
     if enabled { button } else { button.opacity(0.5) }
 }
 
-/// A text field: its placeholder `name` is also its name for assistive technology (and the tests).
-fn field(name: &'static str, value: State<String>) -> Input {
+/// A text field shown from `local` and kept also as the `field` of the draft of the message `id` in the model,
+/// so it survives the reload that follows an action. Its placeholder `name` is also its name for assistive
+/// technology (and the tests).
+fn field(
+    name: &'static str,
+    id: &str,
+    field: DraftField,
+    mut local: State<String>,
+    mut model: State<Model>,
+) -> Input {
+    let id = id.to_owned();
+    let value = WritableSetter::new(local, move |text: String| {
+        local.set(text.clone());
+        model.write().set_draft(&id, field, text);
+    });
     Input::new(value).placeholder(name).width(Size::px(420.))
 }
 
-/// The actions of the person on the message of the detail: only those of `kinds`, which fit its status and
-/// the role of the Repo que actúa. Disabled while one runs; the CLI has the last word.
+/// The actions of the person on the message `id` of the detail: only those of `kinds`, which fit its status
+/// and the role of the Repo que actúa. Disabled while one runs; the CLI has the last word.
 #[derive(PartialEq)]
 struct Actions {
+    id: String,
     kinds: Vec<ActionKind>,
 }
 
 impl Component for Actions {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
-        let reason = use_state(String::new);
-        let text = use_state(String::new);
+        let draft = model.read().draft(&self.id);
+        let reason_local = use_state({
+            let reason = draft.reason.clone();
+            move || reason
+        });
+        let reply_local = use_state({
+            let reply = draft.reply.clone();
+            move || reply
+        });
         let idle = !model.read().acting();
         let act = move |action: Action| {
             let mut model = model;
@@ -598,10 +622,14 @@ impl Component for Actions {
                 ActionKind::Accept => {
                     action_button(strings::ACT_ACCEPT, idle, move || act(Action::Accept))
                 }
-                ActionKind::Reject => action_button(strings::ACT_REJECT, idle, move || {
-                    let reason = reason.read().trim().to_owned();
-                    act(Action::Reject((!reason.is_empty()).then_some(reason)))
-                }),
+                ActionKind::Reject => {
+                    let reason = draft.reason.trim().to_owned();
+                    action_button(strings::ACT_REJECT, idle, move || {
+                        act(Action::Reject(
+                            (!reason.is_empty()).then_some(reason.clone()),
+                        ))
+                    })
+                }
                 ActionKind::Close => {
                     action_button(strings::ACT_CLOSE, idle, move || act(Action::Close))
                 }
@@ -609,18 +637,32 @@ impl Component for Actions {
                     action_button(strings::ACT_WITHDRAW, idle, move || act(Action::Withdraw))
                 }
                 ActionKind::Reply => {
-                    let written = !text.read().trim().is_empty();
+                    let said = draft.reply.clone();
+                    let written = !said.trim().is_empty();
                     action_button(strings::ACT_REPLY, idle && written, move || {
-                        let mut text = text;
-                        let said = text.read().clone();
-                        text.set(String::new());
-                        act(Action::Reply(said))
+                        act(Action::Reply(said.clone()))
                     })
                 }
             });
             match kind {
-                ActionKind::Reject => fields = fields.child(field(strings::REASON_FIELD, reason)),
-                ActionKind::Reply => fields = fields.child(field(strings::REPLY_FIELD, text)),
+                ActionKind::Reject => {
+                    fields = fields.child(field(
+                        strings::REASON_FIELD,
+                        &self.id,
+                        DraftField::Reason,
+                        reason_local,
+                        model,
+                    ))
+                }
+                ActionKind::Reply => {
+                    fields = fields.child(field(
+                        strings::REPLY_FIELD,
+                        &self.id,
+                        DraftField::Reply,
+                        reply_local,
+                        model,
+                    ))
+                }
                 _ => {}
             }
         }
@@ -630,13 +672,18 @@ impl Component for Actions {
             .child(section(strings::ACTIONS))
             .child(fields)
             .child(buttons)
-            .maybe_child((!idle).then(|| line(strings::ACTING, TEXT, INK_DIM)))
+            .maybe_child(
+                model
+                    .read()
+                    .acting_here()
+                    .then(|| line(strings::ACTING, TEXT, INK_DIM)),
+            )
     }
 }
 
 /// The answer of the last action: what it did, or its error with code and motivo.
 fn action_answer(model: &Model) -> Option<Rect> {
-    match model.action() {
+    match model.action()? {
         Load::Ready(answer) => Some(rect().child(line(
             strings::action_done(answer.event.as_str(), answer.status.as_str()),
             TEXT,

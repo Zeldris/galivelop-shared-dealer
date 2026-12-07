@@ -3,6 +3,7 @@
 //! No domain logic: every value comes from `gvsd --json` as it is. The calls are [`Job`]s that run off the UI
 //! thread; their [`Outcome`] comes back through [`Model::apply`]. Each view keeps a sequence number, so an answer
 //! to an older call (a reload pressed twice) never overwrites a newer one.
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gvsd_client::contract::{Channel, Status};
@@ -53,6 +54,23 @@ pub enum ActionKind {
     Reject,
     Close,
     Withdraw,
+    Reply,
+}
+
+/// What the person has written for the actions of a message and not sent yet: it survives the reloads and
+/// a refused action, and goes only when the action that used it goes through.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Draft {
+    /// The motivo of a Rechazo.
+    pub reason: String,
+    /// The text of a respuesta.
+    pub reply: String,
+}
+
+/// A field of a [`Draft`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftField {
+    Reason,
     Reply,
 }
 
@@ -207,6 +225,10 @@ pub struct Model {
     detail: Load<Message>,
     /// The last action of the person in the detail: its answer, or its error.
     action: Load<WriteAnswer>,
+    /// The message and the action of the last action asked.
+    acted: Option<(String, Action)>,
+    /// The drafts of the actions, by message id.
+    drafts: HashMap<String, Draft>,
     /// Why the last choice of Repo could not be remembered.
     save_error: Option<String>,
     next_seq: u64,
@@ -233,6 +255,8 @@ impl Model {
             list: Load::Idle,
             detail: Load::Idle,
             action: Load::Idle,
+            acted: None,
+            drafts: HashMap::new(),
             save_error: None,
             next_seq: 0,
             seqs: Seqs::default(),
@@ -282,8 +306,16 @@ impl Model {
         &self.detail
     }
 
-    pub fn action(&self) -> &Load<WriteAnswer> {
-        &self.action
+    /// The answer of the last action, if it was on the message of the detail: an action on another message
+    /// never shows over this one.
+    pub fn action(&self) -> Option<&Load<WriteAnswer>> {
+        let here = self.acted.as_ref().map(|(id, _)| id) == self.detail_id.as_ref();
+        here.then_some(&self.action)
+    }
+
+    /// Whether the action running is on the message of the detail.
+    pub fn acting_here(&self) -> bool {
+        self.acting() && self.action().is_some()
     }
 
     /// Whether an action of the person is running: no other one starts until its answer is back.
@@ -308,7 +340,22 @@ impl Model {
             return;
         };
         let id = message.id.clone();
+        self.acted = Some((id.clone(), action.clone()));
         self.ask(Request::Act { repo, id, action });
+    }
+
+    /// What the person has written for the actions of the message `id`.
+    pub fn draft(&self, id: &str) -> Draft {
+        self.drafts.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Keeps `text` as the `field` of the draft of the message `id`.
+    pub fn set_draft(&mut self, id: &str, field: DraftField, text: String) {
+        let draft = self.drafts.entry(id.to_owned()).or_default();
+        match field {
+            DraftField::Reason => draft.reason = text,
+            DraftField::Reply => draft.reply = text,
+        }
     }
 
     pub fn save_error(&self) -> Option<&str> {
@@ -466,6 +513,16 @@ impl Model {
             Answer::List(result) if seq == self.seqs.list => self.list = into(result),
             Answer::Show(result) if seq == self.seqs.detail => self.detail = into(*result),
             Answer::Act(result) if seq == self.seqs.action => {
+                if result.is_ok()
+                    && let Some((id, action)) = &self.acted
+                    && let Some(draft) = self.drafts.get_mut(id)
+                {
+                    match action {
+                        Action::Reject(_) => draft.reason.clear(),
+                        Action::Reply(_) => draft.reply.clear(),
+                        _ => {}
+                    }
+                }
                 self.action = into(*result);
                 self.after_action();
             }
@@ -700,9 +757,20 @@ mod tests {
         model
     }
 
+    fn empty_list() -> MessageList {
+        MessageList {
+            kind: "gvsd.list/1".into(),
+            at: String::new(),
+            stale: false,
+            synced: None,
+            items: Vec::new(),
+        }
+    }
+
     #[test]
     fn an_action_runs_alone_and_reloads_after_its_answer() {
         let mut model = on_detail();
+        model.list = Load::Ready(empty_list());
         assert_eq!(model.actions(), vec![ActionKind::Ack, ActionKind::Reply]);
         model.act(Action::Ack);
         model.act(Action::Reply("again".into()));
@@ -720,7 +788,7 @@ mod tests {
         let outcome = jobs.into_iter().next().expect("ack").run();
         model.apply(outcome);
         assert!(!model.acting());
-        assert!(matches!(model.action(), Load::Failed(_)));
+        assert!(matches!(model.action(), Some(Load::Failed(_))));
         let jobs = model.take_jobs();
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].request, Request::Show("01".into()));
@@ -747,5 +815,23 @@ mod tests {
             !matches!(model.inbox(), Load::Failed(_)),
             "the old Buzón is dropped"
         );
+    }
+
+    #[test]
+    fn the_answer_of_an_action_shows_only_on_its_message() {
+        let mut model = on_detail();
+        model.act(Action::Ack);
+        let act = model.take_jobs().pop().expect("act");
+        assert!(model.acting_here());
+        model.open("02");
+        model.take_jobs();
+        assert!(model.acting() && !model.acting_here());
+        model.apply(act.run());
+        assert!(
+            model.action().is_none(),
+            "the answer for 01 is not shown on 02"
+        );
+        model.open("01");
+        assert!(matches!(model.action(), Some(Load::Idle)));
     }
 }

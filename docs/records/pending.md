@@ -31,3 +31,5 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H5 B3 (leve): «sin actualizar» y error solo probados en el Buzón; faltan en Repos, Mensajes y Detalle (`tests/views.rs`).
 - H5 B3 (leve): en el Detalle se ilumina siempre la pestaña Mensajes aunque se abriera desde el Buzón (`views.rs` `Bar`; usar `Model::back`).
 - H5 B3 (observaciones): la recarga borra lo visible mientras carga; `content_height` no descuenta el párrafo de `save_error`; los filtros Origen/Destino solo recorren los Repos de `repo list`; `StateFile::save` no es atómico (`fs::write`); `Place` de los tests usa carpeta fija en `temp_dir()`.
+- H5 B4 (leve): el aviso de la acción en el Detalle va fuera del scroll y `content_height` no resta su alto; con un error largo, el final del detalle queda fuera de la ventana (`views.rs` `DetailView`).
+- H5 B4 (leve): faltan tests de UI de Responder desactivado con texto vacío o solo espacios, de la retirada desde `open` o `waiting` y de la retirada de un Aviso (`tests/views.rs`).

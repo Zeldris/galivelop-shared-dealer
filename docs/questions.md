@@ -390,3 +390,12 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) dejarlos como los da la CLI en la v0.1: traducirlos es empezar a interpretar sus valores
 - Answer: a
 - Answered: 2026-12-07
+
+## Q-44
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Retirar, Rechazar y Cerrar piden confirmación en la app? a) un segundo clic «¿Seguro?» en las tres; b) un solo clic en la v0.1, la CLI ya rechaza lo que no vale
+- Recommendation: a: las tres son irreversibles y se suben al Repo de datos compartido; en la Deck un toque sin querer es fácil
+- Answer: a
+- Answered: 2026-12-07
