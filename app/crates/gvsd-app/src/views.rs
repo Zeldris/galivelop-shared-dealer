@@ -9,8 +9,7 @@ use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
 use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen};
 use crate::strings;
 use crate::tokens::{
-    self, ACENTO, AMBAR, BORDE, CELESTE, OK, PELIGRO, Rgb, SUPERFICIE, SUPERFICIE_2, TEXTO_3,
-    TINTA, TINTA_2,
+    self, ACENTO, AMBAR, CELESTE, OK, PELIGRO, Rgb, SUPERFICIE, TEXTO_3, TINTA, TINTA_2,
 };
 
 /// The icon of «sin actualizar» (in amber).
@@ -75,21 +74,6 @@ fn para(text: impl Into<String>, size: f32, ink: Rgb) -> Label {
         .color(ink.color())
 }
 
-/// The background and the border of a button or a row: on `--superficie` with a 1 px border; when `on` (the
-/// active view, the chosen Repo), on `--superficie-2` with the accent marker under it.
-fn surface(rect: Rect, on: bool) -> Rect {
-    if on {
-        rect.background(SUPERFICIE_2.color())
-            .border(Border::new().fill(ACENTO.color()).width(BorderWidth {
-                bottom: tokens::MARKER,
-                ..BorderWidth::default()
-            }))
-    } else {
-        rect.background(SUPERFICIE.color())
-            .border(Border::new().fill(BORDE.color()).width(tokens::BORDER))
-    }
-}
-
 /// A button reading `text`, named `name` for assistive technology (and the tests).
 fn button(text: impl Into<String>, on: bool, on_press: impl FnMut() + 'static) -> Rect {
     let text = text.into();
@@ -101,7 +85,8 @@ fn button(text: impl Into<String>, on: bool, on_press: impl FnMut() + 'static) -
         .height(Size::px(ROW_HEIGHT))
         .padding((0., 12.))
         .center();
-    surface(button, on)
+    button
+        .background(tokens::chamfer(on))
         .on_press(move |_| on_press())
         .child(line(text, TEXT, TINTA))
 }
@@ -152,7 +137,7 @@ fn heading(title: String, stale: bool, loading: bool) -> Rect {
         .horizontal()
         .cross_align(Alignment::Center)
         .spacing(SPACING * 2.)
-        .child(line(title, TEXT_TITLE, TINTA))
+        .child(line(title, TEXT_TITLE, ACENTO))
         .maybe_child(stale.then(|| line(marked(MARK_STALE, strings::STALE), TEXT, AMBAR)))
         .maybe_child(loading.then(|| line(strings::LOADING, TEXT, TINTA_2)))
 }
@@ -501,7 +486,7 @@ impl Component for MessagesView {
 }
 
 fn section(title: &'static str) -> Label {
-    line(title, TEXT_TITLE, TINTA)
+    line(title, TEXT_TITLE, ACENTO)
 }
 
 fn event_line(event: &EventEntry) -> Rect {
@@ -544,7 +529,7 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
     let mut header = rect().width(Size::fill()).spacing(4.).child(line(
         format!("{} · {}", message.short, message.title),
         TEXT_TITLE,
-        TINTA,
+        ACENTO,
     ));
     let mut kinds = vec![message.channel.as_str().to_owned()];
     if let Some(kind) = &message.request_type {

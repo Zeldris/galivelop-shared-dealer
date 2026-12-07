@@ -1,6 +1,7 @@
 //! The tokens of the brand (`docs/marca.md`): the only place with colour values. Dark theme only in v0.1
 //! (`MARCA-1`); each colour says where it comes from (Portal, GVTerm via the ADE, or this app).
-use freya::prelude::{Color, TextStyleExt};
+use freya::engine::prelude::{ClipOp, Paint, PaintStyle, PathBuilder, SkRect};
+use freya::prelude::{Color, Fill, FillRenderContext, RenderCallback, RenderTarget, TextStyleExt};
 
 /// A colour of the brand, as its red, green and blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +47,7 @@ pub const TINTA: Rgb = Rgb(0xe6, 0xee, 0xf3); // origen: portal
 pub const TINTA_2: Rgb = Rgb(0x9f, 0xb2, 0xbf); // origen: portal
 /// `--texto-3` #7d919e: tertiary text (headers of columns, closed states).
 pub const TEXTO_3: Rgb = Rgb(0x7d, 0x91, 0x9e); // origen: portal
-/// The accent, steel blue #4391d7: the active view and the selection; it means nothing else.
+/// The accent, steel blue #4391d7: the active view, the titles and the selection; it means nothing else.
 pub const ACENTO: Rgb = Rgb(0x43, 0x91, 0xd7); // origen: propio
 /// Amber #e0a526: «waiting» and «sin actualizar».
 pub const AMBAR: Rgb = Rgb(0xe0, 0xa5, 0x26); // origen: gvterm
@@ -61,6 +62,64 @@ pub const PELIGRO: Rgb = Rgb(0xf2, 0x7a, 0xb0); // origen: portal
 pub const MARKER: f32 = 2.;
 /// The width of the border.
 pub const BORDER: f32 = 1.;
+/// The chamfer of a button: its top right corner cut at 45° by this many pixels (from the ADE, `theme::chamfer`).
+pub const CHAFLAN: f32 = 10.;
+
+/// The outline of a button of `width` × `height`: a rectangle with the top right corner cut by [`CHAFLAN`].
+pub fn chamfer_outline(width: f32, height: f32) -> [(f32, f32); 5] {
+    [
+        (0., 0.),
+        (width - CHAFLAN, 0.),
+        (width, CHAFLAN),
+        (width, height),
+        (0., height),
+    ]
+}
+
+fn paint(c: Rgb) -> Paint {
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(c.color());
+    paint
+}
+
+/// The background of a button, with the chamfer at the top right: on `--superficie` with a 1 px `--borde` that
+/// follows the cut; when `on`, on `--superficie-2` with the accent marker under it. Freya has no chamfer, so it is
+/// drawn here, as the ADE does; the button must not set a Freya border (it would draw the cut corner square).
+pub fn chamfer(on: bool) -> Fill {
+    Fill::Callback(RenderCallback::new(
+        move |context: &mut FillRenderContext| {
+            let RenderTarget::Background { canvas, .. } = context.target else {
+                return;
+            };
+            let (width, height) = (context.size.width, context.size.height);
+            let mut outline = PathBuilder::new();
+            for (at, point) in chamfer_outline(width, height).into_iter().enumerate() {
+                if at == 0 {
+                    outline.move_to(point);
+                } else {
+                    outline.line_to(point);
+                }
+            }
+            outline.close();
+            let path = outline.detach();
+            // Everything stays inside the cut: the stroke is twice the border and its outer half is clipped.
+            canvas.clip_path(&path, ClipOp::Intersect, true);
+            canvas.draw_path(&path, &paint(if on { SUPERFICIE_2 } else { SUPERFICIE }));
+            if on {
+                canvas.draw_rect(
+                    SkRect::from_xywh(0., height - MARKER, width, MARKER),
+                    &paint(ACENTO),
+                );
+            } else {
+                let mut border = paint(BORDE);
+                border.set_style(PaintStyle::Stroke);
+                border.set_stroke_width(BORDER * 2.);
+                canvas.draw_path(&path, &border);
+            }
+        },
+    ))
+}
 
 /// The interface, ids, repos, dates and tables; asked by name, with the system one as fallback (`MARCA-2`).
 pub const FUENTE_DATOS: [&str; 2] = ["JetBrains Mono", "monospace"]; // origen: portal
@@ -109,5 +168,14 @@ mod tests {
         // docs/marca.md: the accent is 5.41 on `--fondo` and 4.73 on `--superficie-2`.
         assert!((contrast(ACENTO, FONDO) - 5.41).abs() < 0.01);
         assert!((contrast(ACENTO, SUPERFICIE_2) - 4.73).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_chamfer_cuts_the_top_right_corner_at_45_degrees() {
+        let outline = chamfer_outline(120., 44.);
+        assert_eq!(outline[1], (110., 0.));
+        assert_eq!(outline[2], (120., 10.));
+        assert_eq!(outline[0], (0., 0.));
+        assert_eq!(outline[3], (120., 44.));
     }
 }

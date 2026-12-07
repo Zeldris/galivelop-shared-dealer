@@ -66,8 +66,9 @@ Mensaje; Big Shoulders no se usa (no hay titulares grandes). Escala compacta: 12
 
 ## Formas y medidas
 
-- Esquinas rectas en todo: nada de `corner_radius`. El chaflán de 10 px de los botones del Portal queda para cuando
-  haya un dibujo común (pendiente `MARCA-3`); hasta entonces, rectos.
+- Esquinas rectas en todo (nada de `corner_radius`) salvo el **chaflán de 10 px de los botones**: la esquina de arriba
+  a la derecha cortada a 45°, como `theme::chamfer` del ADE (de donde viene). Lo dibuja `tokens::chamfer`, con el
+  borde de 1 px y el marcador del botón activo siguiendo el corte; las filas de las listas, rectas.
 - Borde de 1 px `--borde`; ninguna sombra en la v0.1 (no hay capas flotantes).
 - Diseñada a **1280×800** (la Deck), usable desde 960×600; la ventana abre a 1280×800. Objetivo táctil de **44 px**
   de alto en botones y filas.
