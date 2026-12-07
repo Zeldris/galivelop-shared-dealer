@@ -607,9 +607,21 @@ impl Component for Actions {
             move || reply
         });
         let idle = !model.read().acting();
+        let confirming = model.read().confirming();
         let act = move |action: Action| {
             let mut model = model;
             model.write().act(action)
+        };
+        // Rechazar, Cerrar and Retirar go with a second click: the first one turns the button into «¿Seguro?».
+        let sure = move |kind: ActionKind, text: &'static str, action: Action| {
+            if confirming == Some(kind) {
+                action_button(strings::CONFIRM, idle, move || act(action.clone()))
+            } else {
+                action_button(text, idle, move || {
+                    let mut model = model;
+                    model.write().confirm(kind)
+                })
+            }
         };
         let mut buttons = rect()
             .horizontal()
@@ -624,18 +636,18 @@ impl Component for Actions {
                 }
                 ActionKind::Reject => {
                     let reason = draft.reason.trim().to_owned();
-                    action_button(strings::ACT_REJECT, idle, move || {
-                        act(Action::Reject(
-                            (!reason.is_empty()).then_some(reason.clone()),
-                        ))
-                    })
+                    sure(
+                        ActionKind::Reject,
+                        strings::ACT_REJECT,
+                        Action::Reject((!reason.is_empty()).then_some(reason)),
+                    )
                 }
-                ActionKind::Close => {
-                    action_button(strings::ACT_CLOSE, idle, move || act(Action::Close))
-                }
-                ActionKind::Withdraw => {
-                    action_button(strings::ACT_WITHDRAW, idle, move || act(Action::Withdraw))
-                }
+                ActionKind::Close => sure(ActionKind::Close, strings::ACT_CLOSE, Action::Close),
+                ActionKind::Withdraw => sure(
+                    ActionKind::Withdraw,
+                    strings::ACT_WITHDRAW,
+                    Action::Withdraw,
+                ),
                 ActionKind::Reply => {
                     let said = draft.reply.clone();
                     let written = !said.trim().is_empty();

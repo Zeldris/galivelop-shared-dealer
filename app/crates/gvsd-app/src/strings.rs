@@ -98,6 +98,8 @@ pub const ACT_REJECT: &str = "Rechazar";
 pub const ACT_CLOSE: &str = "Cerrar";
 pub const ACT_WITHDRAW: &str = "Retirar";
 pub const ACT_REPLY: &str = "Responder";
+/// The second click asked by Retirar, Rechazar and Cerrar: the button says this until it goes.
+pub const CONFIRM: &str = "¿Seguro?";
 /// The field of the motivo of a Rechazo (optional).
 pub const REASON_FIELD: &str = "Motivo del Rechazo (opcional)";
 /// The field of the text of a respuesta.

@@ -407,8 +407,18 @@ fn detail_as(
     (place, fake, runner)
 }
 
-/// Clicks the action `button` (after writing `text` in `field`, if any) and checks the call it made and the
-/// reload of the detail that follows it.
+/// Whether the action `button` asks for a second click on «¿Seguro?» before it goes (Q-44).
+fn needs_confirmation(button: &str) -> bool {
+    [
+        strings::ACT_REJECT,
+        strings::ACT_CLOSE,
+        strings::ACT_WITHDRAW,
+    ]
+    .contains(&button)
+}
+
+/// Clicks the action `button` (after writing `text` in `field`, if any; then «¿Seguro?» if it asks for it) and
+/// checks the call it made and the reload of the detail that follows it.
 fn act(
     name: &str,
     status: &str,
@@ -424,6 +434,9 @@ fn act(
         runner.sync_and_update();
     }
     click(&mut runner, button);
+    if needs_confirmation(button) {
+        click(&mut runner, strings::CONFIRM);
+    }
     wait_call(&mut runner, &fake, call);
     let started = Instant::now();
     loop {
@@ -658,4 +671,85 @@ fn a_reply_draft_survives_a_refused_action_and_goes_with_a_done_one() {
     click(&mut runner, strings::ACT_REPLY);
     runner.poll(Duration::from_millis(5), Duration::from_millis(300));
     assert_eq!(count(&fake, &call), 1, "{:?}", fake.calls());
+}
+
+/// The calls of the fake that write: none of the reads (`repo list`, `inbox`, `list`, `show`).
+fn writes(fake: &Fake) -> Vec<String> {
+    fake.calls()
+        .into_iter()
+        .filter(|said| {
+            !["repo ", "inbox ", "list", "show "]
+                .iter()
+                .any(|read| said.starts_with(read))
+        })
+        .collect()
+}
+
+#[test]
+fn withdraw_reject_and_close_ask_for_a_second_click() {
+    let (dest, origin) = ("acme/gart", "acme/galivelop-grun");
+    let cases = [
+        (
+            "sure-reject",
+            "seen",
+            dest,
+            strings::ACT_REJECT,
+            format!("reject {dest} {ID} None"),
+        ),
+        (
+            "sure-close",
+            "delivered",
+            origin,
+            strings::ACT_CLOSE,
+            format!("close {origin} {ID} None"),
+        ),
+        (
+            "sure-withdraw",
+            "delivered",
+            origin,
+            strings::ACT_WITHDRAW,
+            format!("withdraw {origin} {ID} None"),
+        ),
+    ];
+    for (name, status, repo, button, call) in cases {
+        let (_place, fake, mut runner) = detail_as(name, status, repo, Vec::new());
+        click(&mut runner, button);
+        runner.poll(Duration::from_millis(5), Duration::from_millis(200));
+        assert!(writes(&fake).is_empty(), "{button}: {:?}", fake.calls());
+        assert!(shows(&runner, strings::CONFIRM), "{button}");
+        assert!(!shows(&runner, button), "{button}");
+        click(&mut runner, strings::CONFIRM);
+        wait_call(&mut runner, &fake, &call);
+        assert_eq!(writes(&fake), vec![call]);
+    }
+}
+
+#[test]
+fn opening_another_message_or_another_action_cancels_the_second_click() {
+    let (_place, fake, mut runner) = detail_as(
+        "sure-cancel",
+        "delivered",
+        "acme/galivelop-grun",
+        Vec::new(),
+    );
+    click(&mut runner, strings::ACT_CLOSE);
+    assert!(shows(&runner, strings::CONFIRM));
+    click(&mut runner, strings::ACT_WITHDRAW);
+    // Retirar asks now; Cerrar is back.
+    assert!(shows(&runner, strings::CONFIRM) && shows(&runner, strings::ACT_CLOSE));
+    assert!(!shows(&runner, strings::ACT_WITHDRAW));
+    click(&mut runner, strings::BACK);
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, "The fields of the contract.");
+    assert!(!shows(&runner, strings::CONFIRM));
+    assert!(shows(&runner, strings::ACT_WITHDRAW));
+    assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
+}
+
+#[test]
+fn acuse_still_goes_with_one_click() {
+    let (_place, fake, mut runner) = detail_as("one-click", "open", "acme/gart", Vec::new());
+    click(&mut runner, strings::ACT_ACK);
+    wait_call(&mut runner, &fake, &format!("ack acme/gart {ID}"));
+    assert!(!shows(&runner, strings::CONFIRM));
 }

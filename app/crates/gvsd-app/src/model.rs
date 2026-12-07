@@ -57,6 +57,14 @@ pub enum ActionKind {
     Reply,
 }
 
+impl ActionKind {
+    /// Whether the action asks for a second click before it goes: those that cannot be undone and end the
+    /// message for the other side (Q-44).
+    pub fn needs_confirmation(self) -> bool {
+        matches!(self, Self::Reject | Self::Close | Self::Withdraw)
+    }
+}
+
 /// What the person has written for the actions of a message and not sent yet: it survives the reloads and
 /// a refused action, and goes only when the action that used it goes through.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -229,6 +237,9 @@ pub struct Model {
     acted: Option<(String, Action)>,
     /// The drafts of the actions, by message id.
     drafts: HashMap<String, Draft>,
+    /// The action of the detail waiting for its second click: opening a message, reloading or any other
+    /// action cancels it.
+    confirming: Option<ActionKind>,
     /// Why the last choice of Repo could not be remembered.
     save_error: Option<String>,
     next_seq: u64,
@@ -257,6 +268,7 @@ impl Model {
             action: Load::Idle,
             acted: None,
             drafts: HashMap::new(),
+            confirming: None,
             save_error: None,
             next_seq: 0,
             seqs: Seqs::default(),
@@ -333,6 +345,7 @@ impl Model {
 
     /// Runs `action` on the message of the detail by the Repo que actúa, unless another action is running.
     pub fn act(&mut self, action: Action) {
+        self.confirming = None;
         if self.acting() {
             return;
         }
@@ -342,6 +355,18 @@ impl Model {
         let id = message.id.clone();
         self.acted = Some((id.clone(), action.clone()));
         self.ask(Request::Act { repo, id, action });
+    }
+
+    /// The action of the detail waiting for its second click, if any.
+    pub fn confirming(&self) -> Option<ActionKind> {
+        self.confirming
+    }
+
+    /// Asks for the second click of `kind`, unless an action is running; it replaces the one pending.
+    pub fn confirm(&mut self, kind: ActionKind) {
+        if !self.acting() {
+            self.confirming = Some(kind);
+        }
     }
 
     /// What the person has written for the actions of the message `id`.
@@ -395,6 +420,7 @@ impl Model {
     /// Asks `gvsd` again for the view on screen, unless its call is still running: a second one would only
     /// queue on the lock of gvsd.
     pub fn reload(&mut self) {
+        self.confirming = None;
         if self.view_loading() {
             return;
         }
@@ -441,6 +467,7 @@ impl Model {
         }
         self.detail_id = Some(id.to_owned());
         self.detail = Load::Idle;
+        self.confirming = None;
         if !self.acting() {
             self.action = Load::Idle;
         }
@@ -833,5 +860,35 @@ mod tests {
         );
         model.open("01");
         assert!(matches!(model.action(), Some(Load::Idle)));
+    }
+
+    #[test]
+    fn a_confirmation_waits_and_anything_else_cancels_it() {
+        let mut model = on_detail();
+        model.confirm(ActionKind::Close);
+        assert_eq!(model.confirming(), Some(ActionKind::Close));
+        assert!(
+            model.take_jobs().is_empty(),
+            "the first click launches nothing"
+        );
+        model.confirm(ActionKind::Withdraw);
+        assert_eq!(model.confirming(), Some(ActionKind::Withdraw));
+        model.reload();
+        assert_eq!(model.confirming(), None);
+        model.take_jobs();
+        model.confirm(ActionKind::Reject);
+        model.open("02");
+        assert_eq!(model.confirming(), None);
+        model.take_jobs();
+        model.detail = Load::Ready(message(Channel::Request, Status::Open));
+        model.confirm(ActionKind::Close);
+        model.act(Action::Ack);
+        assert_eq!(model.confirming(), None);
+        model.confirm(ActionKind::Close);
+        assert_eq!(
+            model.confirming(),
+            None,
+            "no confirmation while an action runs"
+        );
     }
 }
