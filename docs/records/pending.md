@@ -37,3 +37,10 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - **MARCA-1 (v0.2):** tema claro de `gvsd-app` con los neutros claros del Portal (`docs/marca.md` §Temas); seguir el tema del sistema y, sin él, oscuro.
 - **MARCA-2 (v0.2):** JetBrains Mono y Literata dentro del binario (OFL), en vez de pedirlas por nombre (`docs/marca.md` §Tipografía).
 - **MARCA-R (recursos, `docs/marca.md` §Recursos):** R1 monograma GVSD con `#4391d7` (lo redibuja el Portal: pedirlo con `gvsd send` al Portal o en su cola), R2 icono de la app y R3 arte de Steam, para el generador de imágenes.
+- **APP-1 (v0.2, barrido; revisión del bloque H5 marca):** cerrar los leves marcados abajo con «→ APP-1».
+- H5 marca (leve): `tools/start.sh` escribe el envoltorio `#!/bin/sh` con `printf %q`, que con rutas no ASCII da `$'…'` y en dash no se expande; usar `#!/usr/bin/env bash` o comillas simples. → APP-1
+- H5 marca (leve): `tools/start.sh` sin test (envoltorio con ruta con espacio y `ñ`; mensaje sin ejecuciones en verde); deja `$tmp` si falla la descarga (falta `trap`); con HEAD separado o rama sin ejecuciones no prueba `main`. → APP-1
+- H5 marca (leve): `repo_short` de `views.rs` copia a medias `default_short` de `gvsd/ops.py` (sin minúsculas ni saneado; dos Repos sin alta con el mismo nombre se ven iguales); nombre completo sin alta, o `short` en `from`/`to` desde la CLI. → APP-1
+- H5 marca (leve): fuentes en Windows: DirectWrite no resuelve `serif`/`monospace`; sin JetBrains Mono, `ID_WIDTH` (0,6 em por carácter) no cabe. Lo mira la persona en H6, en Windows, o se adelanta MARCA-2.
+- H5 marca (leve): `app-binary.yml`, comentario de las glibc (26.04 pide 2.43, 24.04 pide 2.39) sin fecha ni fuente; añadir 2026-12-07 y `ldd --version`. → APP-1
+- H5 marca (observación): `tokens::chamfer` crea un `RenderCallback` por render (Freya compara por puntero: repinta los botones); `tests/brand.rs` no ve `Color::WHITE`/`BLACK`/`TRANSPARENT`; el test de columnas usa 700 px y la ventana mínima es 960; `app-binary.yml` compila también con tags; el filete bajo la barra de `docs/marca.md` §Acento no está dibujado. → APP-1
