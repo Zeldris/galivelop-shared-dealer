@@ -1,0 +1,103 @@
+# Marca de GVSDealer
+
+La marca canónica de la familia es `../Portal-Galivelop/docs/marca.md`: **lo que no está aquí se toma del Portal**. El
+modelo para una app de escritorio es `../galivelop-ade/docs/marca.md`. Esta hoja solo añade lo que GVSDealer cambia o
+el Portal deja abierto. Decisiones: Q-45 a Q-47 en [`questions.md`](questions.md). Cada fila dice si es del Portal o
+propia.
+
+## Nombre y monograma
+
+- Nombre: **GVSDealer** (Galivelop Shared Dealer); monograma **GVSD**, la forma de §J «Monogramas» del Portal
+  (cuadrado de 128 con chaflán de 28 arriba a la derecha, acento de fondo, trazo blanco).
+- El Portal lo dibujó con el celeste de la casa, provisional; con el acento de abajo hay que redibujarlo
+  (recurso R1).
+
+## Acento (Q-45 a, Q-47 a)
+
+Azul acero, **matiz OKLCH 248**, croma 0,13: el hueco entre el celeste del Portal (233) y Workflow (263). Los huecos
+más anchos de la familia no sirven: ámbar (78-116, choca con «esperando»), magenta (320-356, es `--peligro`) y rojo
+(3-33, la familia no lo usa). Tonos con la regla OKLCH del Portal (luminosidad en pasos de 0,005 hasta 4,5:1).
+
+| Tono | Hex | Uso | Contraste |
+|---|---|---|---|
+| Vivo | `#4391d7` | marcador activo, borde de selección, filete bajo la barra | tinta `#13212b` sobre él 4,90:1 |
+| Oscuro (texto en tema oscuro) | `#4391d7` | texto de acento en oscuro | 5,41 sobre `--fondo`, 5,01 sobre `--superficie`, 4,73 sobre `--superficie-2` |
+| Hondo (texto en tema claro) | `#2577bb` | texto de acento en claro; bloques con texto blanco | 4,61 sobre `--papel`; blanco sobre él 4,74 |
+
+- El acento marca la vista activa, el título y la selección. **No significa nada**: los estados tienen sus colores.
+- En claro, el texto de acento nunca va sobre `--superficie-2` (4,35:1).
+
+## Temas
+
+- **Oscuro por defecto** (como el ADE, contra la regla 1 del Portal): herramienta de ratos largos, en la Deck.
+- Neutros del Portal tal cual (oscuro): `--fondo` `#0d171e`, `--superficie` `#111f29`, `--superficie-2` `#16242e`,
+  `--borde` `#2b3d49`, `--tinta` `#e6eef3`, `--tinta-2` `#9fb2bf`, `--texto-3` `#7d919e`.
+- El tema claro hereda los neutros claros del Portal; en la v0.1 la app solo trae el oscuro (pendiente `MARCA-1`).
+
+## Estados de un Mensaje
+
+Siempre **icono y texto**, nunca solo color; el texto es el valor de la CLI tal cual (Q-43). Todos ≥4,5:1 sobre los tres
+fondos oscuros.
+
+| Estado | Icono | Color (oscuro) | Origen |
+|---|---|---|---|
+| `open` | ○ | `--tinta-2` `#9fb2bf` | propio |
+| `seen` | ◐ | `--tinta-2` | propio |
+| `waiting` | ▲ | ámbar `#e0a526` (claro `#8a5a00`) | GVTerm, vía ADE |
+| `accepted` | ● | `--celeste` `#1aa6df` (claro `--celeste-hondo`) | Portal |
+| `delivered` | ✓ | `--ok-texto` `#8fb09e` (claro `#3f5a4b`) | Portal |
+| `closed` | ✓ | `--texto-3` `#7d919e` | propio |
+| `rejected` | ✗ | `--peligro` `#f27ab0` (claro `#a3135f`) | Portal |
+| `withdrawn` | – | `--texto-3` | propio |
+| `published` | ◆ | `--tinta-2` | propio |
+
+- «sin actualizar» (`stale`): ▲ en ámbar. Un error de la CLI: ✗ en `--peligro`, con su código y su motivo.
+
+## Sin rojo
+
+Como el ADE y GVTerm: el fallo, el rechazo y el peligro van en magenta `--peligro`, siempre con ✗.
+
+## Tipografía
+
+Del Portal y el ADE: **JetBrains Mono** para la interfaz, ids, repos, fechas y tablas; **Literata** para el Cuerpo de un
+Mensaje; Big Shoulders no se usa (no hay titulares grandes). Escala compacta: 12 / 14 / 18 px (`TEXT_SMALL`, `TEXT`,
+`TEXT_TITLE`). En la v0.1 las fuentes no van dentro del binario: se piden por nombre con respaldo a la del sistema
+(pendiente `MARCA-2`).
+
+## Formas y medidas
+
+- Esquinas rectas en todo: nada de `corner_radius`. El chaflán de 10 px de los botones del Portal queda para cuando
+  haya un dibujo común (pendiente `MARCA-3`); hasta entonces, rectos.
+- Borde de 1 px `--borde`; ninguna sombra en la v0.1 (no hay capas flotantes).
+- Diseñada a **1280×800** (la Deck), usable desde 960×600; la ventana abre a 1280×800. Objetivo táctil de **44 px**
+  de alto en botones y filas.
+
+## Movimiento
+
+Nada se mueve solo: sin ruedas de carga ni parpadeos; «cargando» es texto. Sin transiciones en la v0.1.
+
+## Voz
+
+La del ADE: tú, frases cortas, los términos de [`GLOSSARY.md`](../GLOSSARY.md), sin exclamaciones ni emoji.
+
+## Lo prohibido
+
+La lista del Portal (resplandores, desenfoque, degradados, sombras difusas, colores fuera de los tokens), más el rojo,
+un estado solo por color y darle significado al acento.
+
+## Dónde se aplica
+
+La ventana de `gvsd-app` y el README. Los colores viven en un solo sitio, `app/crates/gvsd-app/src/tokens.rs`, con el
+origen de cada uno en un comentario; un test comprueba los contrastes de esta hoja y otro rechaza colores escritos fuera
+de ese archivo.
+
+## Recursos para los generadores
+
+Lo que la app necesita y no se dibuja a mano: se pasa al generador de imágenes (Galivelop IG). Voces: ninguna por ahora.
+Hasta que lleguen, la app no lleva icono propio.
+
+| # | Recurso | Medidas y forma | Dónde va | Hasta entonces |
+|---|---|---|---|---|
+| R1 | **Monograma GVSD** con el acento `#4391d7` | SVG 128×128, la forma de §J del Portal; lo redibuja `scripts/monogramas.py` del Portal cambiando el acento | Portal: `public/marca/monogramas/galivelop-shared-dealer.svg`; aquí, copia en `docs/marca/gvsd.svg` | el del Portal en celeste |
+| R2 | **Icono de la app** | PNG 256×256 y 512×512 desde R1, fondo transparente fuera del cuadrado | `app/crates/gvsd-app/assets/icono-{256,512}.png`; icono de la ventana y del lanzador de la Deck | sin icono (el de la ventana por defecto) |
+| R3 | **Arte de Steam** (si se añade como juego no Steam) | cápsula 600×900, cabecera 460×215, fondo 1920×620; grabado de la familia con el acento | `docs/marca/steam/` | sin arte |

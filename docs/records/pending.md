@@ -34,3 +34,7 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H5 B4 (leve): el aviso de la acción en el Detalle va fuera del scroll y `content_height` no resta su alto; con un error largo, el final del detalle queda fuera de la ventana (`views.rs` `DetailView`).
 - H5 B4 (leve): faltan tests de UI de Responder desactivado con texto vacío o solo espacios, de la retirada desde `open` o `waiting` y de la retirada de un Aviso (`tests/views.rs`).
 - H5 B4 (leve): las escrituras (ack, accept, reject, close, withdraw, reply) solo se prueban contra el `Gvsd` falso y el script falso del lanzador; ningún test de Rust corre el `gvsd` real (`app/crates/gvsd-app/tests/views.rs:589`, REVIEW.md «Tests»). Propuesta: una prueba de humo de `Launcher` contra `python3 -m gvsd` sobre un Repo de datos temporal con una escritura (`ack`), que se omite en local sin la CLI y falla en el CI.
+- **MARCA-1 (v0.2):** tema claro de `gvsd-app` con los neutros claros del Portal (`docs/marca.md` §Temas); seguir el tema del sistema y, sin él, oscuro.
+- **MARCA-2 (v0.2):** JetBrains Mono y Literata dentro del binario (OFL), en vez de pedirlas por nombre (`docs/marca.md` §Tipografía).
+- **MARCA-3 (v0.2):** chaflán de 10 px en los botones, con un dibujo común como `theme::chamfer` del ADE (`docs/marca.md` §Formas).
+- **MARCA-R (recursos, `docs/marca.md` §Recursos):** R1 monograma GVSD con `#4391d7` (lo redibuja el Portal: pedirlo con `gvsd send` al Portal o en su cola), R2 icono de la app y R3 arte de Steam, para el generador de imágenes.

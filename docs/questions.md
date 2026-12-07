@@ -420,7 +420,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-47
 - Refs: H5
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: Tono del acento de GVSD (Q-45 a; los dos cumplen 4,5:1 en todos los fondos): a) azul acero, matiz 248, vivo #4391d7, hondo #2577bb (entre el celeste del Portal 233 y Workflow 263); b) jade, matiz 174, vivo #0ca387, hondo #08836c (entre Client Catcher 156 y Developer 189)
 - Recommendation: a: azul del hueco Portal–Workflow; queda lejos de los verdes de estado (hecho, ok-texto) y del teal de Developer, con el que el jade casi se confunde (#0E9A93 frente a #0ca387)
+- Answer: a
+- Answered: 2026-12-07
