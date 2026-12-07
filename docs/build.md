@@ -34,7 +34,13 @@ La primera compilación tarda unos minutos (Skia); las siguientes reutilizan `ap
 ## Binarios para la Deck
 
 Los binarios compilados en la box enlazan con la glibc de Arch y no arrancan en SteamOS: el binario que se usa en
-la Deck sale del CI.
+la Deck sale del CI: `.github/workflows/app-binary.yml` lo compila en `--release` en cada push que toca `app/` y lo
+sube como artefacto `gvsd-app-linux-x86_64` (30 días). Para bajar el del último run de una rama:
+
+```sh
+run=$(gh run list --workflow app-binary.yml --branch <rama> --status success --limit 1 --json databaseId -q '.[0].databaseId')
+gh run download "$run" -n gvsd-app-linux-x86_64 -D ~/.local/bin && chmod +x ~/.local/bin/gvsd-app
+```
 
 ## Fixtures de contrato
 
