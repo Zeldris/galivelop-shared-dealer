@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "not_allowed",
+    "message": "accept on P-000001 is not allowed (wrong_repo): acme/galivelop-grun cannot accept it: the message is from acme/galivelop-grun to acme/gart",
+    "reason": "wrong_repo"
+  }
+}

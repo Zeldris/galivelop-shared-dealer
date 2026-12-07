@@ -1,0 +1,36 @@
+{
+  "kind": "gvsd.inbox/1",
+  "repo": "acme/gart",
+  "at": "2000-01-01T00:00:00.000Z",
+  "items": [
+    {
+      "id": "00000000000000000000000001",
+      "short": "P-000001",
+      "channel": "request",
+      "status": "seen",
+      "role": "destination",
+      "action": "decide",
+      "from": "acme/galivelop-grun",
+      "to": "acme/gart",
+      "title": "Need a contract",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": 1,
+      "request_type": "contrato"
+    },
+    {
+      "id": "00000000000000000000000005",
+      "short": "A-000005",
+      "channel": "notice",
+      "status": "open",
+      "role": "destination",
+      "action": "ack",
+      "from": "acme/galivelop-grun",
+      "to": "acme/gart",
+      "title": "Heads up",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": 0
+    }
+  ]
+}

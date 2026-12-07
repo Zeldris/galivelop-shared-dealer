@@ -67,6 +67,9 @@
   "setup": [],
   "check": [
     "python3 -B -m unittest discover -s tests -t .",
+    "bash tools/cargo.sh fmt --all --check",
+    "bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings",
+    "bash tools/cargo.sh test --workspace --locked",
     "python3 .claude/gw/scripts/md-links.py",
     "python3 .claude/gw/scripts/agent-map.py",
     "python3 .claude/gw/scripts/ci-local.py --validate",
@@ -305,7 +308,13 @@
   "ciNodeDirs": [
     "."
   ],
-  "ciRustDirs": [],
+  "ciRustDirs": [
+    "app"
+  ],
+  "ciInstall": [
+    "sudo apt-get update",
+    "sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev"
+  ],
   "ciIgnore": [],
   "releaseDocs": [],
   "marketingSheets": {
@@ -529,7 +538,7 @@
       ".webp",
       ".bmp"
     ],
-    "command": "",
+    "command": "bash tools/shot.sh <hoja.png> [repos|buzon|mensajes|detalle]... (la app); bash tools/sheet.sh <hoja.png> <img>... (capturas sueltas)",
     "ignorePaths": []
   },
   "models": {

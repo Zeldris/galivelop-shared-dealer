@@ -50,7 +50,7 @@ Cada sesión puede correr en un contenedor temporal: **lo que no está subido no
 
 ## Comprobar
 
-- **El check del proyecto:** `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`. `.githooks/pre-push` lo corre sobre el commit que se sube a `main` o que
+- **El check del proyecto** (`check` de `.claude/gw.json`: el `unittest`, `bash tools/cargo.sh fmt|clippy|test` y): `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`. `.githooks/pre-push` lo corre sobre el commit que se sube a `main` o que
   cambia el entorno; a otra rama, solo los tests relacionados (`branchCheck`). El CI (`.github/workflows/check.yml`) lo corre
   entero en cada pull request y, salvo con `ciOnPush: false`, en cada push fuera de `main`.
 - **Antes de subir a `main`, pásalo con `bash .claude/gw/scripts/check.sh`**: corre el check y, si sale en verde,
@@ -145,13 +145,13 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
 
 - Stack: Python ≥3.10 **solo con la biblioteca estándar** (nada que instalar; corre en los contenedores de la nube);
   paquete `gvsd/` en la raíz, tests con `unittest` en `tests/` (`python3 -B -m unittest discover -s tests -t .`, el
-  primer comando del check; el CI lo corre con 3.10 y la última 3.x, `ciPython`). Desde H5, también Rust.
+  primer comando del check; el CI lo corre con 3.10 y la última 3.x, `ciPython`). Desde H5, también Rust: la app en `app/`, con `bash tools/cargo.sh` ([`docs/build.md`](docs/build.md)).
 - Esquemas: formato de galivelop-artifacts, en `gvsd/schemas/`, validados con su validador vendorizado en `gart/`
   (paquete de primer nivel: gart se importa a sí mismo como `gart`; copia ajena que no se edita, se actualiza con
   `gart vendor`); ver [`docs/design/h1-nucleo.md`](docs/design/h1-nucleo.md).
 - El núcleo es puro (eventos de entrada, estado de salida); solo la capa del repo de datos toca git y el disco.
 - Diseño: [`docs/design/ddd.md`](docs/design/ddd.md); vocabulario: [`GLOSSARY.md`](GLOSSARY.md); decisiones:
-  [`docs/adr/`](docs/adr/). Usa los términos del glosario.
+  [`docs/adr/`](docs/adr/); interfaz: [`docs/marca.md`](docs/marca.md). Usa los términos del glosario.
 - **Leer barato:** los documentos largos (`docs/design/*.md`, `GLOSSARY.md`) se leen por secciones
   (`sed -n '/^## X/,/^## /p' <archivo>`), nunca enteros; la bitácora y los pendientes, con `recover.py --state` o `grep`.
 - Solo la CLI `gvsd` lee y escribe el repo de datos; la app y cualquier otra pieza la llaman con `--json`.

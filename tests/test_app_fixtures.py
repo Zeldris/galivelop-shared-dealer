@@ -1,0 +1,133 @@
+"""Las fixtures de contrato de la app (`app/crates/gvsd-client/tests/fixtures/`): lo que da la CLI real con `--json`.
+
+Un escenario pequeño sobre un remoto local corre cada orden que llama la app (h5-app.md §Contratos) como la llama
+ella (`--via gvsd-app`, `--repo` en las que actúan), valida cada documento contra su esquema y lo compara, tras
+normalizar lo que cambia en cada ejecución, con la fixture guardada. Un cambio de contrato rompe aquí antes que en
+los tests de Rust. Para regenerarlas: `GVSD_WRITE_FIXTURES=1 python3 -B -m unittest tests.test_app_fixtures`.
+"""
+
+import json
+import os
+import re
+import unittest
+from pathlib import Path
+
+from gvsd import ids, schemas
+from tests.test_cli_messages import MessagesTestCase
+
+FIXTURES = Path(__file__).resolve().parents[1] / "app" / "crates" / "gvsd-client" / "tests" / "fixtures"
+WRITE = "GVSD_WRITE_FIXTURES"
+REGENERATE = f"{WRITE}=1 python3 -B -m unittest tests.test_app_fixtures"
+# Read on import: the tests of the data repo replace the environment while they run.
+WRITING = os.environ.get(WRITE) == "1"
+VIA = ("--via", "gvsd-app")
+GRUN, GART = "acme/galivelop-grun", "acme/gart"
+
+# Lo que cambia en cada ejecución y su marcador fijo (que sigue cumpliendo el esquema).
+ULID = re.compile(r"\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b")
+INSTANT = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z\b")
+SHA = re.compile(r"\b[0-9a-f]{40}\b")
+FIXED_INSTANT = "2000-01-01T00:00:00.000Z"
+FIXED_SHA = "0" * 40
+
+
+class Normalizer:
+    """Cambia ULIDs (y sus ids cortos), instantes, shas y la carpeta del test por marcadores fijos.
+
+    Cada ULID recibe un marcador propio por orden de aparición (`00…01`, `00…02`…), igual en todas las fixtures: el
+    mismo mensaje se reconoce en el Buzón, la lista y el detalle.
+    """
+
+    def __init__(self, root):
+        self.root = str(root)
+        self.ulids = {}
+
+    def ulid(self, found):
+        return self.ulids.setdefault(found, f"{len(self.ulids) + 1:026d}")
+
+    def __call__(self, document):
+        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+        for found in ULID.findall(text):
+            self.ulid(found)
+        for real, marker in self.ulids.items():
+            text = text.replace(real, marker)
+            text = re.sub(rf"\b([PAN])-{real[-6:].lower()}\b", rf"\1-{marker[-6:].lower()}", text)
+        text = INSTANT.sub(FIXED_INSTANT, text)
+        text = SHA.sub(FIXED_SHA, text)
+        return text.replace(self.root, "<root>")
+
+
+class AppFixturesTest(MessagesTestCase):
+    def setUp(self):
+        super().setUp()
+        self.produced = {}
+        self.normalize = Normalizer(self.root)
+
+    def write(self, *args):
+        return self.succeeds(*args, *VIA)
+
+    def fixture(self, name, document, kind=None):
+        """Guarda el documento normalizado con su nombre; si tiene `kind`, primero lo valida contra su esquema."""
+        if kind:
+            self.assertEqual(document.get("kind"), kind, document)
+            self.assertEqual(schemas.validate(document), [], document)
+        text = self.normalize(document)
+        if kind:  # los marcadores también cumplen el esquema: los tests de Rust leen documentos válidos
+            self.assertEqual(schemas.validate(json.loads(text)), [], text)
+        self.produced[f"{name}.json"] = text
+
+    def scenario(self):
+        """Dos Repos, una Petición con Acuse y respuesta, un Aviso, un Anuncio y un `not_allowed`."""
+        self.write("subscribe", "gart", "--repo", "grun")
+        request = self.write("send", "gart", "--type", "contrato", "--title", "Need a contract", "--body",
+                             "The fields of the contract.", "--repo", "grun")
+        self.fixture("write-send", request)
+        self.fixture("write-ack", self.write("ack", request["message"], "--repo", "gart"))
+        self.fixture("write-reply", self.write("reply", request["message"], "Working on it", "--repo", "gart"))
+        self.write("notify", "gart", "--title", "Heads up", "--repo", "grun")
+        self.write("announce", "0.4", "--title", "Gart 0.4", "--repo", "gart")
+
+        self.fixture("repos", self.succeeds("repo", "list", *VIA), "gvsd.repos/1")
+        self.fixture("inbox", self.succeeds("inbox", "--repo", "gart", *VIA), "gvsd.inbox/1")
+        self.fixture("list", self.succeeds("list", "--all", *VIA), "gvsd.list/1")
+        self.fixture("show", self.succeeds("show", request["short"], *VIA), "gvsd.message/1")
+
+        # El Origen no puede aceptar su propia Petición: la CLI lo niega con el motivo del núcleo.
+        code, out, err = self.run_cli("accept", request["message"], "--person", "--repo", "grun", "--json", *VIA)
+        self.assertEqual((code, err), (1, ""), out)
+        error = json.loads(out)
+        self.assertEqual(error["error"]["code"], "not_allowed", out)
+        self.assertTrue(error["error"].get("reason"), out)
+        self.fixture("error-not-allowed", error)
+
+    def test_fixtures_match_what_the_cli_gives(self):
+        self.scenario()
+        if WRITING:
+            FIXTURES.mkdir(parents=True, exist_ok=True)
+            for stale in FIXTURES.glob("*.json"):
+                if stale.name not in self.produced:
+                    stale.unlink()
+            for name, text in self.produced.items():
+                (FIXTURES / name).write_text(text, encoding="utf-8")
+        stored = {path.name for path in FIXTURES.glob("*.json")}
+        self.assertEqual(stored, set(self.produced), f"the fixtures in {FIXTURES} differ from the scenario; "
+                                                     f"regenerate them with: {REGENERATE}")
+        for name, text in sorted(self.produced.items()):
+            with self.subTest(fixture=name):
+                self.assertEqual((FIXTURES / name).read_text(encoding="utf-8"), text,
+                                 f"{name} differs from what the CLI gives (a contract change?); review it and "
+                                 f"regenerate the fixtures with: {REGENERATE}")
+
+    def test_normalizer_keeps_one_marker_per_message(self):
+        message = ids.new_ulid()
+        normalize = Normalizer("/tmp/x")
+        first = normalize({"message": message, "short": ids.short_id("request", message),
+                           "at": ids.now_instant(), "commit": "a" * 40, "path": "/tmp/x/data"})
+        again = normalize({"id": message})
+        self.assertEqual(json.loads(first), {"message": "0" * 25 + "1", "short": "P-000001", "at": FIXED_INSTANT,
+                                             "commit": FIXED_SHA, "path": "<root>/data"})
+        self.assertEqual(json.loads(again), {"id": "0" * 25 + "1"})
+
+
+if __name__ == "__main__":
+    unittest.main()

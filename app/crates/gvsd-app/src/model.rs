@@ -1,0 +1,955 @@
+//! The model of the interface, without Freya: what each view shows and the calls to `gvsd` it waits for.
+//!
+//! No domain logic: every value comes from `gvsd --json` as it is. The calls are [`Job`]s that run off the UI
+//! thread; their [`Outcome`] comes back through [`Model::apply`]. Each view keeps a sequence number, so an answer
+//! to an older call (a reload pressed twice) never overwrites a newer one.
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gvsd_client::contract::{Channel, Status};
+use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer};
+
+use crate::state::{AppState, StateFile};
+
+/// The client the app talks to; a fake one in the tests.
+pub type SharedGvsd = Arc<dyn Gvsd + Send + Sync>;
+
+/// What a view holds of its call.
+#[derive(Debug)]
+pub enum Load<T> {
+    /// Not asked yet.
+    Idle,
+    Loading,
+    Ready(T),
+    Failed(CallError),
+}
+
+impl<T> Load<T> {
+    pub fn is_loading(&self) -> bool {
+        matches!(self, Self::Loading)
+    }
+
+    pub fn ready(&self) -> Option<&T> {
+        match self {
+            Self::Ready(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
+/// The view on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Repos,
+    Inbox,
+    Messages,
+    Detail,
+}
+
+/// An action of the person on a message, without its arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionKind {
+    Ack,
+    Accept,
+    Reject,
+    Close,
+    Withdraw,
+    Reply,
+}
+
+impl ActionKind {
+    /// Whether the action asks for a second click before it goes: those that cannot be undone and end the
+    /// message for the other side (Q-44).
+    pub fn needs_confirmation(self) -> bool {
+        matches!(self, Self::Reject | Self::Close | Self::Withdraw)
+    }
+}
+
+/// The least time between the first click of an action that asks for confirmation and the second one: a
+/// quicker second click (a double tap by mistake on the Deck) is ignored and the confirmation stays pending.
+pub const CONFIRM_DELAY: Duration = Duration::from_millis(500);
+
+/// What the person has written for the actions of a message and not sent yet: it survives the reloads and
+/// a refused action, and goes only when the action that used it goes through.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Draft {
+    /// The motivo of a Rechazo.
+    pub reason: String,
+    /// The text of a respuesta.
+    pub reply: String,
+}
+
+/// A field of a [`Draft`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftField {
+    Reason,
+    Reply,
+}
+
+/// An action of the person with its arguments: the write call it becomes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// `ack`.
+    Ack,
+    /// `accept --person`.
+    Accept,
+    /// `reject --person [--reason]`.
+    Reject(Option<String>),
+    /// `close`.
+    Close,
+    /// `withdraw`.
+    Withdraw,
+    /// `reply <text>`.
+    Reply(String),
+}
+
+/// The actions that make sense on `message` for the Repo `repo`, by its status and the role of `repo`.
+///
+/// A mirror of the rules of the core (`gvsd/core.py`) only to hide what would be refused: the CLI has the last
+/// word, and an unknown status or Canal (a newer CLI) offers nothing.
+pub fn available(message: &Message, repo: &str) -> Vec<ActionKind> {
+    let destination = message.to.as_deref() == Some(repo);
+    let origin = message.from == repo;
+    let status = &message.status;
+    let mut kinds = Vec::new();
+    match message.channel {
+        Channel::Request => {
+            let open = matches!(
+                status,
+                Status::Open
+                    | Status::Waiting
+                    | Status::Seen
+                    | Status::Accepted
+                    | Status::Delivered
+            );
+            if destination && *status == Status::Open {
+                kinds.push(ActionKind::Ack);
+            }
+            if destination && *status == Status::Seen {
+                kinds.extend([ActionKind::Accept, ActionKind::Reject]);
+            }
+            if origin && *status == Status::Delivered {
+                kinds.push(ActionKind::Close);
+            }
+            if origin && open {
+                kinds.push(ActionKind::Withdraw);
+            }
+            if (origin || destination) && open {
+                kinds.push(ActionKind::Reply);
+            }
+        }
+        Channel::Notice if *status == Status::Open => {
+            if destination {
+                kinds.push(ActionKind::Ack);
+            }
+            if origin {
+                kinds.push(ActionKind::Withdraw);
+            }
+        }
+        _ => {}
+    }
+    kinds
+}
+
+/// A call to `gvsd`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    Repos,
+    Inbox(String),
+    List(ListFilters),
+    Show(String),
+    /// An action of the person, by the Repo `repo` on the message `id`.
+    Act {
+        repo: String,
+        id: String,
+        action: Action,
+    },
+}
+
+/// A call to run off the UI thread.
+pub struct Job {
+    client: SharedGvsd,
+    seq: u64,
+    pub request: Request,
+}
+
+impl Job {
+    /// Runs the call (blocks: it is meant for `blocking::unblock`).
+    pub fn run(self) -> Outcome {
+        let answer = match &self.request {
+            Request::Repos => Answer::Repos(self.client.repo_list()),
+            Request::Inbox(repo) => Answer::Inbox(self.client.inbox(repo)),
+            Request::List(filters) => Answer::List(self.client.list(filters)),
+            Request::Show(id) => Answer::Show(Box::new(self.client.show(id))),
+            Request::Act { repo, id, action } => Answer::Act(Box::new(match action {
+                Action::Ack => self.client.ack(repo, id),
+                Action::Accept => self.client.accept(repo, id),
+                Action::Reject(reason) => self.client.reject(repo, id, reason.as_deref()),
+                Action::Close => self.client.close(repo, id, None),
+                Action::Withdraw => self.client.withdraw(repo, id, None),
+                Action::Reply(text) => self.client.reply(repo, id, text),
+            })),
+        };
+        Outcome {
+            seq: self.seq,
+            answer,
+        }
+    }
+}
+
+/// The answer of a [`Job`].
+pub struct Outcome {
+    seq: u64,
+    answer: Answer,
+}
+
+enum Answer {
+    Repos(Result<Repos, CallError>),
+    Inbox(Result<Inbox, CallError>),
+    List(Result<MessageList, CallError>),
+    Show(Box<Result<Message, CallError>>),
+    Act(Box<Result<WriteAnswer, CallError>>),
+}
+
+/// The sequence number of the last call of each view.
+#[derive(Default)]
+struct Seqs {
+    repos: u64,
+    inbox: u64,
+    list: u64,
+    detail: u64,
+    action: u64,
+}
+
+pub struct Model {
+    client: SharedGvsd,
+    state_file: Option<StateFile>,
+    screen: Screen,
+    /// The Repo que actúa: chosen in the Repos view.
+    repo: Option<String>,
+    /// Where the detail goes back to.
+    back: Screen,
+    filters: ListFilters,
+    detail_id: Option<String>,
+    repos: Load<Repos>,
+    inbox: Load<Inbox>,
+    list: Load<MessageList>,
+    detail: Load<Message>,
+    /// The last action of the person in the detail: its answer, or its error.
+    action: Load<WriteAnswer>,
+    /// The message and the action of the last action asked.
+    acted: Option<(String, Action)>,
+    /// The drafts of the actions, by message id.
+    drafts: HashMap<String, Draft>,
+    /// The action of the detail waiting for its second click: opening a message, reloading or any other
+    /// action cancels it; with the time of its first click.
+    confirming: Option<(ActionKind, Instant)>,
+    /// Why the last choice of Repo could not be remembered.
+    save_error: Option<String>,
+    next_seq: u64,
+    seqs: Seqs,
+    jobs: Vec<Job>,
+    /// The Buzón of the remembered Repo waits for `repo list` before it is asked.
+    inbox_after_repos: bool,
+}
+
+impl Model {
+    /// The model over `client`, with the Repo remembered in `state_file`: its Buzón, or the Repos without one.
+    pub fn load(client: SharedGvsd, state_file: Option<StateFile>) -> Self {
+        let remembered = state_file.as_ref().map(StateFile::load).unwrap_or_default();
+        let mut model = Self {
+            client,
+            state_file,
+            screen: Screen::Repos,
+            repo: None,
+            back: Screen::Messages,
+            filters: ListFilters::default(),
+            detail_id: None,
+            repos: Load::Idle,
+            inbox: Load::Idle,
+            list: Load::Idle,
+            detail: Load::Idle,
+            action: Load::Idle,
+            acted: None,
+            drafts: HashMap::new(),
+            confirming: None,
+            save_error: None,
+            next_seq: 0,
+            seqs: Seqs::default(),
+            jobs: Vec::new(),
+            inbox_after_repos: false,
+        };
+        model.ask(Request::Repos);
+        match remembered.repo {
+            Some(repo) => {
+                // gvsd takes a file lock per call (up to 30 s): the Buzón is asked once `repo list` is back,
+                // not at the same time, so the two calls never queue on the lock.
+                model.repo = Some(repo);
+                model.screen = Screen::Inbox;
+                model.inbox = Load::Loading;
+                model.inbox_after_repos = true;
+            }
+            None => model.go(Screen::Repos),
+        }
+        model
+    }
+
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    pub fn repo(&self) -> Option<&str> {
+        self.repo.as_deref()
+    }
+
+    pub fn filters(&self) -> &ListFilters {
+        &self.filters
+    }
+
+    pub fn repos(&self) -> &Load<Repos> {
+        &self.repos
+    }
+
+    pub fn inbox(&self) -> &Load<Inbox> {
+        &self.inbox
+    }
+
+    pub fn list(&self) -> &Load<MessageList> {
+        &self.list
+    }
+
+    pub fn detail(&self) -> &Load<Message> {
+        &self.detail
+    }
+
+    /// The answer of the last action, if it was on the message of the detail: an action on another message
+    /// never shows over this one.
+    pub fn action(&self) -> Option<&Load<WriteAnswer>> {
+        let here = self.acted.as_ref().map(|(id, _)| id) == self.detail_id.as_ref();
+        here.then_some(&self.action)
+    }
+
+    /// Whether the action running is on the message of the detail.
+    pub fn acting_here(&self) -> bool {
+        self.acting() && self.action().is_some()
+    }
+
+    /// Whether an action of the person is running: no other one starts until its answer is back.
+    pub fn acting(&self) -> bool {
+        self.action.is_loading()
+    }
+
+    /// The actions the person can take on the message of the detail, by the Repo que actúa.
+    pub fn actions(&self) -> Vec<ActionKind> {
+        match (self.detail.ready(), self.repo.as_deref()) {
+            (Some(message), Some(repo)) => available(message, repo),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Runs `action` on the message of the detail by the Repo que actúa, unless another action is running.
+    pub fn act(&mut self, action: Action) {
+        self.confirming = None;
+        if self.acting() {
+            return;
+        }
+        let (Some(repo), Some(message)) = (self.repo.clone(), self.detail.ready()) else {
+            return;
+        };
+        let id = message.id.clone();
+        self.acted = Some((id.clone(), action.clone()));
+        self.ask(Request::Act { repo, id, action });
+    }
+
+    /// The action of the detail waiting for its second click, if any.
+    pub fn confirming(&self) -> Option<ActionKind> {
+        self.confirming.map(|(kind, _)| kind)
+    }
+
+    /// Asks for the second click of `kind`, first clicked at `now`, unless an action is running; it replaces
+    /// the one pending.
+    pub fn confirm(&mut self, kind: ActionKind, now: Instant) {
+        if !self.acting() {
+            self.confirming = Some((kind, now));
+        }
+    }
+
+    /// The second click of `kind` at `now`: runs `action` if `kind` is the one pending and at least
+    /// [`CONFIRM_DELAY`] has passed since its first click; a quicker one is ignored and it stays pending.
+    pub fn confirmed(&mut self, kind: ActionKind, action: Action, now: Instant) {
+        match self.confirming {
+            Some((pending, since))
+                if pending == kind && now.saturating_duration_since(since) >= CONFIRM_DELAY =>
+            {
+                self.act(action)
+            }
+            _ => {}
+        }
+    }
+
+    /// What the person has written for the actions of the message `id`.
+    pub fn draft(&self, id: &str) -> Draft {
+        self.drafts.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Keeps `text` as the `field` of the draft of the message `id`.
+    pub fn set_draft(&mut self, id: &str, field: DraftField, text: String) {
+        let draft = self.drafts.entry(id.to_owned()).or_default();
+        match field {
+            DraftField::Reason => draft.reason = text,
+            DraftField::Reply => draft.reply = text,
+        }
+    }
+
+    pub fn save_error(&self) -> Option<&str> {
+        self.save_error.as_deref()
+    }
+
+    /// The Repos known, from the last `repo list` (for the filter by Repo).
+    pub fn known_repos(&self) -> Vec<String> {
+        self.repos
+            .ready()
+            .map(|repos| repos.repos.iter().map(|repo| repo.repo.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn has_jobs(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
+    pub fn take_jobs(&mut self) -> Vec<Job> {
+        std::mem::take(&mut self.jobs)
+    }
+
+    /// Shows `screen`, loading it the first time.
+    pub fn go(&mut self, screen: Screen) {
+        self.screen = screen;
+        let idle = match screen {
+            Screen::Repos => matches!(self.repos, Load::Idle),
+            Screen::Inbox => matches!(self.inbox, Load::Idle),
+            Screen::Messages => matches!(self.list, Load::Idle),
+            Screen::Detail => matches!(self.detail, Load::Idle),
+        };
+        if idle {
+            self.reload();
+        }
+    }
+
+    /// Asks `gvsd` again for the view on screen, unless its call is still running: a second one would only
+    /// queue on the lock of gvsd.
+    pub fn reload(&mut self) {
+        self.confirming = None;
+        if self.view_loading() {
+            return;
+        }
+        let request = match self.screen {
+            Screen::Repos => Some(Request::Repos),
+            Screen::Inbox => self.repo.clone().map(Request::Inbox),
+            Screen::Messages => Some(Request::List(self.filters.clone())),
+            Screen::Detail => self.detail_id.clone().map(Request::Show),
+        };
+        if let Some(request) = request {
+            self.ask(request);
+        }
+    }
+
+    /// Whether the call of the view on screen is still running.
+    pub fn view_loading(&self) -> bool {
+        match self.screen {
+            Screen::Repos => self.repos.is_loading(),
+            Screen::Inbox => self.inbox.is_loading(),
+            Screen::Messages => self.list.is_loading(),
+            Screen::Detail => self.detail.is_loading(),
+        }
+    }
+
+    /// Fixes `repo` as the Repo que actúa, remembers it and shows its Buzón.
+    pub fn choose_repo(&mut self, repo: &str) {
+        self.repo = Some(repo.to_owned());
+        self.save_error = self.state_file.as_ref().and_then(|file| {
+            file.save(&AppState {
+                repo: Some(repo.to_owned()),
+            })
+            .err()
+            .map(|error| format!("{}: {error}", file.path().display()))
+        });
+        self.inbox_after_repos = false;
+        self.inbox = Load::Idle;
+        self.go(Screen::Inbox);
+    }
+
+    /// Opens the detail of the message `id`.
+    pub fn open(&mut self, id: &str) {
+        if self.screen != Screen::Detail {
+            self.back = self.screen;
+        }
+        self.detail_id = Some(id.to_owned());
+        self.detail = Load::Idle;
+        self.confirming = None;
+        if !self.acting() {
+            self.action = Load::Idle;
+        }
+        self.go(Screen::Detail);
+    }
+
+    /// Leaves the detail for the view it was opened from.
+    pub fn close_detail(&mut self) {
+        self.confirming = None;
+        self.go(self.back);
+    }
+
+    /// Changes the filters of the list and reloads it.
+    pub fn set_filters(&mut self, filters: ListFilters) {
+        self.filters = filters;
+        self.list = Load::Idle;
+        self.go(Screen::Messages);
+    }
+
+    fn ask(&mut self, request: Request) {
+        self.next_seq += 1;
+        let seq = self.next_seq;
+        match &request {
+            Request::Repos => {
+                self.seqs.repos = seq;
+                self.repos = Load::Loading;
+            }
+            Request::Inbox(_) => {
+                self.seqs.inbox = seq;
+                self.inbox = Load::Loading;
+            }
+            Request::List(_) => {
+                self.seqs.list = seq;
+                self.list = Load::Loading;
+            }
+            Request::Show(_) => {
+                self.seqs.detail = seq;
+                self.detail = Load::Loading;
+            }
+            Request::Act { .. } => {
+                self.seqs.action = seq;
+                self.action = Load::Loading;
+            }
+        }
+        self.jobs.push(Job {
+            client: self.client.clone(),
+            seq,
+            request,
+        });
+    }
+
+    /// Takes the answer of a call, unless a newer call of the same view was made since.
+    pub fn apply(&mut self, outcome: Outcome) {
+        fn into<T>(result: Result<T, CallError>) -> Load<T> {
+            match result {
+                Ok(value) => Load::Ready(value),
+                Err(error) => Load::Failed(error),
+            }
+        }
+        let seq = outcome.seq;
+        match outcome.answer {
+            Answer::Repos(result) if seq == self.seqs.repos => {
+                self.repos = into(result);
+                if std::mem::take(&mut self.inbox_after_repos)
+                    && let Some(repo) = self.repo.clone()
+                {
+                    self.ask(Request::Inbox(repo));
+                }
+            }
+            Answer::Inbox(result) if seq == self.seqs.inbox => self.inbox = into(result),
+            Answer::List(result) if seq == self.seqs.list => self.list = into(result),
+            Answer::Show(result) if seq == self.seqs.detail => self.detail = into(*result),
+            Answer::Act(result) if seq == self.seqs.action => {
+                if result.is_ok()
+                    && let Some((id, action)) = &self.acted
+                    && let Some(draft) = self.drafts.get_mut(id)
+                {
+                    match action {
+                        Action::Reject(_) => draft.reason.clear(),
+                        Action::Reply(_) => draft.reply.clear(),
+                        _ => {}
+                    }
+                }
+                self.action = into(*result);
+                self.after_action();
+            }
+            _ => {}
+        }
+    }
+
+    /// After an action, succeeded or not, what it may have changed is asked again: the view on screen now,
+    /// the others when they are shown (gvsd takes a lock per call: no burst of calls). Answers to calls made
+    /// before the action are dropped.
+    fn after_action(&mut self) {
+        self.seqs.inbox = 0;
+        self.seqs.list = 0;
+        self.seqs.detail = 0;
+        self.inbox = Load::Idle;
+        self.list = Load::Idle;
+        self.detail = Load::Idle;
+        if matches!(
+            self.screen,
+            Screen::Inbox | Screen::Messages | Screen::Detail
+        ) {
+            self.reload();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use gvsd_client::WriteAnswer;
+
+    use super::*;
+
+    /// Fails every call with `ExitCode { code: <n> }`, `n` counting the calls, so each answer is told apart.
+    #[derive(Default)]
+    struct Fake {
+        calls: Mutex<i32>,
+    }
+
+    impl Fake {
+        fn next<T>(&self) -> Result<T, CallError> {
+            let mut calls = self.calls.lock().expect("calls");
+            *calls += 1;
+            Err(CallError::ExitCode {
+                code: Some(*calls),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    impl Gvsd for Fake {
+        fn repo_list(&self) -> Result<Repos, CallError> {
+            self.next()
+        }
+        fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
+            self.next()
+        }
+        fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
+            self.next()
+        }
+        fn show(&self, _: &str) -> Result<Message, CallError> {
+            self.next()
+        }
+        fn ack(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn accept(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn reject(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn close(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn withdraw(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+    }
+
+    fn model() -> Model {
+        Model::load(Arc::new(Fake::default()), None)
+    }
+
+    fn code<T>(load: &Load<T>) -> Option<i32> {
+        match load {
+            Load::Failed(CallError::ExitCode { code, .. }) => *code,
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_reload_waits_for_the_call_running() {
+        let mut model = model();
+        assert_eq!(model.take_jobs().len(), 1);
+        model.reload();
+        model.reload();
+        assert!(!model.has_jobs(), "no second repo list while one runs");
+    }
+
+    #[test]
+    fn the_remembered_inbox_waits_for_repo_list() {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-model-{}", std::process::id()));
+        let file = StateFile::new(dir.join("state.json"));
+        file.save(&AppState {
+            repo: Some("acme/gart".into()),
+        })
+        .expect("save");
+        let mut model = Model::load(Arc::new(Fake::default()), Some(file));
+        let _ = std::fs::remove_dir_all(&dir);
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request, Request::Repos);
+        assert!(model.inbox().is_loading());
+        model.reload();
+        assert!(!model.has_jobs());
+        let repos = jobs.into_iter().next().expect("repos").run();
+        model.apply(repos);
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request, Request::Inbox("acme/gart".into()));
+    }
+
+    #[test]
+    fn an_old_answer_never_overwrites_a_newer_one() {
+        let mut model = model();
+        let first = model.take_jobs().pop().expect("first");
+        model.repos = Load::Idle;
+        model.reload();
+        let second = model.take_jobs().pop().expect("second");
+        let (old, new) = (first.run(), second.run());
+        model.apply(new);
+        model.apply(old);
+        assert_eq!(code(model.repos()), Some(2));
+    }
+
+    #[test]
+    fn the_inbox_of_an_older_repo_is_dropped() {
+        let mut model = model();
+        model.take_jobs();
+        model.choose_repo("acme/a");
+        let a = model.take_jobs().pop().expect("a");
+        model.choose_repo("acme/b");
+        let b = model.take_jobs().pop().expect("b");
+        assert_eq!(b.request, Request::Inbox("acme/b".into()));
+        let (old, new) = (a.run(), b.run());
+        model.apply(new);
+        model.apply(old);
+        assert_eq!(code(model.inbox()), Some(2));
+    }
+
+    fn message(channel: Channel, status: Status) -> Message {
+        Message {
+            kind: "gvsd.message/1".into(),
+            id: "01".into(),
+            short: "P-000001".into(),
+            channel,
+            request_type: None,
+            status,
+            from: "acme/origin".into(),
+            to: Some("acme/dest".into()),
+            title: "t".into(),
+            body: None,
+            version: None,
+            created: String::new(),
+            updated: String::new(),
+            wait: None,
+            delivery: None,
+            replies: Vec::new(),
+            events: Vec::new(),
+            stale: false,
+            synced: None,
+        }
+    }
+
+    #[test]
+    fn the_actions_follow_status_and_role() {
+        use ActionKind::*;
+        let request = |status| message(Channel::Request, status);
+        let notice = |status| message(Channel::Notice, status);
+        let cases = [
+            (request(Status::Open), "acme/dest", vec![Ack, Reply]),
+            (request(Status::Waiting), "acme/dest", vec![Reply]),
+            (
+                request(Status::Seen),
+                "acme/dest",
+                vec![Accept, Reject, Reply],
+            ),
+            (request(Status::Accepted), "acme/dest", vec![Reply]),
+            (request(Status::Open), "acme/origin", vec![Withdraw, Reply]),
+            (
+                request(Status::Delivered),
+                "acme/origin",
+                vec![Close, Withdraw, Reply],
+            ),
+            (request(Status::Closed), "acme/origin", vec![]),
+            (request(Status::Rejected), "acme/dest", vec![]),
+            (request(Status::Open), "acme/other", vec![]),
+            (request(Status::Other("new".into())), "acme/dest", vec![]),
+            (notice(Status::Open), "acme/dest", vec![Ack]),
+            (notice(Status::Open), "acme/origin", vec![Withdraw]),
+            (notice(Status::Seen), "acme/dest", vec![]),
+            (
+                message(Channel::Announcement, Status::Published),
+                "acme/origin",
+                vec![],
+            ),
+        ];
+        for (message, repo, wanted) in cases {
+            assert_eq!(
+                available(&message, repo),
+                wanted,
+                "{:?} by {repo}",
+                message.status
+            );
+        }
+    }
+
+    /// A model on the detail of an open Petición, by its Destino, with no call pending.
+    fn on_detail() -> Model {
+        let mut model = model();
+        model.take_jobs();
+        model.repo = Some("acme/dest".into());
+        model.screen = Screen::Messages;
+        model.open("01");
+        model.take_jobs();
+        model.detail = Load::Ready(message(Channel::Request, Status::Open));
+        model
+    }
+
+    fn empty_list() -> MessageList {
+        MessageList {
+            kind: "gvsd.list/1".into(),
+            at: String::new(),
+            stale: false,
+            synced: None,
+            items: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_action_runs_alone_and_reloads_after_its_answer() {
+        let mut model = on_detail();
+        model.list = Load::Ready(empty_list());
+        assert_eq!(model.actions(), vec![ActionKind::Ack, ActionKind::Reply]);
+        model.act(Action::Ack);
+        model.act(Action::Reply("again".into()));
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1, "no second action while one runs");
+        assert_eq!(
+            jobs[0].request,
+            Request::Act {
+                repo: "acme/dest".into(),
+                id: "01".into(),
+                action: Action::Ack,
+            }
+        );
+        assert!(model.acting());
+        let outcome = jobs.into_iter().next().expect("ack").run();
+        model.apply(outcome);
+        assert!(!model.acting());
+        assert!(matches!(model.action(), Some(Load::Failed(_))));
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request, Request::Show("01".into()));
+        model.close_detail();
+        assert!(
+            model
+                .take_jobs()
+                .iter()
+                .any(|job| matches!(job.request, Request::List(_)))
+        );
+    }
+
+    #[test]
+    fn a_read_asked_before_an_action_is_dropped_after_it() {
+        let mut model = on_detail();
+        model.go(Screen::Inbox);
+        let old = model.take_jobs().pop().expect("inbox").run();
+        model.go(Screen::Detail);
+        model.act(Action::Accept);
+        let act = model.take_jobs().pop().expect("act").run();
+        model.apply(act);
+        model.apply(old);
+        assert!(
+            !matches!(model.inbox(), Load::Failed(_)),
+            "the old Buzón is dropped"
+        );
+    }
+
+    #[test]
+    fn the_answer_of_an_action_shows_only_on_its_message() {
+        let mut model = on_detail();
+        model.act(Action::Ack);
+        let act = model.take_jobs().pop().expect("act");
+        assert!(model.acting_here());
+        model.open("02");
+        model.take_jobs();
+        assert!(model.acting() && !model.acting_here());
+        model.apply(act.run());
+        assert!(
+            model.action().is_none(),
+            "the answer for 01 is not shown on 02"
+        );
+        model.open("01");
+        assert!(matches!(model.action(), Some(Load::Idle)));
+    }
+
+    #[test]
+    fn a_confirmation_waits_and_anything_else_cancels_it() {
+        let mut model = on_detail();
+        let now = Instant::now();
+        model.confirm(ActionKind::Close, now);
+        assert_eq!(model.confirming(), Some(ActionKind::Close));
+        assert!(
+            model.take_jobs().is_empty(),
+            "the first click launches nothing"
+        );
+        model.confirm(ActionKind::Withdraw, now);
+        assert_eq!(model.confirming(), Some(ActionKind::Withdraw));
+        model.reload();
+        assert_eq!(model.confirming(), None);
+        model.take_jobs();
+        model.confirm(ActionKind::Reject, now);
+        model.open("02");
+        assert_eq!(model.confirming(), None);
+        model.take_jobs();
+        model.detail = Load::Ready(message(Channel::Request, Status::Open));
+        model.confirm(ActionKind::Close, now);
+        model.close_detail();
+        assert_eq!(model.confirming(), None, "leaving the detail cancels it");
+        model.take_jobs();
+        model.confirm(ActionKind::Close, now);
+        model.act(Action::Ack);
+        assert_eq!(model.confirming(), None);
+        model.confirm(ActionKind::Close, now);
+        assert_eq!(
+            model.confirming(),
+            None,
+            "no confirmation while an action runs"
+        );
+    }
+
+    #[test]
+    fn a_second_click_too_soon_is_ignored() {
+        let mut model = on_detail();
+        let first = Instant::now();
+        model.confirm(ActionKind::Close, first);
+        model.confirmed(ActionKind::Close, Action::Close, first);
+        model.confirmed(
+            ActionKind::Close,
+            Action::Close,
+            first + CONFIRM_DELAY - Duration::from_millis(1),
+        );
+        assert!(
+            model.take_jobs().is_empty(),
+            "a double tap launches nothing"
+        );
+        assert_eq!(model.confirming(), Some(ActionKind::Close), "still pending");
+        model.confirmed(
+            ActionKind::Withdraw,
+            Action::Withdraw,
+            first + CONFIRM_DELAY,
+        );
+        assert!(model.take_jobs().is_empty(), "only the pending action goes");
+        model.confirmed(ActionKind::Close, Action::Close, first + CONFIRM_DELAY);
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            jobs[0].request,
+            Request::Act {
+                repo: "acme/dest".into(),
+                id: "01".into(),
+                action: Action::Close,
+            }
+        );
+        assert_eq!(model.confirming(), None);
+    }
+}

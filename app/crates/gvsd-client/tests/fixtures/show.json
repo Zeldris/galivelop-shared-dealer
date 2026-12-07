@@ -1,0 +1,58 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000001",
+  "short": "P-000001",
+  "channel": "request",
+  "status": "seen",
+  "from": "acme/galivelop-grun",
+  "title": "Need a contract",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [
+    {
+      "repo": "acme/gart",
+      "actor": "agent",
+      "at": "2000-01-01T00:00:00.000Z",
+      "text": "Working on it"
+    }
+  ],
+  "request_type": "contrato",
+  "to": "acme/gart",
+  "body": "The fields of the contract.",
+  "events": [
+    {
+      "id": "00000000000000000000000002",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-grun",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000003",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000004",
+      "applied": true,
+      "event": "reply",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      },
+      "text": "Working on it"
+    }
+  ]
+}

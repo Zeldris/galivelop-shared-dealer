@@ -354,3 +354,75 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) alta con gvsd repo add de zeldris/galivelop-workflow y zeldris/galivelop-artifacts; Petición 'integracion' al flujo (clave en gw.json + gancho, texto de ddd §Enganche) y Petición 'alta' a gart (namespace gvsd con los esquemas de gvsd/schemas/)
 - Answer: a
 - Answered: 2026-12-06
+
+## Q-40
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: H5: ¿compilo la app en la Deck dentro de la box gvade-build del ADE? a) sí, la misma; b) una box propia gvsd-build
+- Recommendation: a) reutilizar gvade-build (mismas dependencias de Freya; nada nuevo que crear)
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-41
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: H5: ¿idioma de la interfaz de la app? a) solo español en la v0.1; b) español e inglés desde ya
+- Recommendation: a) español, con los textos en un módulo strings.rs para traducir después
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-42
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: H5: Aceptación y Rechazo desde la app: ¿las marca como decisión de la persona (actor person) sin confirmar nada más que el botón? a) sí; b) con un diálogo de confirmación antes
+- Recommendation: a) sí: la app las escribe con --person --via gvsd-app; es la vía prevista en ddd §7 para la persona
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-43
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Traducir en la app los valores de Canal, estado, acción y evento que da la CLI (p. ej. seen → «visto»)? a) no, tal cual en la v0.1; b) sí, con una tabla de textos en strings.rs
+- Recommendation: a) dejarlos como los da la CLI en la v0.1: traducirlos es empezar a interpretar sus valores
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-44
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Retirar, Rechazar y Cerrar piden confirmación en la app? a) un segundo clic «¿Seguro?» en las tres; b) un solo clic en la v0.1, la CLI ya rechaza lo que no vale
+- Recommendation: a: las tres son irreversibles y se suben al Repo de datos compartido; en la Deck un toque sin querer es fácil
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-45
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: Acento de GVSD (el Portal le puso el celeste de la casa, #1aa6df, pendiente de confirmar): a) tono propio en un hueco libre de la familia; b) confirmar #1aa6df
+- Recommendation: a: el celeste #1aa6df es el del Portal y GVSD no se distinguiría; un tono propio en un hueco libre del matiz, como el petróleo del ADE
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-46
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Cuándo se aplica la marca (docs/marca.md y tokens) a la app? a) ahora, en H5, antes del PR; b) pendiente para la v0.2
+- Recommendation: a: ahora, en H5 antes del PR, con el arreglo de las columnas recortadas de Mensajes
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-47
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: Tono del acento de GVSD (Q-45 a; los dos cumplen 4,5:1 en todos los fondos): a) azul acero, matiz 248, vivo #4391d7, hondo #2577bb (entre el celeste del Portal 233 y Workflow 263); b) jade, matiz 174, vivo #0ca387, hondo #08836c (entre Client Catcher 156 y Developer 189)
+- Recommendation: a: azul del hueco Portal–Workflow; queda lejos de los verdes de estado (hecho, ok-texto) y del teal de Developer, con el que el jade casi se confunde (#0E9A93 frente a #0ca387)
+- Answer: a
+- Answered: 2026-12-07
