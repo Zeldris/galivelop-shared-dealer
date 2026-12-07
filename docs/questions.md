@@ -399,3 +399,21 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: las tres son irreversibles y se suben al Repo de datos compartido; en la Deck un toque sin querer es fácil
 - Answer: a
 - Answered: 2026-12-07
+
+## Q-45
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: Acento de GVSD (el Portal le puso el celeste de la casa, #1aa6df, pendiente de confirmar): a) tono propio en un hueco libre de la familia; b) confirmar #1aa6df
+- Recommendation: a: el celeste #1aa6df es el del Portal y GVSD no se distinguiría; un tono propio en un hueco libre del matiz, como el petróleo del ADE
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-46
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Cuándo se aplica la marca (docs/marca.md y tokens) a la app? a) ahora, en H5, antes del PR; b) pendiente para la v0.2
+- Recommendation: a: ahora, en H5 antes del PR, con el arreglo de las columnas recortadas de Mensajes
+- Answer: a
+- Answered: 2026-12-07
