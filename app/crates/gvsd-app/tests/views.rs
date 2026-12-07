@@ -1,0 +1,341 @@
+//! The read views, headless, over a fake client that answers with the fixtures of `gvsd-client`.
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use freya::prelude::*;
+use freya_testing::prelude::*;
+use gvsd_app::state::StateFile;
+use gvsd_app::{Client, strings};
+use gvsd_client::{
+    CallError, ErrorAnswer, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer,
+};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+fn fixture(name: &str) -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../gvsd-client/tests/fixtures")
+        .join(name);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).expect("a fixture is JSON")
+}
+
+/// The fake `gvsd`: the fixtures, `stale` when asked, the error of `error-not-allowed.json` for `fail`, and
+/// the calls it got.
+#[derive(Default)]
+struct Fake {
+    stale: bool,
+    fail: Vec<&'static str>,
+    show: Option<Value>,
+    calls: Mutex<Vec<String>>,
+}
+
+impl Fake {
+    fn answer<T: DeserializeOwned>(
+        &self,
+        call: &'static str,
+        said: String,
+        name: &str,
+    ) -> Result<T, CallError> {
+        self.calls.lock().expect("calls").push(said);
+        if self.fail.contains(&call) {
+            let answer: ErrorAnswer =
+                serde_json::from_value(fixture("error-not-allowed.json")).expect("an error");
+            return Err(CallError::Cli(answer.error));
+        }
+        let mut value = match (call, &self.show) {
+            ("show", Some(show)) => show.clone(),
+            _ => fixture(name),
+        };
+        if self.stale {
+            value["stale"] = Value::Bool(true);
+        }
+        Ok(serde_json::from_value(value).expect("the fixture reads"))
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().expect("calls").clone()
+    }
+}
+
+impl Gvsd for Fake {
+    fn repo_list(&self) -> Result<Repos, CallError> {
+        self.answer("repos", "repo list".into(), "repos.json")
+    }
+    fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
+        self.answer("inbox", format!("inbox {repo}"), "inbox.json")
+    }
+    fn list(&self, filters: &ListFilters) -> Result<MessageList, CallError> {
+        self.answer("list", format!("list {filters:?}"), "list.json")
+    }
+    fn show(&self, id: &str) -> Result<Message, CallError> {
+        self.answer("show", format!("show {id}"), "show.json")
+    }
+    fn ack(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+        unreachable!("no writes in the read views")
+    }
+    fn accept(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+        unreachable!("no writes in the read views")
+    }
+    fn reject(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+        unreachable!("no writes in the read views")
+    }
+    fn close(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+        unreachable!("no writes in the read views")
+    }
+    fn withdraw(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+        unreachable!("no writes in the read views")
+    }
+    fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+        unreachable!("no writes in the read views")
+    }
+}
+
+/// A temporary folder for the state file, removed at the end.
+struct Place(PathBuf);
+
+impl Place {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temporary folder");
+        Self(dir)
+    }
+
+    fn state(&self) -> StateFile {
+        StateFile::new(self.0.join("gvsd-app").join("state.json"))
+    }
+
+    fn remember(&self, repo: &str) {
+        let file = self.state();
+        std::fs::create_dir_all(file.path().parent().expect("a folder")).expect("the folder");
+        std::fs::write(file.path(), format!("{{\"repo\": \"{repo}\"}}")).expect("writes");
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn start(fake: Arc<Fake>, place: &Place) -> TestingRunner {
+    let app = gvsd_app::app(Client::Ready(fake), Some(place.state()));
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+fn shows(runner: &TestingRunner, text: &str) -> bool {
+    !runner
+        .find_many(|_, element| {
+            Label::try_downcast(element)
+                .filter(|label| label.text == text)
+                .map(|_| ())
+        })
+        .is_empty()
+}
+
+/// Runs the interface until `text` shows, for at most ten seconds.
+fn wait_for(runner: &mut TestingRunner, text: &str) {
+    let started = Instant::now();
+    while !shows(runner, text) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {text:?}"
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    runner.sync_and_update();
+}
+
+/// Clicks the element named `name` for assistive technology.
+fn click(runner: &mut TestingRunner, name: &str) {
+    let found = runner.find_many(|node, element| {
+        (element.accessibility().builder.label() == Some(name)).then(|| {
+            let area = node.layout().area;
+            (
+                f64::from((area.min_x() + area.max_x()) / 2.),
+                f64::from((area.min_y() + area.max_y()) / 2.),
+            )
+        })
+    });
+    assert_eq!(found.len(), 1, "{name:?}: {found:?}");
+    runner.move_cursor(found[0]);
+    runner.click_cursor(found[0]);
+    runner.poll(Duration::from_millis(5), Duration::from_millis(50));
+    runner.sync_and_update();
+}
+
+#[test]
+fn without_a_remembered_repo_it_shows_the_repos() {
+    let place = Place::new("repos");
+    let mut runner = start(Arc::new(Fake::default()), &place);
+    assert!(shows(&runner, strings::NO_REPO));
+    wait_for(&mut runner, "acme/gart");
+    assert!(shows(&runner, "acme/galivelop-grun"));
+    assert!(!shows(&runner, strings::STALE));
+}
+
+#[test]
+fn choosing_a_repo_remembers_it_and_shows_its_inbox() {
+    let place = Place::new("choose");
+    let fake = Arc::new(Fake::default());
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "acme/gart");
+    click(&mut runner, &strings::choose_repo("acme/gart"));
+    assert_eq!(place.state().load().repo.as_deref(), Some("acme/gart"));
+    wait_for(&mut runner, "Need a contract");
+    assert!(shows(&runner, &strings::inbox_of("acme/gart")));
+    assert!(shows(&runner, &strings::acting("acme/gart")));
+    // One item per line: short, Canal, Origen, title, status, pending action.
+    for text in [
+        "P-000001",
+        "request",
+        "acme/galivelop-grun",
+        "seen",
+        "decide",
+        "A-000005",
+        "ack",
+    ] {
+        assert!(shows(&runner, text), "{text:?} missing");
+    }
+    assert!(
+        fake.calls().contains(&"inbox acme/gart".to_owned()),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn a_remembered_repo_opens_its_inbox() {
+    let place = Place::new("remembered");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake::default());
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    assert!(shows(&runner, &strings::inbox_of("acme/gart")));
+    assert!(fake.calls().contains(&"inbox acme/gart".to_owned()));
+}
+
+#[test]
+fn a_stale_answer_says_so_in_the_heading() {
+    let place = Place::new("stale");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake {
+        stale: true,
+        ..Fake::default()
+    });
+    let mut runner = start(fake, &place);
+    wait_for(&mut runner, "Need a contract");
+    assert!(shows(&runner, strings::STALE));
+}
+
+#[test]
+fn an_error_of_the_cli_shows_its_code_and_reason() {
+    let place = Place::new("error");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake {
+        fail: vec!["inbox"],
+        ..Fake::default()
+    });
+    let mut runner = start(fake, &place);
+    wait_for(&mut runner, &strings::error_code("not_allowed"));
+    assert!(shows(&runner, &strings::error_reason("wrong_repo")));
+    assert!(!shows(&runner, "Need a contract"));
+}
+
+#[test]
+fn the_messages_list_and_its_filters() {
+    let place = Place::new("messages");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake::default());
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    assert!(shows(&runner, "published"));
+    click(&mut runner, &strings::filter_channel(strings::FILTER_ANY));
+    wait_for(&mut runner, &strings::filter_channel("request"));
+    click(&mut runner, strings::SHOW_CLOSED);
+    wait_for(&mut runner, strings::HIDE_CLOSED);
+    let calls = fake.calls();
+    let wanted = format!(
+        "list {:?}",
+        ListFilters {
+            channel: Some("request".into()),
+            all: true,
+            ..ListFilters::default()
+        }
+    );
+    assert!(calls.contains(&wanted), "{calls:?}");
+}
+
+#[test]
+fn the_detail_shows_header_body_delivery_wait_thread_and_events() {
+    let place = Place::new("detail");
+    place.remember("acme/gart");
+    let mut show = fixture("show.json");
+    show["delivery"] = serde_json::json!({"version": "0.4.0"});
+    show["wait"] = serde_json::json!({"repo": "acme/gart", "version": "0.4.0", "met": false});
+    show["events"]
+        .as_array_mut()
+        .expect("events")
+        .push(serde_json::json!({"applied": false, "reason": "after_close", "event": "ack"}));
+    let fake = Arc::new(Fake {
+        show: Some(show),
+        ..Fake::default()
+    });
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, "The fields of the contract.");
+    assert!(shows(&runner, "P-000001 · Need a contract"));
+    assert!(shows(
+        &runner,
+        &strings::route("acme/galivelop-grun", Some("acme/gart"))
+    ));
+    assert!(shows(
+        &runner,
+        &strings::delivery(None, Some("0.4.0"), None)
+    ));
+    assert!(shows(&runner, &strings::wait("acme/gart", "0.4.0", false)));
+    assert!(shows(&runner, "Working on it"));
+    assert!(shows(&runner, strings::APPLIED));
+    assert!(shows(&runner, &strings::ignored(Some("after_close"))));
+    assert!(
+        fake.calls()
+            .contains(&"show 00000000000000000000000001".to_owned())
+    );
+    click(&mut runner, strings::BACK);
+    wait_for(&mut runner, &strings::inbox_of("acme/gart"));
+}
+
+#[test]
+fn without_gvsd_it_says_how_to_install_it() {
+    let app = gvsd_app::app(Client::Missing("gvsd".into()), None);
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    assert!(shows(&runner, strings::MISSING_TITLE));
+    assert!(shows(&runner, &strings::missing_program("gvsd")));
+    assert!(shows(&runner, strings::MISSING_HOW));
+}
+
+#[test]
+fn finds_a_program_by_path_or_on_the_path() {
+    let place = Place::new("find");
+    let program = place.0.join("gvsd");
+    std::fs::write(&program, "").expect("writes");
+    assert!(gvsd_app::find_program(&program, None));
+    assert!(gvsd_app::find_program(
+        Path::new("gvsd"),
+        Some(place.0.as_os_str())
+    ));
+    assert!(!gvsd_app::find_program(
+        Path::new("gvsd-nowhere"),
+        Some(place.0.as_os_str())
+    ));
+    assert!(!gvsd_app::find_program(&place.0.join("missing"), None));
+}
