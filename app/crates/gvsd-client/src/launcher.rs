@@ -1,7 +1,9 @@
 //! Runs `gvsd … --json` (h5-app.md §Llamar a `gvsd`): one blocking call per command, with a time limit.
 //!
 //! No async runtime: the UI calls this from a thread (`blocking::unblock`). Every call carries `--json` and
-//! `--via gvsd-app`, and `--repo` when the command acts as a repo (the app does not run inside one).
+//! `--via gvsd-app`, and `--repo` when the command acts as a repo (the app does not run inside one). The options go
+//! first (a free value as `--option=<value>`) and the positionals after `--`, so a text that starts with `-` is never
+//! read as an option. The child runs in the temporary folder of the system, outside any repo.
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Read;
@@ -25,6 +27,10 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(90);
 /// How much of the end of stderr a failure keeps.
 pub const STDERR_TAIL: usize = 4096;
 const POLL: Duration = Duration::from_millis(20);
+/// How long a call past its limit has, after `SIGINT`, before its group is killed. `gvsd` runs each git in a session
+/// of its own (out of reach of a signal to its group) and, on `KeyboardInterrupt`, kills it and waits up to
+/// `_REAP_SECONDS` (5 s, `gvsd/git.py`) for its output: 5 s plus a margin for Python to unwind.
+pub const INTERRUPT_GRACE: Duration = Duration::from_secs(7);
 
 /// The filters of `list`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -169,26 +175,40 @@ impl Launcher {
         self.timeout
     }
 
-    /// The arguments of a call: the command, then `--json`, `--via gvsd-app` and `--repo` if it acts as one.
-    pub fn arguments(command: &[&str], repo: Option<&str>) -> Vec<OsString> {
+    /// The arguments of a call: the command, `--json`, `--via gvsd-app`, `--repo` if it acts as one, the other
+    /// `options` (each one word: `--person`, `--reason=<text>`) and then `--` and the `positionals`.
+    pub fn arguments(
+        command: &[&str],
+        repo: Option<&str>,
+        options: &[String],
+        positionals: &[&str],
+    ) -> Vec<OsString> {
         let mut args: Vec<OsString> = command.iter().map(OsString::from).collect();
         args.extend(["--json", "--via", VIA].map(OsString::from));
         if let Some(repo) = repo {
             args.extend(["--repo", repo].map(OsString::from));
         }
+        args.extend(options.iter().map(OsString::from));
+        if !positionals.is_empty() {
+            args.push("--".into());
+            args.extend(positionals.iter().map(OsString::from));
+        }
         args
     }
 
-    /// Runs one command and reads its document.
+    /// Runs one command and reads its document, which must be of `kind` when given (the answer of a write has none).
     pub fn call<T: DeserializeOwned>(
         &self,
         command: &[&str],
         repo: Option<&str>,
+        options: &[String],
+        positionals: &[&str],
+        kind: Option<&str>,
     ) -> Result<T, CallError> {
-        let ran = self.run(&Self::arguments(command, repo))?;
+        let ran = self.run(&Self::arguments(command, repo, options, positionals))?;
         match ran.status.code() {
-            Some(0) => serde_json::from_slice(&ran.stdout).map_err(|error| CallError::BadOutput {
-                error: error.to_string(),
+            Some(0) => read_document(&ran.stdout, kind).map_err(|error| CallError::BadOutput {
+                error,
                 stderr: ran.stderr,
             }),
             Some(1) => match serde_json::from_slice::<ErrorAnswer>(&ran.stdout) {
@@ -211,10 +231,12 @@ impl Launcher {
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::piped())
+            // Not where the app was opened: gvsd reads the `origin` of its folder (data repo, waits).
+            .current_dir(std::env::temp_dir());
         #[cfg(unix)]
         {
-            // Its own process group, so a timeout also ends the git processes it started.
+            // Its own process group, so a timeout reaches gvsd and whatever it started in that group.
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
@@ -266,15 +288,15 @@ impl Default for Launcher {
 
 impl Gvsd for Launcher {
     fn repo_list(&self) -> Result<Repos, CallError> {
-        self.call(&["repo", "list"], None)
+        self.call(&["repo", "list"], None, &[], &[], Some(REPOS))
     }
 
     fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
-        self.call(&["inbox"], Some(repo))
+        self.call(&["inbox"], Some(repo), &[], &[], Some(INBOX))
     }
 
     fn list(&self, filters: &ListFilters) -> Result<MessageList, CallError> {
-        let mut command = vec!["list"];
+        let mut options = Vec::new();
         for (option, value) in [
             ("--channel", &filters.channel),
             ("--status", &filters.status),
@@ -282,36 +304,35 @@ impl Gvsd for Launcher {
             ("--to", &filters.to),
         ] {
             if let Some(value) = value {
-                command.extend([option, value.as_str()]);
+                options.push(format!("{option}={value}"));
             }
         }
         if filters.all {
-            command.push("--all");
+            options.push("--all".into());
         }
-        self.call(&command, None)
+        self.call(&["list"], None, &options, &[], Some(LIST))
     }
 
     fn show(&self, id: &str) -> Result<Message, CallError> {
-        self.call(&["show", id], None)
+        self.call(&["show"], None, &[], &[id], Some(MESSAGE))
     }
 
     fn ack(&self, repo: &str, id: &str) -> Result<WriteAnswer, CallError> {
-        self.call(&["ack", id], Some(repo))
+        self.call(&["ack"], Some(repo), &[], &[id], None)
     }
 
     fn accept(&self, repo: &str, id: &str) -> Result<WriteAnswer, CallError> {
-        self.call(&["accept", id, "--person"], Some(repo))
+        self.call(&["accept"], Some(repo), &[PERSON.into()], &[id], None)
     }
 
     fn reject(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
-        self.call(
-            &with_reason(&["reject", id, "--person"], reason),
-            Some(repo),
-        )
+        let options = with_reason(vec![PERSON.into()], reason);
+        self.call(&["reject"], Some(repo), &options, &[id], None)
     }
 
     fn close(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
-        self.call(&with_reason(&["close", id], reason), Some(repo))
+        let options = with_reason(Vec::new(), reason);
+        self.call(&["close"], Some(repo), &options, &[id], None)
     }
 
     fn withdraw(
@@ -320,13 +341,20 @@ impl Gvsd for Launcher {
         id: &str,
         reason: Option<&str>,
     ) -> Result<WriteAnswer, CallError> {
-        self.call(&with_reason(&["withdraw", id], reason), Some(repo))
+        let options = with_reason(Vec::new(), reason);
+        self.call(&["withdraw"], Some(repo), &options, &[id], None)
     }
 
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError> {
-        self.call(&["reply", id, text], Some(repo))
+        self.call(&["reply"], Some(repo), &[], &[id, text], None)
     }
 }
+
+const PERSON: &str = "--person";
+const REPOS: &str = "gvsd.repos/1";
+const INBOX: &str = "gvsd.inbox/1";
+const LIST: &str = "gvsd.list/1";
+const MESSAGE: &str = "gvsd.message/1";
 
 /// What a finished process left.
 struct Ran {
@@ -335,12 +363,30 @@ struct Ran {
     stderr: String,
 }
 
-fn with_reason<'a>(command: &[&'a str], reason: Option<&'a str>) -> Vec<&'a str> {
-    let mut command = command.to_vec();
+/// `--reason=<text>` in one word: a reason that starts with `-` stays its value.
+fn with_reason(mut options: Vec<String>, reason: Option<&str>) -> Vec<String> {
     if let Some(reason) = reason {
-        command.extend(["--reason", reason]);
+        options.push(format!("--reason={reason}"));
     }
-    command
+    options
+}
+
+/// The document of `stdout`, after checking its `kind` (a newer contract is not read as this one).
+fn read_document<T: DeserializeOwned>(stdout: &[u8], kind: Option<&str>) -> Result<T, String> {
+    #[derive(serde::Deserialize)]
+    struct Kind {
+        kind: Option<serde_json::Value>,
+    }
+    if let Some(expected) = kind {
+        let found = serde_json::from_slice::<Kind>(stdout)
+            .map_err(|error| format!("invalid JSON: {error}"))?
+            .kind;
+        if found.as_ref().and_then(|kind| kind.as_str()) != Some(expected) {
+            let found = found.map_or_else(|| "none".to_string(), |kind| kind.to_string());
+            return Err(format!("expected kind {expected}, got {found}"));
+        }
+    }
+    serde_json::from_slice(stdout).map_err(|error| format!("invalid JSON: {error}"))
 }
 
 /// Waits for the child until `deadline`; `None` if it is still running then.
@@ -356,20 +402,30 @@ fn wait_until(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
     }
 }
 
-/// Kills the child and, on Unix, its process group.
+/// Ends a call past its limit. On Unix, `SIGINT` to its group first: gvsd gets a `KeyboardInterrupt` and kills the
+/// git processes it started in sessions of their own, which no signal to the group reaches (a `SIGKILL` would leave
+/// them running). After `INTERRUPT_GRACE`, or as soon as gvsd ends, `SIGKILL` to the group for what is left.
+/// A gvsd started with `SIGINT` ignored gets no `KeyboardInterrupt`: then only the `SIGKILL` arrives.
 fn kill(child: &mut Child) {
     #[cfg(unix)]
     {
-        // No libc: the `kill` of the system ends the whole group (`-pid`).
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        signal_group(child, "-INT");
+        let _ = wait_until(child, Instant::now() + INTERRUPT_GRACE);
+        signal_group(child, "-KILL");
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Sends `signal` to the process group of the child (no libc: the `kill` of the system, `-pid` is the group).
+#[cfg(unix)]
+fn signal_group(child: &Child, signal: &str) {
+    let _ = Command::new("kill")
+        .args([signal, "--", &format!("-{}", child.id())])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Reads `stderr` to the end, keeping only its last `STDERR_TAIL` bytes in `tail`.
@@ -401,19 +457,26 @@ mod tests {
 
     #[test]
     fn every_call_carries_json_and_via_and_the_repo_when_it_acts() {
-        let args = Launcher::arguments(&["ack", "P-000001"], Some("acme/gart"));
+        let args = Launcher::arguments(
+            &["reject"],
+            Some("acme/gart"),
+            &["--person".into()],
+            &["P-000001"],
+        );
         let expected = [
-            "ack",
-            "P-000001",
+            "reject",
             "--json",
             "--via",
             "gvsd-app",
             "--repo",
             "acme/gart",
+            "--person",
+            "--",
+            "P-000001",
         ];
         assert_eq!(args, expected.map(OsString::from));
         assert_eq!(
-            Launcher::arguments(&["repo", "list"], None),
+            Launcher::arguments(&["repo", "list"], None, &[], &[]),
             ["repo", "list", "--json", "--via", "gvsd-app"].map(OsString::from)
         );
     }

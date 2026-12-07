@@ -29,7 +29,7 @@ if command -v cargo >/dev/null 2>&1; then
 fi
 
 if command -v distrobox >/dev/null 2>&1 && distrobox list 2>/dev/null | grep -qE '\|[[:space:]]*gvade-build[[:space:]]*\|'; then
-    quoted=$(printf '%q ' "$@")
+    quoted=${*:+$(printf '%q ' "$@")}
     # The box does not inherit TMPDIR from here.
     tmp=${own_tmp:+"export TMPDIR=$(printf '%q' "$own_tmp") && "}
     run distrobox enter gvade-build -- bash -lc "${tmp}cd $(printf '%q' "$app_dir") && cargo ${quoted}"

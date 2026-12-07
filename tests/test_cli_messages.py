@@ -401,6 +401,21 @@ class TransitionsTest(MessagesTestCase):
         self.assertEqual([reply.text for reply in self.result().messages[message].replies],
                          ["From a file", "From stdin"])
 
+    def test_text_that_looks_like_an_option_goes_after_the_separator(self):
+        """Lo que hace la app (h5-app.md §Llamar a `gvsd`): opciones primero, `--reason=<texto>` y `--` antes de los
+        posicionales, así que un texto que empieza por `-` llega tal cual y no se lee como opción."""
+        message = self.send()["message"]
+        for args in (["reply", "--json", "--via", "gvsd-app", "--", message, "--help"],
+                     ["reply", "--json", "--", message, "--text-file=/etc/hostname"],
+                     ["withdraw", "--json", "--reason=-nope", "--", message]):
+            code, out, err = self.run_cli(*args, cwd=self.grun)
+            self.assertEqual((code, err), (0, ""), out)
+            self.assertEqual(json.loads(out)["message"], message)
+        replies = self.result().messages[message].replies
+        self.assertEqual([reply.text for reply in replies], ["--help", "--text-file=/etc/hostname"])
+        withdraw = [event for event in self.events() if event["event"] == "withdraw"]
+        self.assertEqual([event["data"]["reason"] for event in withdraw], ["-nope"])
+
     def test_reply_arguments(self):
         message = self.send()["message"]
         (self.grun / "reply.md").write_text("x", encoding="utf-8")

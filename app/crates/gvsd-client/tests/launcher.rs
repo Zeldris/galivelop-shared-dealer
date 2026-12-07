@@ -24,7 +24,7 @@ fn script() -> &'static Path {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).expect("the folder of the fakes");
         let script = folder.join("fake-gvsd");
-        let text = "#!/bin/sh\nFOLDER=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$FOLDER/args\"\n. \"$FOLDER/body\"\n";
+        let text = "#!/bin/sh\nFOLDER=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$FOLDER/args\"\npwd -P > \"$FOLDER/cwd\"\n. \"$FOLDER/body\"\n";
         fs::write(&script, text).expect("the script");
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
         script
@@ -54,6 +54,11 @@ impl Fake {
 
     fn launcher(&self) -> Launcher {
         Launcher::new(self.folder.join("gvsd")).with_timeout(Duration::from_secs(10))
+    }
+
+    fn cwd(&self) -> PathBuf {
+        let text = fs::read_to_string(self.folder.join("cwd")).expect("the fake ran");
+        PathBuf::from(text.trim_end())
     }
 
     fn args(&self) -> Vec<String> {
@@ -106,10 +111,80 @@ fn broken_json_is_an_error_of_the_app_with_the_tail_of_stderr() {
     );
     let failed = fake.launcher().show("P-000001").expect_err("broken");
     assert!(
-        matches!(&failed, CallError::BadOutput { stderr, .. } if stderr.contains("Traceback: boom")),
+        matches!(&failed, CallError::BadOutput { error, stderr }
+            if error.starts_with("invalid JSON") && stderr.contains("Traceback: boom")),
         "{failed:?}"
     );
     assert_eq!(failed.code(), "bad_output");
+}
+
+#[test]
+fn a_document_of_another_kind_is_an_error_of_the_app() {
+    let newer = fixture("list.json").replacen("gvsd.list/1", "gvsd.list/2", 1);
+    let fake = Fake::answering("kind", &newer, 0);
+    let failed = fake
+        .launcher()
+        .list(&ListFilters::default())
+        .expect_err("another kind");
+    assert!(
+        matches!(&failed, CallError::BadOutput { error, .. }
+            if error == "expected kind gvsd.list/1, got \"gvsd.list/2\""),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn the_child_runs_outside_the_folder_of_the_app() {
+    let fake = Fake::answering("cwd", &fixture("repos.json"), 0);
+    fake.launcher().repo_list().expect("the repos");
+    let ours = std::env::current_dir()
+        .and_then(|dir| dir.canonicalize())
+        .expect("the folder of the test");
+    let temporary = std::env::temp_dir()
+        .canonicalize()
+        .expect("the temporary folder");
+    assert_ne!(fake.cwd(), ours);
+    assert_eq!(fake.cwd(), temporary);
+}
+
+#[test]
+fn texts_that_start_with_a_dash_stay_texts() {
+    let fake = Fake::answering("dash", WRITE, 0);
+    let launcher = fake.launcher();
+    launcher
+        .reply("acme/gart", "P-00000a", "--help")
+        .expect("replied");
+    assert_eq!(
+        fake.args(),
+        [
+            "reply",
+            "--json",
+            "--via",
+            "gvsd-app",
+            "--repo",
+            "acme/gart",
+            "--",
+            "P-00000a",
+            "--help"
+        ]
+    );
+    launcher
+        .withdraw("acme/gart", "-x", Some("-nope"))
+        .expect("withdrawn");
+    assert_eq!(
+        fake.args(),
+        [
+            "withdraw",
+            "--json",
+            "--via",
+            "gvsd-app",
+            "--repo",
+            "acme/gart",
+            "--reason=-nope",
+            "--",
+            "-x"
+        ]
+    );
 }
 
 #[test]
@@ -128,7 +203,8 @@ fn a_missing_binary_does_not_start() {
     let launcher = Launcher::new("/nonexistent/gvsd-for-the-test");
     let failed = launcher.repo_list().expect_err("no binary");
     assert!(
-        matches!(&failed, CallError::NotStarted { program, .. } if program == "/nonexistent/gvsd-for-the-test"),
+        matches!(&failed, CallError::NotStarted { program, error }
+            if program == "/nonexistent/gvsd-for-the-test" && error.contains("No such file or directory")),
         "{failed:?}"
     );
     assert_eq!(failed.code(), "not_started");
@@ -148,11 +224,13 @@ fn another_exit_code_is_an_error_of_the_app_with_the_tail_of_stderr() {
 }
 
 #[test]
-fn a_call_past_its_limit_is_killed_with_its_children() {
-    // `sleep` is a child of the script, like the git processes of `gvsd`: the whole group is killed.
+fn a_call_past_its_limit_is_interrupted_so_it_ends_its_children() {
+    // Like `gvsd/git.py`: the child runs in a session of its own, out of reach of a signal to the group, and the
+    // fake kills it on SIGINT (gvsd's `KeyboardInterrupt`). A plain SIGKILL to the group would leave it running.
     let fake = Fake::new(
         "slow",
-        "sleep 30 &\necho $! > \"$FOLDER/child\"\necho 'refreshing' >&2\nwait\necho '{}'",
+        "setsid sleep 30 &\nCHILD=$!\necho $CHILD > \"$FOLDER/child\"\n\
+         trap 'kill $CHILD; exit 130' INT\necho 'refreshing' >&2\nwait\necho '{}'",
     );
     let started = Instant::now();
     let failed = fake
@@ -199,45 +277,54 @@ fn the_writes_pass_the_repo_and_the_person() {
     let launcher = fake.launcher();
     let answer = launcher.accept("acme/gart", "P-00000a").expect("accepted");
     assert_eq!(answer.status, Status::Accepted);
-    let tail = ["--json", "--via", "gvsd-app", "--repo", "acme/gart"];
-    let expect = |command: &[&str]| -> Vec<String> {
-        command
-            .iter()
-            .chain(tail.iter())
-            .map(|s| s.to_string())
-            .collect()
+    // The command, the common options, its own options, then `--` and the positionals.
+    let expect = |command: &str, options: &[&str], positionals: &[&str]| -> Vec<String> {
+        [
+            command,
+            "--json",
+            "--via",
+            "gvsd-app",
+            "--repo",
+            "acme/gart",
+        ]
+        .iter()
+        .chain(options)
+        .chain(&["--"])
+        .chain(positionals)
+        .map(|s| s.to_string())
+        .collect()
     };
-    assert_eq!(fake.args(), expect(&["accept", "P-00000a", "--person"]));
+    assert_eq!(fake.args(), expect("accept", &["--person"], &["P-00000a"]));
     launcher
         .reject("acme/gart", "P-00000a", Some("Not now"))
         .expect("rejected");
     assert_eq!(
         fake.args(),
-        expect(&["reject", "P-00000a", "--person", "--reason", "Not now"])
+        expect("reject", &["--person", "--reason=Not now"], &["P-00000a"])
     );
     launcher
         .reject("acme/gart", "P-00000a", None)
         .expect("rejected");
-    assert_eq!(fake.args(), expect(&["reject", "P-00000a", "--person"]));
+    assert_eq!(fake.args(), expect("reject", &["--person"], &["P-00000a"]));
     launcher.ack("acme/gart", "P-00000a").expect("acked");
-    assert_eq!(fake.args(), expect(&["ack", "P-00000a"]));
+    assert_eq!(fake.args(), expect("ack", &[], &["P-00000a"]));
     launcher
         .close("acme/gart", "P-00000a", None)
         .expect("closed");
-    assert_eq!(fake.args(), expect(&["close", "P-00000a"]));
+    assert_eq!(fake.args(), expect("close", &[], &["P-00000a"]));
     launcher
         .withdraw("acme/gart", "P-00000a", Some("Wrong repo"))
         .expect("withdrawn");
     assert_eq!(
         fake.args(),
-        expect(&["withdraw", "P-00000a", "--reason", "Wrong repo"])
+        expect("withdraw", &["--reason=Wrong repo"], &["P-00000a"])
     );
     launcher
         .reply("acme/gart", "P-00000a", "A reply with spaces")
         .expect("replied");
     assert_eq!(
         fake.args(),
-        expect(&["reply", "P-00000a", "A reply with spaces"])
+        expect("reply", &[], &["P-00000a", "A reply with spaces"])
     );
 }
 
@@ -256,25 +343,21 @@ fn the_reads_pass_their_filters_and_no_repo_when_they_do_not_act() {
         fake.args(),
         [
             "list",
-            "--channel",
-            "request",
-            "--status",
-            "seen",
-            "--from",
-            "grun",
-            "--to",
-            "gart",
-            "--all",
             "--json",
             "--via",
-            "gvsd-app"
+            "gvsd-app",
+            "--channel=request",
+            "--status=seen",
+            "--from=grun",
+            "--to=gart",
+            "--all"
         ]
     );
     let fake = Fake::answering("show", &fixture("show.json"), 0);
     fake.launcher().show("P-000001").expect("the message");
     assert_eq!(
         fake.args(),
-        ["show", "P-000001", "--json", "--via", "gvsd-app"]
+        ["show", "--json", "--via", "gvsd-app", "--", "P-000001"]
     );
     let fake = Fake::answering("inbox", &fixture("inbox.json"), 0);
     fake.launcher().inbox("acme/gart").expect("the inbox");

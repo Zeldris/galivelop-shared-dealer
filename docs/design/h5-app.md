@@ -39,11 +39,18 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
 
 - Binario: la variable `GVSD_BIN` o, sin ella, `gvsd` del PATH. Sin él, la app lo dice en una pantalla con cómo
   instalarlo (el primer arranque que lo resuelve es H6).
-- Siempre con `--json`, `--repo <owner/nombre>` (la app no corre dentro de un repo, h3 §El Repo que actúa) y
-  `--via gvsd-app`. `GVSD_VIA` no se usa.
+- Siempre con `--json` y `--via gvsd-app` (`GVSD_VIA` no se usa), y `--repo <owner/nombre>` cuando la orden actúa
+  sobre un Repo (la app no corre dentro de uno, h3 §El Repo que actúa); `repo list`, `list` y `show` no lo llevan.
+- Primero las opciones (las de valor libre como `--reason=<texto>`, en una sola palabra), luego `--` y los
+  posicionales (`id`, el texto de `reply`): un texto que empieza por `-` (`--help`, `--text-file=…`) llega como texto
+  y no como opción.
+- La carpeta de trabajo de `gvsd` es la temporal del sistema, no la de donde se abrió la app: así el `origin` de esa
+  carpeta no cambia el Repo de datos derivado ni las Esperas.
 - Salida 0: el documento del esquema; salida 1: `{"error": {"code", "message", "reason"?}}`. Cualquier otra cosa
   (JSON roto, otro código, el proceso que no arranca) es un error de la app con la cola de stderr.
-- Tope de 90 s por llamada; pasado, se mata el proceso y se enseña `timeout`.
+- Tope de 90 s por llamada; pasado, `SIGINT` al grupo de procesos de `gvsd` (su `KeyboardInterrupt` mata los git que
+  lanzó en sesión propia, fuera del alcance de una señal al grupo), hasta 7 s de margen (`_REAP_SECONDS` de
+  `gvsd/git.py` son 5) y luego `SIGKILL` al grupo; se enseña `timeout`.
 
 ## Contratos
 
