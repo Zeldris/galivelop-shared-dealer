@@ -381,3 +381,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) sí: la app las escribe con --person --via gvsd-app; es la vía prevista en ddd §7 para la persona
 - Answer: a
 - Answered: 2026-12-07
+
+## Q-43
+- Refs: H5
+- Status: open
+- Asked: 2026-12-07
+- Question: ¿Traducir en la app los valores de Canal, estado, acción y evento que da la CLI (p. ej. seen → «visto»)? a) no, tal cual en la v0.1; b) sí, con una tabla de textos en strings.rs
+- Recommendation: a) dejarlos como los da la CLI en la v0.1: traducirlos es empezar a interpretar sus valores
