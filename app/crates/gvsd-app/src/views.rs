@@ -1,4 +1,6 @@
 //! The views: Repos, Buzón, Mensajes and Detalle. They only show what `gvsd --json` gave (in the model).
+use std::time::Instant;
+
 use freya::prelude::*;
 use gvsd_client::contract::{Channel, EventEntry, Status};
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
@@ -608,53 +610,47 @@ impl Component for Actions {
         });
         let idle = !model.read().acting();
         let confirming = model.read().confirming();
-        let act = move |action: Action| {
-            let mut model = model;
-            model.write().act(action)
-        };
-        // Rechazar, Cerrar and Retirar go with a second click: the first one turns the button into «¿Seguro?».
-        let sure = move |kind: ActionKind, text: &'static str, action: Action| {
-            if confirming == Some(kind) {
-                action_button(strings::CONFIRM, idle, move || act(action.clone()))
-            } else {
-                action_button(text, idle, move || {
-                    let mut model = model;
-                    model.write().confirm(kind)
-                })
-            }
-        };
         let mut buttons = rect()
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(SPACING);
         let mut fields = rect().spacing(4.);
-        for kind in &self.kinds {
-            buttons = buttons.child(match kind {
-                ActionKind::Ack => action_button(strings::ACT_ACK, idle, move || act(Action::Ack)),
-                ActionKind::Accept => {
-                    action_button(strings::ACT_ACCEPT, idle, move || act(Action::Accept))
-                }
+        for &kind in &self.kinds {
+            let (text, action, ready) = match kind {
+                ActionKind::Ack => (strings::ACT_ACK, Action::Ack, true),
+                ActionKind::Accept => (strings::ACT_ACCEPT, Action::Accept, true),
                 ActionKind::Reject => {
                     let reason = draft.reason.trim().to_owned();
-                    sure(
-                        ActionKind::Reject,
+                    (
                         strings::ACT_REJECT,
                         Action::Reject((!reason.is_empty()).then_some(reason)),
+                        true,
                     )
                 }
-                ActionKind::Close => sure(ActionKind::Close, strings::ACT_CLOSE, Action::Close),
-                ActionKind::Withdraw => sure(
-                    ActionKind::Withdraw,
-                    strings::ACT_WITHDRAW,
-                    Action::Withdraw,
-                ),
+                ActionKind::Close => (strings::ACT_CLOSE, Action::Close, true),
+                ActionKind::Withdraw => (strings::ACT_WITHDRAW, Action::Withdraw, true),
                 ActionKind::Reply => {
                     let said = draft.reply.clone();
                     let written = !said.trim().is_empty();
-                    action_button(strings::ACT_REPLY, idle && written, move || {
-                        act(Action::Reply(said.clone()))
-                    })
+                    (strings::ACT_REPLY, Action::Reply(said), written)
                 }
+            };
+            let enabled = idle && ready;
+            let mut model = model;
+            // The actions that ask for it go with a second click: the first one turns the button into
+            // «¿Seguro?», which takes a click only after `CONFIRM_DELAY` (Q-44).
+            buttons = buttons.child(if !kind.needs_confirmation() {
+                action_button(text, enabled, move || model.write().act(action.clone()))
+            } else if confirming == Some(kind) {
+                action_button(strings::CONFIRM, enabled, move || {
+                    model
+                        .write()
+                        .confirmed(kind, action.clone(), Instant::now())
+                })
+            } else {
+                action_button(text, enabled, move || {
+                    model.write().confirm(kind, Instant::now())
+                })
             });
             match kind {
                 ActionKind::Reject => {

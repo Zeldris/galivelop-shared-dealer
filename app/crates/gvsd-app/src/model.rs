@@ -5,6 +5,7 @@
 //! to an older call (a reload pressed twice) never overwrites a newer one.
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gvsd_client::contract::{Channel, Status};
 use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer};
@@ -64,6 +65,10 @@ impl ActionKind {
         matches!(self, Self::Reject | Self::Close | Self::Withdraw)
     }
 }
+
+/// The least time between the first click of an action that asks for confirmation and the second one: a
+/// quicker second click (a double tap by mistake on the Deck) is ignored and the confirmation stays pending.
+pub const CONFIRM_DELAY: Duration = Duration::from_millis(500);
 
 /// What the person has written for the actions of a message and not sent yet: it survives the reloads and
 /// a refused action, and goes only when the action that used it goes through.
@@ -238,8 +243,8 @@ pub struct Model {
     /// The drafts of the actions, by message id.
     drafts: HashMap<String, Draft>,
     /// The action of the detail waiting for its second click: opening a message, reloading or any other
-    /// action cancels it.
-    confirming: Option<ActionKind>,
+    /// action cancels it; with the time of its first click.
+    confirming: Option<(ActionKind, Instant)>,
     /// Why the last choice of Repo could not be remembered.
     save_error: Option<String>,
     next_seq: u64,
@@ -359,13 +364,27 @@ impl Model {
 
     /// The action of the detail waiting for its second click, if any.
     pub fn confirming(&self) -> Option<ActionKind> {
-        self.confirming
+        self.confirming.map(|(kind, _)| kind)
     }
 
-    /// Asks for the second click of `kind`, unless an action is running; it replaces the one pending.
-    pub fn confirm(&mut self, kind: ActionKind) {
+    /// Asks for the second click of `kind`, first clicked at `now`, unless an action is running; it replaces
+    /// the one pending.
+    pub fn confirm(&mut self, kind: ActionKind, now: Instant) {
         if !self.acting() {
-            self.confirming = Some(kind);
+            self.confirming = Some((kind, now));
+        }
+    }
+
+    /// The second click of `kind` at `now`: runs `action` if `kind` is the one pending and at least
+    /// [`CONFIRM_DELAY`] has passed since its first click; a quicker one is ignored and it stays pending.
+    pub fn confirmed(&mut self, kind: ActionKind, action: Action, now: Instant) {
+        match self.confirming {
+            Some((pending, since))
+                if pending == kind && now.saturating_duration_since(since) >= CONFIRM_DELAY =>
+            {
+                self.act(action)
+            }
+            _ => {}
         }
     }
 
@@ -476,6 +495,7 @@ impl Model {
 
     /// Leaves the detail for the view it was opened from.
     pub fn close_detail(&mut self) {
+        self.confirming = None;
         self.go(self.back);
     }
 
@@ -865,30 +885,71 @@ mod tests {
     #[test]
     fn a_confirmation_waits_and_anything_else_cancels_it() {
         let mut model = on_detail();
-        model.confirm(ActionKind::Close);
+        let now = Instant::now();
+        model.confirm(ActionKind::Close, now);
         assert_eq!(model.confirming(), Some(ActionKind::Close));
         assert!(
             model.take_jobs().is_empty(),
             "the first click launches nothing"
         );
-        model.confirm(ActionKind::Withdraw);
+        model.confirm(ActionKind::Withdraw, now);
         assert_eq!(model.confirming(), Some(ActionKind::Withdraw));
         model.reload();
         assert_eq!(model.confirming(), None);
         model.take_jobs();
-        model.confirm(ActionKind::Reject);
+        model.confirm(ActionKind::Reject, now);
         model.open("02");
         assert_eq!(model.confirming(), None);
         model.take_jobs();
         model.detail = Load::Ready(message(Channel::Request, Status::Open));
-        model.confirm(ActionKind::Close);
+        model.confirm(ActionKind::Close, now);
+        model.close_detail();
+        assert_eq!(model.confirming(), None, "leaving the detail cancels it");
+        model.take_jobs();
+        model.confirm(ActionKind::Close, now);
         model.act(Action::Ack);
         assert_eq!(model.confirming(), None);
-        model.confirm(ActionKind::Close);
+        model.confirm(ActionKind::Close, now);
         assert_eq!(
             model.confirming(),
             None,
             "no confirmation while an action runs"
         );
+    }
+
+    #[test]
+    fn a_second_click_too_soon_is_ignored() {
+        let mut model = on_detail();
+        let first = Instant::now();
+        model.confirm(ActionKind::Close, first);
+        model.confirmed(ActionKind::Close, Action::Close, first);
+        model.confirmed(
+            ActionKind::Close,
+            Action::Close,
+            first + CONFIRM_DELAY - Duration::from_millis(1),
+        );
+        assert!(
+            model.take_jobs().is_empty(),
+            "a double tap launches nothing"
+        );
+        assert_eq!(model.confirming(), Some(ActionKind::Close), "still pending");
+        model.confirmed(
+            ActionKind::Withdraw,
+            Action::Withdraw,
+            first + CONFIRM_DELAY,
+        );
+        assert!(model.take_jobs().is_empty(), "only the pending action goes");
+        model.confirmed(ActionKind::Close, Action::Close, first + CONFIRM_DELAY);
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            jobs[0].request,
+            Request::Act {
+                repo: "acme/dest".into(),
+                id: "01".into(),
+                action: Action::Close,
+            }
+        );
+        assert_eq!(model.confirming(), None);
     }
 }

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 use freya_testing::prelude::*;
+use gvsd_app::model::{ActionKind, CONFIRM_DELAY};
 use gvsd_app::state::StateFile;
 use gvsd_app::{Client, strings};
 use gvsd_client::{
@@ -407,14 +408,26 @@ fn detail_as(
     (place, fake, runner)
 }
 
-/// Whether the action `button` asks for a second click on «¿Seguro?» before it goes (Q-44).
-fn needs_confirmation(button: &str) -> bool {
-    [
-        strings::ACT_REJECT,
-        strings::ACT_CLOSE,
-        strings::ACT_WITHDRAW,
-    ]
-    .contains(&button)
+/// The action of the button `button`.
+fn kind_of(button: &str) -> ActionKind {
+    match button {
+        strings::ACT_ACK => ActionKind::Ack,
+        strings::ACT_ACCEPT => ActionKind::Accept,
+        strings::ACT_REJECT => ActionKind::Reject,
+        strings::ACT_CLOSE => ActionKind::Close,
+        strings::ACT_WITHDRAW => ActionKind::Withdraw,
+        strings::ACT_REPLY => ActionKind::Reply,
+        other => panic!("not an action: {other:?}"),
+    }
+}
+
+/// Lets the time of `CONFIRM_DELAY` pass, so the next click on «¿Seguro?» counts.
+fn wait_confirm_delay(runner: &mut TestingRunner) {
+    let started = Instant::now();
+    while started.elapsed() < CONFIRM_DELAY + Duration::from_millis(50) {
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    runner.sync_and_update();
 }
 
 /// Clicks the action `button` (after writing `text` in `field`, if any; then «¿Seguro?» if it asks for it) and
@@ -434,7 +447,8 @@ fn act(
         runner.sync_and_update();
     }
     click(&mut runner, button);
-    if needs_confirmation(button) {
+    if kind_of(button).needs_confirmation() {
+        wait_confirm_delay(&mut runner);
         click(&mut runner, strings::CONFIRM);
     }
     wait_call(&mut runner, &fake, call);
@@ -718,6 +732,7 @@ fn withdraw_reject_and_close_ask_for_a_second_click() {
         assert!(writes(&fake).is_empty(), "{button}: {:?}", fake.calls());
         assert!(shows(&runner, strings::CONFIRM), "{button}");
         assert!(!shows(&runner, button), "{button}");
+        wait_confirm_delay(&mut runner);
         click(&mut runner, strings::CONFIRM);
         wait_call(&mut runner, &fake, &call);
         assert_eq!(writes(&fake), vec![call]);
@@ -739,11 +754,28 @@ fn opening_another_message_or_another_action_cancels_the_second_click() {
     assert!(shows(&runner, strings::CONFIRM) && shows(&runner, strings::ACT_CLOSE));
     assert!(!shows(&runner, strings::ACT_WITHDRAW));
     click(&mut runner, strings::BACK);
-    click(&mut runner, &strings::open_message("P-000001"));
+    click(&mut runner, &strings::open_message("A-000005"));
+    wait_call(&mut runner, &fake, "show 00000000000000000000000005");
     wait_for(&mut runner, "The fields of the contract.");
     assert!(!shows(&runner, strings::CONFIRM));
     assert!(shows(&runner, strings::ACT_WITHDRAW));
     assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
+}
+
+#[test]
+fn a_double_tap_does_not_confirm() {
+    let origin = "acme/galivelop-grun";
+    let (_place, fake, mut runner) = detail_as("sure-double", "delivered", origin, Vec::new());
+    click(&mut runner, strings::ACT_CLOSE);
+    click(&mut runner, strings::CONFIRM);
+    runner.poll(Duration::from_millis(5), Duration::from_millis(100));
+    assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
+    assert!(shows(&runner, strings::CONFIRM), "still pending");
+    wait_confirm_delay(&mut runner);
+    click(&mut runner, strings::CONFIRM);
+    let call = format!("close {origin} {ID} None");
+    wait_call(&mut runner, &fake, &call);
+    assert_eq!(writes(&fake), vec![call]);
 }
 
 #[test]
