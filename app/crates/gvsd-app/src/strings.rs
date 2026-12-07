@@ -90,6 +90,25 @@ pub const NO_THREAD: &str = "Sin mensajes en el Hilo";
 pub const EVENTS: &str = "Eventos";
 pub const APPLIED: &str = "aplicado";
 
+// Actions of the person, in the detail.
+pub const ACTIONS: &str = "Acciones";
+pub const ACT_ACK: &str = "Dar Acuse";
+pub const ACT_ACCEPT: &str = "Aceptar";
+pub const ACT_REJECT: &str = "Rechazar";
+pub const ACT_CLOSE: &str = "Cerrar";
+pub const ACT_WITHDRAW: &str = "Retirar";
+pub const ACT_REPLY: &str = "Responder";
+/// The field of the motivo of a Rechazo (optional).
+pub const REASON_FIELD: &str = "Motivo del Rechazo (opcional)";
+/// The field of the text of a respuesta.
+pub const REPLY_FIELD: &str = "Texto de la respuesta";
+pub const ACTING: &str = "Enviando la acción…";
+
+/// The answer of an action that went through: its event and the status after it, as the CLI writes them.
+pub fn action_done(event: &str, status: &str) -> String {
+    format!("Hecho: {event} → {status}")
+}
+
 pub fn ignored(reason: Option<&str>) -> String {
     match reason {
         Some(reason) => format!("ignorado: {reason}"),

@@ -1,4 +1,4 @@
-//! The read views, headless, over a fake client that answers with the fixtures of `gvsd-client`.
+//! The views and the actions of the person, headless, over a fake client that answers with the fixtures of `gvsd-client`.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -72,23 +72,44 @@ impl Gvsd for Fake {
     fn show(&self, id: &str) -> Result<Message, CallError> {
         self.answer("show", format!("show {id}"), "show.json")
     }
-    fn ack(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
-        unreachable!("no writes in the read views")
+    fn ack(&self, repo: &str, id: &str) -> Result<WriteAnswer, CallError> {
+        self.answer("ack", format!("ack {repo} {id}"), "write-ack.json")
     }
-    fn accept(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
-        unreachable!("no writes in the read views")
+    fn accept(&self, repo: &str, id: &str) -> Result<WriteAnswer, CallError> {
+        self.answer("accept", format!("accept {repo} {id}"), "write-ack.json")
     }
-    fn reject(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
-        unreachable!("no writes in the read views")
+    fn reject(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "reject",
+            format!("reject {repo} {id} {reason:?}"),
+            "write-ack.json",
+        )
     }
-    fn close(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
-        unreachable!("no writes in the read views")
+    fn close(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "close",
+            format!("close {repo} {id} {reason:?}"),
+            "write-ack.json",
+        )
     }
-    fn withdraw(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
-        unreachable!("no writes in the read views")
+    fn withdraw(
+        &self,
+        repo: &str,
+        id: &str,
+        reason: Option<&str>,
+    ) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "withdraw",
+            format!("withdraw {repo} {id} {reason:?}"),
+            "write-ack.json",
+        )
     }
-    fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
-        unreachable!("no writes in the read views")
+    fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "reply",
+            format!("reply {repo} {id} {text}"),
+            "write-reply.json",
+        )
     }
 }
 
@@ -346,4 +367,247 @@ fn finds_a_program_by_path_or_on_the_path() {
         Some(place.0.as_os_str())
     ));
     assert!(!gvsd_app::find_program(&place.0.join("missing"), None));
+}
+
+const ID: &str = "00000000000000000000000001";
+
+/// Runs the interface until the fake got `call`, for at most ten seconds.
+fn wait_call(runner: &mut TestingRunner, fake: &Fake, call: &str) {
+    let started = Instant::now();
+    while !fake.calls().iter().any(|said| said == call) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {call:?} in {:?}",
+            fake.calls()
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+}
+
+/// The detail of `show.json` with `status`, opened by the Repo `repo` from its Buzón.
+fn detail_as(
+    name: &str,
+    status: &str,
+    repo: &str,
+    fail: Vec<&'static str>,
+) -> (Place, Arc<Fake>, TestingRunner) {
+    let place = Place::new(name);
+    place.remember(repo);
+    let mut show = fixture("show.json");
+    show["status"] = Value::String(status.into());
+    let fake = Arc::new(Fake {
+        show: Some(show),
+        fail,
+        ..Fake::default()
+    });
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, "The fields of the contract.");
+    (place, fake, runner)
+}
+
+/// Clicks the action `button` (after writing `text` in `field`, if any) and checks the call it made and the
+/// reload of the detail that follows it.
+fn act(
+    name: &str,
+    status: &str,
+    repo: &str,
+    typed: Option<(&str, &str)>,
+    button: &str,
+    call: &str,
+) {
+    let (_place, fake, mut runner) = detail_as(name, status, repo, Vec::new());
+    if let Some((field, text)) = typed {
+        click(&mut runner, field);
+        runner.write_text(text);
+        runner.sync_and_update();
+    }
+    click(&mut runner, button);
+    wait_call(&mut runner, &fake, call);
+    let started = Instant::now();
+    loop {
+        let calls = fake.calls();
+        let at = calls
+            .iter()
+            .position(|said| said == call)
+            .expect("the call");
+        if calls[at..].contains(&format!("show {ID}")) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "no reload after {call:?}: {calls:?}"
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    wait_for(&mut runner, "The fields of the contract.");
+}
+
+#[test]
+fn each_action_launches_its_order() {
+    let (dest, origin) = ("acme/gart", "acme/galivelop-grun");
+    act(
+        "ack",
+        "open",
+        dest,
+        None,
+        strings::ACT_ACK,
+        &format!("ack {dest} {ID}"),
+    );
+    act(
+        "accept",
+        "seen",
+        dest,
+        None,
+        strings::ACT_ACCEPT,
+        &format!("accept {dest} {ID}"),
+    );
+    act(
+        "reject",
+        "seen",
+        dest,
+        None,
+        strings::ACT_REJECT,
+        &format!("reject {dest} {ID} None"),
+    );
+    act(
+        "reject-reason",
+        "seen",
+        dest,
+        Some((strings::REASON_FIELD, "out of scope")),
+        strings::ACT_REJECT,
+        &format!("reject {dest} {ID} Some(\"out of scope\")"),
+    );
+    act(
+        "close",
+        "delivered",
+        origin,
+        None,
+        strings::ACT_CLOSE,
+        &format!("close {origin} {ID} None"),
+    );
+    act(
+        "withdraw",
+        "delivered",
+        origin,
+        None,
+        strings::ACT_WITHDRAW,
+        &format!("withdraw {origin} {ID} None"),
+    );
+    act(
+        "reply",
+        "seen",
+        dest,
+        Some((strings::REPLY_FIELD, "On it")),
+        strings::ACT_REPLY,
+        &format!("reply {dest} {ID} On it"),
+    );
+}
+
+#[test]
+fn only_the_actions_that_fit_status_and_role_show() {
+    let all = [
+        strings::ACT_ACK,
+        strings::ACT_ACCEPT,
+        strings::ACT_REJECT,
+        strings::ACT_CLOSE,
+        strings::ACT_WITHDRAW,
+        strings::ACT_REPLY,
+    ];
+    let cases = [
+        (
+            "fit-seen",
+            "seen",
+            "acme/gart",
+            vec![strings::ACT_ACCEPT, strings::ACT_REJECT, strings::ACT_REPLY],
+        ),
+        (
+            "fit-open",
+            "open",
+            "acme/gart",
+            vec![strings::ACT_ACK, strings::ACT_REPLY],
+        ),
+        (
+            "fit-origin",
+            "delivered",
+            "acme/galivelop-grun",
+            vec![
+                strings::ACT_CLOSE,
+                strings::ACT_WITHDRAW,
+                strings::ACT_REPLY,
+            ],
+        ),
+        ("fit-closed", "closed", "acme/galivelop-grun", vec![]),
+    ];
+    for (name, status, repo, wanted) in cases {
+        let (_place, _fake, runner) = detail_as(name, status, repo, Vec::new());
+        for text in all {
+            assert_eq!(
+                shows(&runner, text),
+                wanted.contains(&text),
+                "{text:?} as {repo} on {status}"
+            );
+        }
+        assert_eq!(shows(&runner, strings::ACTIONS), !wanted.is_empty());
+    }
+}
+
+#[test]
+fn a_refused_action_shows_its_code_and_reason_and_reloads() {
+    let (_place, fake, mut runner) = detail_as("refused", "seen", "acme/gart", vec!["accept"]);
+    click(&mut runner, strings::ACT_ACCEPT);
+    wait_for(&mut runner, &strings::error_code("not_allowed"));
+    assert!(shows(&runner, &strings::error_reason("wrong_repo")));
+    let shows_of = |fake: &Fake| {
+        fake.calls()
+            .iter()
+            .filter(|said| **said == format!("show {ID}"))
+            .count()
+    };
+    let started = Instant::now();
+    while shows_of(&fake) < 2 {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "no reload: {:?}",
+            fake.calls()
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    let inboxes = fake
+        .calls()
+        .iter()
+        .filter(|said| *said == "inbox acme/gart")
+        .count();
+    click(&mut runner, strings::BACK);
+    wait_call(&mut runner, &fake, "inbox acme/gart");
+    let started = Instant::now();
+    while fake
+        .calls()
+        .iter()
+        .filter(|said| *said == "inbox acme/gart")
+        .count()
+        <= inboxes
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "no Buzón after: {:?}",
+            fake.calls()
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+}
+
+#[test]
+fn a_done_action_says_what_it_did() {
+    let (_place, _fake, mut runner) = detail_as("done", "open", "acme/gart", Vec::new());
+    click(&mut runner, strings::ACT_ACK);
+    let answer = fixture("write-ack.json");
+    wait_for(
+        &mut runner,
+        &strings::action_done(
+            answer["event"].as_str().expect("event"),
+            answer["status"].as_str().expect("status"),
+        ),
+    );
 }

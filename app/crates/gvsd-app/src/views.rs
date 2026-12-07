@@ -4,7 +4,7 @@ use gvsd_client::contract::{Channel, EventEntry, Status};
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
 use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
-use crate::model::{Load, Model, Screen};
+use crate::model::{Action, ActionKind, Load, Model, Screen};
 use crate::strings;
 
 const INK: (u8, u8, u8) = (230, 230, 230);
@@ -469,8 +469,8 @@ fn event_line(event: &EventEntry) -> Rect {
         )
 }
 
-/// The content of the detail of `message`. The actions of the person (H5 step 4) go in [`actions`].
-fn detail_content(message: &Message) -> Rect {
+/// The content of the detail of `message`, with the actions `kinds` of the person right under the header.
+fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
     let mut header = rect().width(Size::fill()).spacing(4.).child(line(
         format!("{} · {}", message.short, message.title),
         TEXT_TITLE,
@@ -503,7 +503,7 @@ fn detail_content(message: &Message) -> Rect {
         .width(Size::fill())
         .spacing(SPACING * 1.5)
         .child(header)
-        .maybe_child(actions(message))
+        .maybe_child((!actions.is_empty()).then_some(Actions { kinds: actions }))
         .child(section(strings::BODY))
         .child(para(
             message
@@ -554,9 +554,97 @@ fn detail_content(message: &Message) -> Rect {
     content
 }
 
-/// The actions of the person on `message`: none yet (H5 step 4). Its place is right under the header.
-fn actions(_message: &Message) -> Option<Rect> {
-    None
+/// A button that does nothing while `enabled` is false.
+fn action_button(text: &'static str, enabled: bool, on_press: impl FnMut() + 'static) -> Rect {
+    let mut on_press = on_press;
+    let button = button(text, false, move || {
+        if enabled {
+            on_press()
+        }
+    });
+    if enabled { button } else { button.opacity(0.5) }
+}
+
+/// A text field: its placeholder `name` is also its name for assistive technology (and the tests).
+fn field(name: &'static str, value: State<String>) -> Input {
+    Input::new(value).placeholder(name).width(Size::px(420.))
+}
+
+/// The actions of the person on the message of the detail: only those of `kinds`, which fit its status and
+/// the role of the Repo que actúa. Disabled while one runs; the CLI has the last word.
+#[derive(PartialEq)]
+struct Actions {
+    kinds: Vec<ActionKind>,
+}
+
+impl Component for Actions {
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let reason = use_state(String::new);
+        let text = use_state(String::new);
+        let idle = !model.read().acting();
+        let act = move |action: Action| {
+            let mut model = model;
+            model.write().act(action)
+        };
+        let mut buttons = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(SPACING);
+        let mut fields = rect().spacing(4.);
+        for kind in &self.kinds {
+            buttons = buttons.child(match kind {
+                ActionKind::Ack => action_button(strings::ACT_ACK, idle, move || act(Action::Ack)),
+                ActionKind::Accept => {
+                    action_button(strings::ACT_ACCEPT, idle, move || act(Action::Accept))
+                }
+                ActionKind::Reject => action_button(strings::ACT_REJECT, idle, move || {
+                    let reason = reason.read().trim().to_owned();
+                    act(Action::Reject((!reason.is_empty()).then_some(reason)))
+                }),
+                ActionKind::Close => {
+                    action_button(strings::ACT_CLOSE, idle, move || act(Action::Close))
+                }
+                ActionKind::Withdraw => {
+                    action_button(strings::ACT_WITHDRAW, idle, move || act(Action::Withdraw))
+                }
+                ActionKind::Reply => {
+                    let written = !text.read().trim().is_empty();
+                    action_button(strings::ACT_REPLY, idle && written, move || {
+                        let mut text = text;
+                        let said = text.read().clone();
+                        text.set(String::new());
+                        act(Action::Reply(said))
+                    })
+                }
+            });
+            match kind {
+                ActionKind::Reject => fields = fields.child(field(strings::REASON_FIELD, reason)),
+                ActionKind::Reply => fields = fields.child(field(strings::REPLY_FIELD, text)),
+                _ => {}
+            }
+        }
+        rect()
+            .width(Size::fill())
+            .spacing(SPACING)
+            .child(section(strings::ACTIONS))
+            .child(fields)
+            .child(buttons)
+            .maybe_child((!idle).then(|| line(strings::ACTING, TEXT, INK_DIM)))
+    }
+}
+
+/// The answer of the last action: what it did, or its error with code and motivo.
+fn action_answer(model: &Model) -> Option<Rect> {
+    match model.action() {
+        Load::Ready(answer) => Some(rect().child(line(
+            strings::action_done(answer.event.as_str(), answer.status.as_str()),
+            TEXT,
+            INK,
+        ))),
+        Load::Failed(error) => Some(error_box(error)),
+        Load::Idle | Load::Loading => None,
+    }
 }
 
 /// Detalle: header, body, Entrega, Espera, Hilo and events.
@@ -573,6 +661,8 @@ impl Component for DetailView {
         let title = load
             .ready()
             .map_or_else(String::new, |message| message.short.clone());
+        let kinds = read.actions();
+        let answer = action_answer(&read);
         rect()
             .width(Size::fill())
             .child(
@@ -585,9 +675,10 @@ impl Component for DetailView {
                     }))
                     .child(heading(title, stale, load.is_loading())),
             )
+            .maybe_child(answer)
             .child(scroll(
                 layout::content_height(height, 0.),
-                body(load, detail_content),
+                body(load, |message| detail_content(message, kinds)),
             ))
     }
 }
