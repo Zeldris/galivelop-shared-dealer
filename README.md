@@ -16,6 +16,25 @@ vacío y guarda el remoto. `--create` lo crea en GitHub, siempre privado, con `g
 `--data`, las carpetas y los errores: [`docs/design/h2-repo-datos.md`](docs/design/h2-repo-datos.md). Si el remoto
 lleva un token, `gvsd` no lo muestra, pero lo guarda en su carpeta, como hace git en su configuración.
 
+## Instalar en la nube
+
+En los ajustes del entorno de la nube de Claude Code, como script de preparación (fijado a una etiqueta: se cambia a
+mano en cada versión):
+
+```bash
+#!/bin/bash
+set -e
+SRC="git+https://github.com/Zeldris/galivelop-shared-dealer@v0.1.0-a1"
+# un Python «externally managed» (PEP 668) rechaza --user sin --break-system-packages
+python3 -m pip install --quiet --user "$SRC" \
+  || python3 -m pip install --quiet --user --break-system-packages "$SRC"
+grep -q '.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+python3 -c "import gvsd; print('gvsd', gvsd.__version__)"
+```
+
+Además, el entorno necesita `Zeldris/gvsd-data` entre sus repositorios con permiso de escritura; sin él, `gvsd` falla al
+clonar o al subir. Sin `gvsd` en el PATH, el gancho de inicio del flujo calla y la sesión sigue.
+
 ## Desarrollo
 
 - Paquete `gvsd` (núcleo puro: esquemas, ids, estado de los mensajes y Buzón; Repo de datos y CLI): Python ≥3.10,
