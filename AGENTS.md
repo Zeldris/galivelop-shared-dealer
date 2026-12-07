@@ -151,7 +151,7 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
   `gart vendor`); ver [`docs/design/h1-nucleo.md`](docs/design/h1-nucleo.md).
 - El núcleo es puro (eventos de entrada, estado de salida); solo la capa del repo de datos toca git y el disco.
 - Diseño: [`docs/design/ddd.md`](docs/design/ddd.md); vocabulario: [`GLOSSARY.md`](GLOSSARY.md); decisiones:
-  [`docs/adr/`](docs/adr/). Usa los términos del glosario.
+  [`docs/adr/`](docs/adr/); interfaz: [`docs/marca.md`](docs/marca.md). Usa los términos del glosario.
 - **Leer barato:** los documentos largos (`docs/design/*.md`, `GLOSSARY.md`) se leen por secciones
   (`sed -n '/^## X/,/^## /p' <archivo>`), nunca enteros; la bitácora y los pendientes, con `recover.py --state` o `grep`.
 - Solo la CLI `gvsd` lee y escribe el repo de datos; la app y cualquier otra pieza la llaman con `--json`.
