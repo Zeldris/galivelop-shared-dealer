@@ -1725,6 +1725,7 @@ name = "gvsd-setup"
 version = "0.1.0-alpha.2"
 dependencies = [
  "gvsd-client",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
