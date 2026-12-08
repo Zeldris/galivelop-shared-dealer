@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "gvsd-app"
-version = "0.0.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "blocking",
  "dirs",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "gvsd-client"
-version = "0.0.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
