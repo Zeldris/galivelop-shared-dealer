@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opens gvsd-app (tools/start.sh, with its CLI), visits the given views and mounts one sheet of captures:
-#   bash tools/shot.sh <out.png> [repos|buzon|mensajes|detalle]...   (default: repos mensajes detalle)
+#   bash tools/shot.sh <out.png> [preparacion|repos|buzon|mensajes|detalle]...   (default: preparacion repos mensajes detalle)
 #   SHEET_SCALE=1 bash tools/shot.sh ...                              full size (see tools/sheet.sh)
 #   SHOT_UPDATE=1 bash tools/shot.sh ...                              downloads the newest CI binary first
 # Read-only: it only clicks tabs and the first row of Mensajes, never an action button.
@@ -11,7 +11,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 out=${1:?usage: shot.sh <out.png> [view]...}
 shift
 views=("$@")
-[ ${#views[@]} -gt 0 ] || views=(repos mensajes detalle)
+[ ${#views[@]} -gt 0 ] || views=(preparacion repos mensajes detalle)
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -40,11 +40,12 @@ shots=()
 i=0
 for v in "${views[@]}"; do
     case $v in
-        repos) click 45 28 ;;
-        buzon) click 120 28 ;;
-        mensajes) click 205 28 ;;
-        detalle) click 205 28 && click 400 240 ;; # first row of Mensajes
-        *) echo "shot: unknown view '$v' (repos, buzon, mensajes, detalle)" >&2; close_app; exit 2 ;;
+        preparacion) click 70 28 ;;
+        repos) click 169 28 ;;
+        buzon) click 243 28 ;;
+        mensajes) click 330 28 ;;
+        detalle) click 330 28 && click 400 240 ;; # first row of Mensajes
+        *) echo "shot: unknown view '$v' (preparacion, repos, buzon, mensajes, detalle)" >&2; close_app; exit 2 ;;
     esac
     f="$tmp/$i-$v.png"
     spectacle -b -n -a -o "$f" >/dev/null 2>&1
