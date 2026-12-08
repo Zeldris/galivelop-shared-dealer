@@ -113,6 +113,9 @@ impl Gvsd for Fake {
             "write-reply.json",
         )
     }
+    fn init(&self, data: &str, create: bool) -> Result<gvsd_client::contract::Init, CallError> {
+        self.answer("init", format!("init {data} {create}"), "init.json")
+    }
 }
 
 /// A temporary folder for the state file, removed at the end.

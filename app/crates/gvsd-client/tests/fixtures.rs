@@ -36,6 +36,7 @@ fn every_fixture_has_a_test_here() {
         [
             "error-not-allowed.json",
             "inbox.json",
+            "init.json",
             "list.json",
             "repos.json",
             "show.json",
@@ -43,6 +44,16 @@ fn every_fixture_has_a_test_here() {
             "write-reply.json",
             "write-send.json",
         ]
+    );
+}
+
+#[test]
+fn the_init_answer_reads_with_its_flags() {
+    let init: gvsd_client::contract::Init = read("init.json");
+    assert_eq!(init.branch, "main");
+    assert_eq!(
+        (init.created, init.stored, init.private),
+        (false, true, None)
     );
 }
 

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 
-use crate::contract::{Inbox, Message, MessageList, Repos, WriteAnswer};
+use crate::contract::{Inbox, Init, Message, MessageList, Repos, WriteAnswer};
 use crate::error::{CliError, ErrorAnswer};
 
 /// The variable that names the `gvsd` binary; without it, `gvsd` from the PATH.
@@ -70,6 +70,8 @@ pub trait Gvsd {
     ) -> Result<WriteAnswer, CallError>;
     /// `reply <id> <text> --repo <repo>`.
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError>;
+    /// `init --data=<data> [--create]`: sets up the data repo (`init` takes no `--via`, it writes no event).
+    fn init(&self, data: &str, create: bool) -> Result<Init, CallError>;
 }
 
 /// Why a call gave no document.
@@ -136,6 +138,10 @@ impl std::error::Error for CallError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launcher {
     program: PathBuf,
+    /// Arguments before the command (`-m gvsd` when the program is Python).
+    leading: Vec<OsString>,
+    /// Variables added to the environment of the child (`PYTHONPATH`).
+    env: Vec<(OsString, OsString)>,
     timeout: Duration,
 }
 
@@ -144,7 +150,23 @@ impl Launcher {
     pub fn new(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
+            leading: Vec::new(),
+            env: Vec::new(),
             timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Runs `program` with `leading` arguments before the command and `env` added to its environment, e.g. Python
+    /// with `["-m", "gvsd"]` and `PYTHONPATH=<folder>`.
+    pub fn with_program(
+        program: impl Into<PathBuf>,
+        leading: Vec<OsString>,
+        env: Vec<(OsString, OsString)>,
+    ) -> Self {
+        Self {
+            leading,
+            env,
+            ..Self::new(program)
         }
     }
 
@@ -171,6 +193,16 @@ impl Launcher {
         &self.program
     }
 
+    /// The arguments that go before the command.
+    pub fn leading(&self) -> &[OsString] {
+        &self.leading
+    }
+
+    /// The variables added to the environment of the child.
+    pub fn env(&self) -> &[(OsString, OsString)] {
+        &self.env
+    }
+
     pub fn timeout(&self) -> Duration {
         self.timeout
     }
@@ -183,8 +215,22 @@ impl Launcher {
         options: &[String],
         positionals: &[&str],
     ) -> Vec<OsString> {
+        Self::arguments_with(command, repo, options, positionals, true)
+    }
+
+    /// As [`Self::arguments`]; `via` false leaves `--via` out (`init` does not take it).
+    fn arguments_with(
+        command: &[&str],
+        repo: Option<&str>,
+        options: &[String],
+        positionals: &[&str],
+        via: bool,
+    ) -> Vec<OsString> {
         let mut args: Vec<OsString> = command.iter().map(OsString::from).collect();
-        args.extend(["--json", "--via", VIA].map(OsString::from));
+        args.push("--json".into());
+        if via {
+            args.extend(["--via", VIA].map(OsString::from));
+        }
         if let Some(repo) = repo {
             args.extend(["--repo", repo].map(OsString::from));
         }
@@ -205,7 +251,20 @@ impl Launcher {
         positionals: &[&str],
         kind: Option<&str>,
     ) -> Result<T, CallError> {
-        let ran = self.run(&Self::arguments(command, repo, options, positionals))?;
+        self.call_with(command, repo, options, positionals, kind, true)
+    }
+
+    fn call_with<T: DeserializeOwned>(
+        &self,
+        command: &[&str],
+        repo: Option<&str>,
+        options: &[String],
+        positionals: &[&str],
+        kind: Option<&str>,
+        via: bool,
+    ) -> Result<T, CallError> {
+        let args = Self::arguments_with(command, repo, options, positionals, via);
+        let ran = self.run(&args)?;
         match ran.status.code() {
             Some(0) => read_document(&ran.stdout, kind).map_err(|error| CallError::BadOutput {
                 error,
@@ -228,7 +287,9 @@ impl Launcher {
     fn run(&self, args: &[OsString]) -> Result<Ran, CallError> {
         let mut command = Command::new(&self.program);
         command
+            .args(&self.leading)
             .args(args)
+            .envs(self.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -240,6 +301,7 @@ impl Launcher {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
+        no_window(&mut command);
         let mut child = command.spawn().map_err(|error| CallError::NotStarted {
             program: self.program.display().to_string(),
             error: error.to_string(),
@@ -348,6 +410,14 @@ impl Gvsd for Launcher {
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError> {
         self.call(&["reply"], Some(repo), &[], &[id, text], None)
     }
+
+    fn init(&self, data: &str, create: bool) -> Result<Init, CallError> {
+        let mut options = vec![format!("--data={data}")];
+        if create {
+            options.push("--create".into());
+        }
+        self.call_with(&["init"], None, &options, &[], None, false)
+    }
 }
 
 const PERSON: &str = "--person";
@@ -355,6 +425,21 @@ const REPOS: &str = "gvsd.repos/1";
 const INBOX: &str = "gvsd.inbox/1";
 const LIST: &str = "gvsd.list/1";
 const MESSAGE: &str = "gvsd.message/1";
+
+/// `CREATE_NO_WINDOW`: a child of a program without console opens no black window.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Makes `command` start without a console window on Windows; nothing elsewhere. Every child of the app (Python,
+/// git, `gh`) goes through it.
+pub fn no_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 
 /// What a finished process left.
 struct Ran {

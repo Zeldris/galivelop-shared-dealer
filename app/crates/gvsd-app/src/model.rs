@@ -652,6 +652,9 @@ mod tests {
         fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
             self.next()
         }
+        fn init(&self, _: &str, _: bool) -> Result<gvsd_client::contract::Init, CallError> {
+            self.next()
+        }
     }
 
     fn model() -> Model {

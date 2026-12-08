@@ -306,6 +306,23 @@ pub struct Actor {
     pub via: String,
 }
 
+/// What `init --json` prints (no `kind` and no schema: it is the document of `gvsd/cli.py` `init`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Init {
+    /// The remote of the data repo.
+    pub data: String,
+    /// The local clone.
+    pub clone: String,
+    pub branch: String,
+    /// The mark was written by this call.
+    pub created: bool,
+    /// `null` when the privacy was not checked.
+    #[serde(default)]
+    pub private: Option<bool>,
+    /// Whether the remote was saved in `config.json`.
+    pub stored: bool,
+}
+
 /// What a write (`ack`, `accept`, `reject`, `close`, `withdraw`, `reply`, `send`…) answers.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct WriteAnswer {
