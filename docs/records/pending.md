@@ -4,6 +4,7 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 
 ## Pendiente
 
+- H6 (inestable): `test_an_announcement_releases_a_waiting_request` falló una vez en el pre-push de `eae02a8` con OSError «Directory not empty» al limpiar su carpeta temporal; pasó en las demás ejecuciones. Mirar si limpia antes de que acabe un hijo.
 - H2: el candado con `msvcrt` y los nombres de archivo del Repo de datos en Windows; lo comprueba la persona en H6, con el instalador.
 - **CLI-1 (v0.2, barrido; retro de H3, P3):** cerrar los cuatro leves de `gvsd/cli.py` y `gvsd/context.py` marcados
   abajo con «→ CLI-1» (`repo add ""` y `--repo` ignorado, `inbox --ack` y `stale`, `.git` en `parse_repo`, mensaje
