@@ -94,11 +94,13 @@ de ese archivo.
 
 ## Recursos para los generadores
 
-Lo que la app necesita y no se dibuja a mano: se pasa al generador de imágenes (Galivelop IG). Voces: ninguna por ahora.
+Lo que la app necesita y no se dibuja a mano: se pasa al generador de imágenes (Galivelop IG); R1 lo hace el Portal. Voces: ninguna (ni la app ni el instalador suenan). Pedidos por `gvsd` el 2026-12-08: R1 al Portal (**P-2nwger**); R2 a R5 a Galivelop IG (**P-f74xyc**), que espera a R1.
 Hasta que lleguen, la app no lleva icono propio (el paquete lleva el provisional de R2).
 
 | # | Recurso | Medidas y forma | Dónde va | Hasta entonces |
 |---|---|---|---|---|
 | R1 | **Monograma GVSD** con el acento `#4391d7` | SVG 128×128, la forma de §J del Portal; lo redibuja `scripts/monogramas.py` del Portal cambiando el acento | Portal: `public/marca/monogramas/galivelop-shared-dealer.svg`; aquí, copia en `docs/marca/gvsd.svg` | el del Portal en celeste |
-| R2 | **Icono de la app** | PNG 256×256 y 512×512 desde R1, fondo transparente fuera del cuadrado | `app/crates/gvsd-app/assets/icono-{256,512}.png`; icono de la ventana y del lanzador de la Deck | icono provisional de [`tools/icono.py`](../tools/icono.py) (Q-54 a: cuadrado del acento con el chaflán de los botones, sin letras), solo para empaquetar; la ventana, sin icono |
+| R2 | **Icono de la app** | desde R1, fondo transparente fuera del cuadrado: PNG 32, 64, 128, 256 y 512 px y un `.ico` con 16, 24, 32, 48, 64 y 256 px (los pequeños, redibujados para que se lean, no solo reducidos) | `app/crates/gvsd-app/assets/icono-<lado>.png` e `icono.ico`; ventana, lanzador de la Deck y menú (AppImage, `.deb`), `.exe`, instalador y menú Inicio (NSIS) | icono provisional de [`tools/icono.py`](../tools/icono.py) (Q-54 a: cuadrado del acento con el chaflán de los botones, sin letras), solo para empaquetar; la ventana, sin icono |
 | R3 | **Arte de Steam** (si se añade como juego no Steam) | cápsula 600×900, cabecera 460×215, fondo 1920×620; grabado de la familia con el acento | `docs/marca/steam/` | sin arte |
+| R4 | **Cabecera del instalador** (NSIS, páginas interiores) | BMP 24 bits 150×57, fondo blanco (la cabecera de NSIS lo es); R1 a la derecha, sin texto | `app/crates/gvsd-app/assets/instalador-cabecera.bmp` (`header-image` de `[package.metadata.packager.nsis]`) | la de NSIS por defecto |
+| R5 | **Lateral del instalador** (NSIS, páginas de bienvenida y final) | BMP 24 bits 164×314, fondo `--fondo` `#0d171e` (§Temas) con R1 arriba y el grabado de la familia, sin texto (NSIS escribe al lado) | `app/crates/gvsd-app/assets/instalador-lateral.bmp` (`sidebar-image`) | la de NSIS por defecto |

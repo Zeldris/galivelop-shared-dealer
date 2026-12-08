@@ -96,8 +96,9 @@ arreglarla:
 
 `.github/workflows/release.yml`:
 
-- **Disparadores:** una etiqueta `v*` publica; `workflow_dispatch` en cualquier rama solo deja los paquetes como
-  artefactos (para probar sin etiqueta).
+- **Disparadores:** una etiqueta `v*` publica; un push fuera de `main` que toca el empaquetado (filtro de rutas) y
+  `workflow_dispatch` solo dejan los paquetes como artefactos (Q-62 a: `workflow_dispatch` da 404 mientras
+  `release.yml` no esté en `main`, así que no sirve para probarlo en la rama).
 - **Trabajos:** `check` (el de `check.yml` por `workflow_call`, D63) y, con `needs: check`, `package` en matriz:
   `ubuntu-24.04` (AppImage y `.deb`; la glibc de 24.04 arranca en SteamOS, `app-binary.yml`) y `windows-latest`
   (NSIS con `installer-mode = "currentUser"`: en `%LOCALAPPDATA%\<producto>`, sin admin; `cargo-packager` baja NSIS
@@ -151,6 +152,6 @@ Windows: pendientes de H2 y H5 en `docs/records/pending.md`).
 2. `gvsd-client`: programa + argumentos previos + entorno, `CREATE_NO_WINDOW`, `init` y su fixture.
 3. `gvsd-setup` con sus tests.
 4. Vista Preparación y arranque en `gvsd-app`; `windows_subsystem`.
-5. Configuración de `cargo-packager` y `release.yml` con la prueba de humo; probarlo con `workflow_dispatch`.
+5. Configuración de `cargo-packager` y `release.yml` con la prueba de humo; probarlo con un push a la rama (Q-62 a).
 6. Revisión del bloque (con `tools/shot.sh` y `tools/sheet.sh`, que entraron sin revisar), etiqueta `v0.1.0-a2` y
    prueba de la persona en la Deck y en Windows.

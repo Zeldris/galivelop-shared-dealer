@@ -1,11 +1,23 @@
 # Packages of gvsd-app with the gvsd CLI inside (docs/design/h6-instalador.md, «Publicar», Q-52 a): AppImage and .deb
 # on Linux, NSIS (per user, no admin) on Windows, each with a smoke test. A `v*` tag publishes them to a GitHub
-# Release (prerelease with a/b/rc); `workflow_dispatch`, on any branch, only leaves them as artifacts.
+# Release (prerelease with a/b/rc). A push to any other branch that touches the packaging (Q-62 a: workflow_dispatch
+# only runs once this file is on main) and `workflow_dispatch` only leave them as artifacts.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    branches-ignore: [main]
+    # GitHub does not apply path filters to tag pushes: a tag always publishes.
+    paths:
+      - .github/workflows/release.yml
+      - app/Cargo.toml
+      - app/Cargo.lock
+      - app/crates/gvsd-app/Cargo.toml
+      - app/crates/gvsd-app/assets/**
+      - tools/icono.py
+      - tools/version.py
+      - pyproject.toml
   workflow_dispatch:
 
 permissions:
