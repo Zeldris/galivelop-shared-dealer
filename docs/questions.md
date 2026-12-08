@@ -483,7 +483,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-54
 - Refs: H6
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: H6: la AppImage no se construye sin un icono cuadrado y docs/marca.md deja la app sin icono hasta R2. a) icono provisional generado por un script (cuadrado #4391d7 con el chaflán de 10 px a escala, sin letras, PNG 256 y 512 y .ico) solo para empaquetar, sustituido por R2 cuando llegue; se corrige docs/marca.md:98; b) esperar a R2 (pedirlo al Portal) y publicar solo .deb y NSIS mientras tanto; c) sin AppImage en la v0.1
 - Recommendation: a: H6 no se bloquea por R2 y no se inventa una marca: el provisional es un cuadrado del acento con el chaflán de los botones, sin letras; R2 lo sustituye sin tocar nada más
+- Answer: a
+- Answered: 2026-12-08
