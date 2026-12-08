@@ -6,9 +6,13 @@
 //! - find_python: 3.12 ok; 3.9 too old; garbage; non-zero exit; hang past the timeout (killed); relative
 //!   executable; missing program; first good one wins after bad ones; too old then good one.
 //! - find_git: version text; not found; non-zero.
+//! - find_python: runs from the given folder with PYTHONIOENCODING=utf-8 (a path with `é`); a hang kills the
+//!   child of a wrapper too.
 //! - install_cli: fresh copy; already there (nothing copied); other versions removed; leftover temp folder
-//!   removed; source missing -> error naming the path; nested files copied.
-//! - python_launcher: runs `python3 -m gvsd --version` against this checkout.
+//!   removed; source missing -> error naming the path; nested files copied; eight instances at once end with one
+//!   complete copy and no temp folder; a cleanup that fails is a warning, not an error.
+//! - python_launcher: runs `python3 -m gvsd --version` against this checkout through the Launcher, from the copy
+//!   (tests/planted.rs: never from the temporary folder); without python3 it skips in local and fails in the CI.
 
 use gvsd_setup::*;
 use std::collections::HashMap;
@@ -184,7 +188,7 @@ mod fakes {
         let dir = temp("py-ok");
         let p = script(&dir, "p", "echo 'True 3.12 /usr/bin/python3.12'");
         assert_eq!(
-            find_python(&[cand(&p)], SHORT),
+            find_python(&[cand(&p)], SHORT, &dir),
             PythonCheck::Found {
                 executable: "/usr/bin/python3.12".into(),
                 version: "3.12".into()
@@ -198,7 +202,7 @@ mod fakes {
         let dir = temp("py-space");
         let p = script(&dir, "p", "echo 'True 3.11 /opt/my py/python'");
         assert_eq!(
-            find_python(&[cand(&p)], SHORT),
+            find_python(&[cand(&p)], SHORT, &dir),
             PythonCheck::Found {
                 executable: "/opt/my py/python".into(),
                 version: "3.11".into()
@@ -212,7 +216,7 @@ mod fakes {
         let dir = temp("py-old");
         let p = script(&dir, "p", "echo 'False 3.9 /usr/bin/python3'");
         assert_eq!(
-            find_python(&[cand(&p)], SHORT),
+            find_python(&[cand(&p)], SHORT, &dir),
             PythonCheck::TooOld {
                 version: "3.9".into()
             }
@@ -229,7 +233,7 @@ mod fakes {
         let missing = dir.join("no-such");
         for c in [&garbage, &nonzero, &relative, &missing] {
             assert_eq!(
-                find_python(&[cand(c)], SHORT),
+                find_python(&[cand(c)], SHORT, &dir),
                 PythonCheck::NotFound,
                 "{c:?}"
             );
@@ -243,7 +247,7 @@ mod fakes {
         let p = script(&dir, "p", "exec sleep 30");
         let start = std::time::Instant::now();
         assert_eq!(
-            find_python(&[cand(&p)], Duration::from_millis(300)),
+            find_python(&[cand(&p)], Duration::from_millis(300), &dir),
             PythonCheck::NotFound
         );
         assert!(start.elapsed() < Duration::from_secs(5));
@@ -258,7 +262,11 @@ mod fakes {
         let good = script(&dir, "c", "echo 'True 3.13 /usr/bin/py313'");
         let other = script(&dir, "d", "echo 'True 3.10 /usr/bin/py310'");
         assert_eq!(
-            find_python(&[cand(&bad), cand(&old), cand(&good), cand(&other)], SHORT),
+            find_python(
+                &[cand(&bad), cand(&old), cand(&good), cand(&other)],
+                SHORT,
+                &dir
+            ),
             PythonCheck::Found {
                 executable: "/usr/bin/py313".into(),
                 version: "3.13".into()
@@ -277,9 +285,76 @@ mod fakes {
         );
         let c = Candidate::new(p.as_os_str(), &["-3"]);
         assert!(matches!(
-            find_python(&[c], SHORT),
+            find_python(&[c], SHORT, &dir),
             PythonCheck::Found { .. }
         ));
+    }
+
+    #[test]
+    fn python_runs_from_the_given_folder_and_prints_utf8() {
+        let _serial = serial();
+        let dir = temp("py-cwd");
+        fs::write(dir.join("here"), "").unwrap();
+        let p = script(
+            &dir,
+            "p",
+            "[ \"$PYTHONIOENCODING\" = utf-8 ] && [ -f ./here ] && echo 'True 3.12 /home/José/py'",
+        );
+        assert_eq!(
+            find_python(&[cand(&p)], SHORT, &dir),
+            PythonCheck::Found {
+                executable: "/home/José/py".into(),
+                version: "3.12".into()
+            }
+        );
+        let elsewhere = temp("py-cwd-other");
+        assert_eq!(
+            find_python(&[cand(&p)], SHORT, &elsewhere),
+            PythonCheck::NotFound
+        );
+    }
+
+    #[test]
+    fn python_hang_kills_what_the_candidate_started() {
+        let _serial = serial();
+        let dir = temp("py-hang-tree");
+        // A wrapper (like `py -3`) whose hung child would outlive it.
+        let p = script(&dir, "p", "sleep 30 & echo $! > \"$0.pid\"; wait");
+        assert_eq!(
+            find_python(&[cand(&p)], Duration::from_millis(300), &dir),
+            PythonCheck::NotFound
+        );
+        let pid = fs::read_to_string(dir.join("p.pid")).unwrap();
+        let alive = || {
+            Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        let start = std::time::Instant::now();
+        while alive() && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "the child of the candidate is still running");
+    }
+
+    #[test]
+    fn install_cleanup_that_fails_is_a_warning_not_an_error() {
+        let dir = temp("inst-locked");
+        let (src, home) = (source(&dir), dir.join("home"));
+        let locked = home.join("cli/0.0.9/gvsd");
+        fs::create_dir_all(&locked).unwrap();
+        fs::write(locked.join("__init__.py"), "").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+        let out = install_cli(&src, &home, "2");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        let out = out.unwrap();
+        assert!(out.copied);
+        assert!(home.join("cli/2/gvsd/__init__.py").is_file());
+        assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+        assert!(out.warnings[0].contains("0.0.9"), "{:?}", out.warnings);
     }
 
     #[test]
@@ -337,7 +412,8 @@ fn install_fresh_copy() {
         out,
         InstallOutcome {
             copied: true,
-            path: home.join("cli/0.1.0a2")
+            path: home.join("cli/0.1.0a2"),
+            warnings: Vec::new()
         }
     );
     assert_eq!(
@@ -396,6 +472,32 @@ fn install_removes_other_versions_even_when_current_exists() {
 }
 
 #[test]
+fn install_by_several_instances_at_once_ends_with_one_complete_copy() {
+    let dir = temp("inst-race");
+    let (src, home) = (source(&dir), dir.join("home"));
+    fs::create_dir_all(home.join("cli/.3.tmp")).unwrap(); // a cut copy of an earlier version of the code
+    let outcomes: Vec<_> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| install_cli(&src, &home, "3")))
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    for outcome in &outcomes {
+        assert!(outcome.is_ok(), "{outcome:?}");
+    }
+    assert!(outcomes.iter().any(|o| o.as_ref().unwrap().copied));
+    assert_eq!(
+        fs::read_to_string(home.join("cli/3/gvsd/_vendor/gart/a.py")).unwrap(),
+        "a"
+    );
+    let names: Vec<_> = fs::read_dir(home.join("cli"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![OsStr::new("3")], "no temporary folder left");
+}
+
+#[test]
 fn install_source_missing_names_the_path() {
     let dir = temp("inst-missing");
     let src = dir.join("nope");
@@ -411,32 +513,42 @@ fn install_source_missing_names_the_path() {
 
 // ---- python_launcher
 
-#[test]
-fn launcher_runs_the_real_cli() {
+/// `python3`, or `None` to skip in local; in the CI (`CI` set) a missing `python3` fails.
+fn python3() -> Option<&'static Path> {
     let python = Path::new("python3");
-    if Command::new(python).arg("--version").output().is_err() {
-        eprintln!("skipped: python3 is not available");
-        return;
+    if Command::new(python).arg("--version").output().is_ok() {
+        return Some(python);
     }
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "python3 is missing in the CI"
+    );
+    eprintln!("skipped: python3 is not available");
+    None
+}
+
+/// This checkout and the `__version__` of its `gvsd/__init__.py`.
+fn checkout() -> (PathBuf, String) {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
         .unwrap();
+    let init = fs::read_to_string(repo.join("gvsd/__init__.py")).unwrap();
+    let version = init
+        .lines()
+        .find_map(|line| line.strip_prefix("__version__ = "))
+        .expect("__version__ in gvsd/__init__.py")
+        .trim_matches('"')
+        .to_string();
+    (repo, version)
+}
+
+#[test]
+fn launcher_runs_the_real_cli() {
+    let Some(python) = python3() else { return };
+    let (repo, version) = checkout();
     let launcher = python_launcher(python, &repo);
-    let mut command = Command::new(launcher.program());
-    command
-        .args(launcher.leading())
-        .arg("--version")
-        .envs(launcher.env().iter().cloned());
-    // Not from the checkout as cwd: PYTHONPATH alone must be enough.
-    command.current_dir(std::env::temp_dir());
-    let out = command.output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "gvsd 0.1.0a2");
+    assert_eq!(launcher.version().unwrap(), format!("gvsd {version}"));
 }
 
 #[test]
@@ -445,4 +557,5 @@ fn launcher_has_leading_and_env() {
     assert_eq!(launcher.program(), Path::new("/p/python"));
     assert_eq!(launcher.leading(), [OsStr::new("-m"), OsStr::new("gvsd")]);
     assert_eq!(launcher.env(), [("PYTHONPATH".into(), "/h/cli/1".into())]);
+    assert_eq!(launcher.working_dir(), Some(&PathBuf::from("/h/cli/1")));
 }

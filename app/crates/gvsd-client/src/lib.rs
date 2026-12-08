@@ -5,4 +5,4 @@ pub mod launcher;
 
 pub use contract::{Inbox, Message, MessageList, Repos, WriteAnswer};
 pub use error::{CliError, ErrorAnswer};
-pub use launcher::{CallError, Gvsd, Launcher, ListFilters, no_window};
+pub use launcher::{CallError, Gvsd, Launcher, ListFilters, kill_group, no_window, own_group};

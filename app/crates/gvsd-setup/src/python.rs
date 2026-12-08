@@ -1,7 +1,7 @@
-use gvsd_client::no_window;
+use gvsd_client::{kill_group, no_window, own_group};
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -53,8 +53,10 @@ pub enum PythonCheck {
     NotFound,
 }
 
-/// Runs `command` with `timeout`, killing it past that. `None` if it did not start, hung or failed.
+/// Runs `command` with `timeout`, killing it and what it started past that (`py -3` leaves a `python.exe`, a shell
+/// wrapper its child). `None` if it did not start, hung or failed.
 pub fn run_probe(mut command: Command, timeout: Duration) -> Option<String> {
+    own_group(&mut command);
     no_window(&mut command);
     command
         .stdin(Stdio::null())
@@ -75,8 +77,7 @@ pub fn run_probe(mut command: Command, timeout: Duration) -> Option<String> {
             Ok(Some(status)) => break status,
             Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(10)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_group(&mut child);
                 return None;
             }
         }
@@ -105,12 +106,20 @@ fn parse(text: &str) -> Option<(bool, String, PathBuf)> {
         .then(|| (ok, version.to_string(), executable))
 }
 
-/// Accepts the first candidate that answers True within `timeout`.
-pub fn find_python(candidates: &[Candidate], timeout: Duration) -> PythonCheck {
+/// Accepts the first candidate that answers True within `timeout`. Each one runs from `working_dir`, a folder of the
+/// user (their home), never a shared one: `-c` puts the working folder first in `sys.path`. It prints in UTF-8
+/// (`PYTHONIOENCODING`): on Windows, Python 3.10 and 3.11 write a pipe in the ANSI code page, and a path with `é`
+/// would come back broken.
+pub fn find_python(candidates: &[Candidate], timeout: Duration, working_dir: &Path) -> PythonCheck {
     let mut old = None;
     for candidate in candidates {
         let mut command = Command::new(&candidate.program);
-        command.args(&candidate.args).arg("-c").arg(PROBE_CODE);
+        command
+            .args(&candidate.args)
+            .arg("-c")
+            .arg(PROBE_CODE)
+            .env("PYTHONIOENCODING", "utf-8")
+            .current_dir(working_dir);
         let Some((ok, version, executable)) =
             run_probe(command, timeout).and_then(|text| parse(&text))
         else {

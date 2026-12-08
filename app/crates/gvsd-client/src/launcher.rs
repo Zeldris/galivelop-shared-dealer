@@ -3,7 +3,8 @@
 //! No async runtime: the UI calls this from a thread (`blocking::unblock`). Every call carries `--json` and
 //! `--via gvsd-app`, and `--repo` when the command acts as a repo (the app does not run inside one). The options go
 //! first (a free value as `--option=<value>`) and the positionals after `--`, so a text that starts with `-` is never
-//! read as an option. The child runs in the temporary folder of the system, outside any repo.
+//! read as an option. The child runs in the temporary folder of the system, outside any repo, unless a working folder
+//! is given: `<python> -m gvsd` puts its working folder first in `sys.path`, so it gets one the user owns.
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Read;
@@ -142,6 +143,8 @@ pub struct Launcher {
     leading: Vec<OsString>,
     /// Variables added to the environment of the child (`PYTHONPATH`).
     env: Vec<(OsString, OsString)>,
+    /// The working folder of the child; `None` is the temporary folder of the system.
+    working_dir: Option<PathBuf>,
     timeout: Duration,
 }
 
@@ -152,6 +155,7 @@ impl Launcher {
             program: program.into(),
             leading: Vec::new(),
             env: Vec::new(),
+            working_dir: None,
             timeout: DEFAULT_TIMEOUT,
         }
     }
@@ -189,6 +193,19 @@ impl Launcher {
         self
     }
 
+    /// Another working folder for the child. `<python> -m gvsd` needs one only the user can write: Python puts it
+    /// first in `sys.path`, so a `gvsd/` or `json.py` planted there by someone else would run as the user.
+    pub fn with_working_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.working_dir = Some(dir.into());
+        self
+    }
+
+    /// One more variable for the environment of the child.
+    pub fn with_env(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((name.into(), value.into()));
+        self
+    }
+
     pub fn program(&self) -> &PathBuf {
         &self.program
     }
@@ -203,8 +220,25 @@ impl Launcher {
         &self.env
     }
 
+    /// The working folder given with [`Self::with_working_dir`], if any.
+    pub fn working_dir(&self) -> Option<&PathBuf> {
+        self.working_dir.as_ref()
+    }
+
     pub fn timeout(&self) -> Duration {
         self.timeout
+    }
+
+    /// `gvsd --version`: the line it prints (`gvsd <version>`), to check that the CLI runs.
+    pub fn version(&self) -> Result<String, CallError> {
+        let ran = self.run(&[OsString::from("--version")])?;
+        match ran.status.code() {
+            Some(0) => Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string()),
+            code => Err(CallError::ExitCode {
+                code,
+                stderr: ran.stderr,
+            }),
+        }
     }
 
     /// The arguments of a call: the command, `--json`, `--via gvsd-app`, `--repo` if it acts as one, the other
@@ -294,13 +328,9 @@ impl Launcher {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             // Not where the app was opened: gvsd reads the `origin` of its folder (data repo, waits).
-            .current_dir(std::env::temp_dir());
-        #[cfg(unix)]
-        {
-            // Its own process group, so a timeout reaches gvsd and whatever it started in that group.
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
+            .current_dir(self.working_dir.clone().unwrap_or_else(std::env::temp_dir));
+        // Its own process group, so a timeout reaches gvsd and whatever it started in that group.
+        own_group(&mut command);
         no_window(&mut command);
         let mut child = command.spawn().map_err(|error| CallError::NotStarted {
             program: self.program.display().to_string(),
@@ -441,6 +471,44 @@ pub fn no_window(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Puts the child of `command` in a process group of its own on Unix, so [`kill_group`] reaches whatever it starts
+/// in that group; nothing elsewhere.
+pub fn own_group(command: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+}
+
+/// Kills `child` and what it started, and reaps it. On Unix, `SIGKILL` to its group (started with [`own_group`]).
+/// On Windows, `taskkill /T /F` on its tree, while the child still lives (`py -3` waiting for its `python.exe`);
+/// then the child itself, in case `taskkill` could not run.
+pub fn kill_group(child: &mut Child) {
+    #[cfg(unix)]
+    signal_group(child, "-KILL");
+    #[cfg(windows)]
+    kill_tree(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// `taskkill /T /F /PID <pid>` from the system folder (never one found in the PATH or the working folder).
+#[cfg(windows)]
+fn kill_tree(child: &Child) {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from(r"C:\Windows"));
+    let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
+    let mut command = Command::new(taskkill);
+    command
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    no_window(&mut command);
+    let _ = command.status();
+}
+
 /// What a finished process left.
 struct Ran {
     status: ExitStatus,
@@ -496,10 +564,8 @@ fn kill(child: &mut Child) {
     {
         signal_group(child, "-INT");
         let _ = wait_until(child, Instant::now() + INTERRUPT_GRACE);
-        signal_group(child, "-KILL");
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    kill_group(child);
 }
 
 /// Sends `signal` to the process group of the child (no libc: the `kill` of the system, `-pid` is the group).
