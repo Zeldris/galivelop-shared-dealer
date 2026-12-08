@@ -92,6 +92,16 @@ jobs:
       - name: Build
         working-directory: app
         run: cargo build --release --locked -p gvsd-app
+      # cargo-packager 0.11.8 downloads AppRun only when it is missing and leaves it 0764 (0744 once copied); the
+      # continuous linuxdeploy-plugin-appimage rejects an AppRun below 0755. Same URL as its appimage/mod.rs.
+      - name: AppRun 0755 (cargo-packager 0.11.8)
+        if: runner.os == 'Linux'
+        run: |
+          dir="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/AppRun-x86_64" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$dir/AppRun-x86_64"
       - name: Package
         working-directory: app
         run: cargo packager --release -p gvsd-app --formats ${{ matrix.formats }}
