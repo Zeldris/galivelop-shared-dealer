@@ -529,5 +529,5 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Refs: H6
 - Status: open
 - Asked: 2026-12-08
-- Question: tools/cargo.sh compila en el sistema o en la caja gvade-build según haya cargo en el PATH, y los dos comparten app/target: la caja (glibc 2.44) dejó un binario de test que el sistema (glibc 2.43) no puede ejecutar y el pre-push falló. ¿Separo la carpeta de compilación de la caja? a) sí; b) no, se limpia a mano cuando pase
-- Recommendation: a) Sí: en la rama de la caja de tools/cargo.sh, CARGO_TARGET_DIR=app/target/box; cuesta una compilación más la primera vez y evita binarios del otro glibc
+- Question: tools/cargo.sh usa el cargo del sistema si está en el PATH, pero el sistema (SteamOS) no tiene enlazador cc: solo funcionaba reutilizando lo que compiló la caja gvade-build (glibc 2.44, el sistema tiene 2.43), y el pre-push del 2026-12-08 falló primero con un binario de test que no arranca y, tras limpiar, con «linker cc not found». ¿Hago que tools/cargo.sh use el cargo del sistema solo si también hay cc, y si no, la caja? a) sí; b) no, se sube quitando ~/.cargo/bin del PATH
+- Recommendation: a) Sí: una comprobación de cc en tools/cargo.sh; todo se compila siempre en el mismo sitio y no se mezclan binarios de dos glibc
