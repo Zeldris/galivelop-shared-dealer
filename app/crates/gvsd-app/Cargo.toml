@@ -20,6 +20,7 @@ freya = { version = "=0.5.4", features = ["engine"] }
 gvsd-client = { path = "../gvsd-client" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+gvsd-setup = { path = "../gvsd-setup" }
 
 [dev-dependencies]
 freya-testing = { version = "=0.5.4" }

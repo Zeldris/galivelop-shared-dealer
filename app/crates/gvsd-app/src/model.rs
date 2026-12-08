@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gvsd_client::contract::{Channel, Status};
+use gvsd_client::contract::{Channel, Init, Status};
 use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer};
 
+use crate::setup::{Preparation, Report, SharedPrepare};
 use crate::state::{AppState, StateFile};
 
 /// The client the app talks to; a fake one in the tests.
@@ -41,6 +42,8 @@ impl<T> Load<T> {
 /// The view on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
+    /// Preparación: what the app needs and how to fix it.
+    Prep,
     Repos,
     Inbox,
     Messages,
@@ -165,11 +168,19 @@ pub enum Request {
         id: String,
         action: Action,
     },
+    /// The checks of the start (Python, git, the copy of the CLI, the launchers).
+    Prepare,
+    /// `init --data <data> [--create]`.
+    Init {
+        data: String,
+        create: bool,
+    },
 }
 
 /// A call to run off the UI thread.
 pub struct Job {
     client: SharedGvsd,
+    preparer: Option<SharedPrepare>,
     seq: u64,
     pub request: Request,
 }
@@ -190,6 +201,13 @@ impl Job {
                 Action::Withdraw => self.client.withdraw(repo, id, None),
                 Action::Reply(text) => self.client.reply(repo, id, text),
             })),
+            Request::Prepare => match &self.preparer {
+                Some(preparer) => Answer::Prepared(Box::new(preparer.prepare())),
+                None => Answer::Nothing,
+            },
+            Request::Init { data, create } => {
+                Answer::Init(Box::new(self.client.init(data, *create)))
+            }
         };
         Outcome {
             seq: self.seq,
@@ -210,6 +228,9 @@ enum Answer {
     List(Result<MessageList, CallError>),
     Show(Box<Result<Message, CallError>>),
     Act(Box<Result<WriteAnswer, CallError>>),
+    Prepared(Box<Preparation>),
+    Init(Box<Result<Init, CallError>>),
+    Nothing,
 }
 
 /// The sequence number of the last call of each view.
@@ -220,6 +241,8 @@ struct Seqs {
     list: u64,
     detail: u64,
     action: u64,
+    setup: u64,
+    init: u64,
 }
 
 pub struct Model {
@@ -252,11 +275,42 @@ pub struct Model {
     jobs: Vec<Job>,
     /// The Buzón of the remembered Repo waits for `repo list` before it is asked.
     inbox_after_repos: bool,
+    /// The checks of the start; `None` when the app was given a client ready (the tests of H5).
+    preparer: Option<SharedPrepare>,
+    setup: Load<Report>,
+    /// The start is still deciding where to open: Preparación if something necessary is missing, else as in H5.
+    opening: bool,
+    /// The Repo remembered, for the start.
+    remembered: Option<String>,
+    /// The form of the Repo de datos.
+    init_remote: String,
+    init_create: bool,
+    init: Load<Init>,
+    /// What «Añadir al menú» gave: the file written or the error.
+    menu: Option<Result<std::path::PathBuf, String>>,
 }
 
 impl Model {
     /// The model over `client`, with the Repo remembered in `state_file`: its Buzón, or the Repos without one.
     pub fn load(client: SharedGvsd, state_file: Option<StateFile>) -> Self {
+        Self::new(client, state_file, None)
+    }
+
+    /// The model of the app: it opens in Preparación, runs the checks of `preparer` and, once `repo list` answers,
+    /// moves to the Buzón (or the Repos) unless something necessary is missing.
+    pub fn load_prepared(
+        client: SharedGvsd,
+        state_file: Option<StateFile>,
+        preparer: SharedPrepare,
+    ) -> Self {
+        Self::new(client, state_file, Some(preparer))
+    }
+
+    fn new(
+        client: SharedGvsd,
+        state_file: Option<StateFile>,
+        preparer: Option<SharedPrepare>,
+    ) -> Self {
         let remembered = state_file.as_ref().map(StateFile::load).unwrap_or_default();
         let mut model = Self {
             client,
@@ -279,7 +333,22 @@ impl Model {
             seqs: Seqs::default(),
             jobs: Vec::new(),
             inbox_after_repos: false,
+            preparer,
+            setup: Load::Idle,
+            opening: false,
+            remembered: remembered.repo.clone(),
+            init_remote: String::new(),
+            init_create: false,
+            init: Load::Idle,
+            menu: None,
         };
+        if model.preparer.is_some() {
+            model.screen = Screen::Prep;
+            model.repo = remembered.repo;
+            model.opening = true;
+            model.ask(Request::Prepare);
+            return model;
+        }
         model.ask(Request::Repos);
         match remembered.repo {
             Some(repo) => {
@@ -297,6 +366,68 @@ impl Model {
 
     pub fn screen(&self) -> Screen {
         self.screen
+    }
+
+    /// The checks of the start, if the app runs them.
+    pub fn setup(&self) -> &Load<Report> {
+        &self.setup
+    }
+
+    /// Whether something necessary is missing: a ✗ of the checks, or `repo list` failing (the Repo de datos).
+    pub fn needs_setup(&self) -> bool {
+        self.setup.ready().is_some_and(Report::missing) || matches!(self.repos, Load::Failed(_))
+    }
+
+    /// «Volver a comprobar»: the checks again, then `repo list`; the copy and the launchers are redone only if
+    /// missing or of another version (gvsd-setup).
+    pub fn recheck(&mut self) {
+        if self.preparer.is_some() && !self.setup.is_loading() {
+            self.ask(Request::Prepare);
+        } else if self.preparer.is_none() && !self.repos.is_loading() {
+            self.ask(Request::Repos);
+        }
+    }
+
+    pub fn init_remote(&self) -> &str {
+        &self.init_remote
+    }
+
+    pub fn set_init_remote(&mut self, text: String) {
+        self.init_remote = text;
+    }
+
+    pub fn init_create(&self) -> bool {
+        self.init_create
+    }
+
+    pub fn toggle_init_create(&mut self) {
+        self.init_create = !self.init_create;
+    }
+
+    pub fn init(&self) -> &Load<Init> {
+        &self.init
+    }
+
+    /// `gvsd init --data <remote> [--create]` with the form, unless one runs or the remote is empty.
+    pub fn run_init(&mut self) {
+        let data = self.init_remote.trim().to_owned();
+        if data.is_empty() || self.init.is_loading() {
+            return;
+        }
+        let create = self.init_create;
+        self.ask(Request::Init { data, create });
+    }
+
+    /// What «Añadir al menú» gave.
+    pub fn menu(&self) -> Option<&Result<std::path::PathBuf, String>> {
+        self.menu.as_ref()
+    }
+
+    /// «Añadir al menú»: writes the `.desktop` of the AppImage (a small file: on the spot).
+    pub fn add_to_menu(&mut self) {
+        if let Some(preparer) = &self.preparer {
+            self.menu = Some(preparer.add_to_menu());
+        }
     }
 
     pub fn repo(&self) -> Option<&str> {
@@ -424,8 +555,10 @@ impl Model {
 
     /// Shows `screen`, loading it the first time.
     pub fn go(&mut self, screen: Screen) {
+        self.opening = false;
         self.screen = screen;
         let idle = match screen {
+            Screen::Prep => false,
             Screen::Repos => matches!(self.repos, Load::Idle),
             Screen::Inbox => matches!(self.inbox, Load::Idle),
             Screen::Messages => matches!(self.list, Load::Idle),
@@ -444,6 +577,10 @@ impl Model {
             return;
         }
         let request = match self.screen {
+            Screen::Prep => {
+                self.recheck();
+                None
+            }
             Screen::Repos => Some(Request::Repos),
             Screen::Inbox => self.repo.clone().map(Request::Inbox),
             Screen::Messages => Some(Request::List(self.filters.clone())),
@@ -457,6 +594,7 @@ impl Model {
     /// Whether the call of the view on screen is still running.
     pub fn view_loading(&self) -> bool {
         match self.screen {
+            Screen::Prep => self.setup.is_loading() || self.repos.is_loading(),
             Screen::Repos => self.repos.is_loading(),
             Screen::Inbox => self.inbox.is_loading(),
             Screen::Messages => self.list.is_loading(),
@@ -530,9 +668,18 @@ impl Model {
                 self.seqs.action = seq;
                 self.action = Load::Loading;
             }
+            Request::Prepare => {
+                self.seqs.setup = seq;
+                self.setup = Load::Loading;
+            }
+            Request::Init { .. } => {
+                self.seqs.init = seq;
+                self.init = Load::Loading;
+            }
         }
         self.jobs.push(Job {
             client: self.client.clone(),
+            preparer: self.preparer.clone(),
             seq,
             request,
         });
@@ -555,6 +702,23 @@ impl Model {
                 {
                     self.ask(Request::Inbox(repo));
                 }
+                if std::mem::take(&mut self.opening) && !self.needs_setup() {
+                    self.open_start();
+                }
+            }
+            Answer::Prepared(preparation) if seq == self.seqs.setup => {
+                let Preparation { report, client } = *preparation;
+                self.client = client;
+                self.setup = Load::Ready(report);
+                // Asked even while an older one runs: that one went to the client before this one.
+                self.ask(Request::Repos);
+            }
+            Answer::Init(result) if seq == self.seqs.init => {
+                let done = result.is_ok();
+                self.init = into(*result);
+                if done {
+                    self.ask(Request::Repos);
+                }
             }
             Answer::Inbox(result) if seq == self.seqs.inbox => self.inbox = into(result),
             Answer::List(result) if seq == self.seqs.list => self.list = into(result),
@@ -574,6 +738,18 @@ impl Model {
                 self.after_action();
             }
             _ => {}
+        }
+    }
+
+    /// Leaves Preparación for where the app opened in H5: the Buzón of the remembered Repo, or the Repos.
+    fn open_start(&mut self) {
+        match self.remembered.clone() {
+            Some(repo) => {
+                self.repo = Some(repo);
+                self.inbox = Load::Idle;
+                self.go(Screen::Inbox);
+            }
+            None => self.go(Screen::Repos),
         }
     }
 
@@ -954,5 +1130,134 @@ mod tests {
             }
         );
         assert_eq!(model.confirming(), None);
+    }
+
+    /// A preparation with `missing` (a ✗) or all ✓, over a [`Fake`] client.
+    struct Prep {
+        missing: bool,
+    }
+
+    impl crate::setup::Prepare for Prep {
+        fn prepare(&self) -> Preparation {
+            let mark = if self.missing {
+                crate::setup::Mark::Fail
+            } else {
+                crate::setup::Mark::Ok
+            };
+            Preparation {
+                report: Report {
+                    rows: vec![crate::setup::Row {
+                        name: "git",
+                        mark,
+                        text: String::new(),
+                        how: None,
+                    }],
+                    appimage: false,
+                },
+                client: Arc::new(Answers),
+            }
+        }
+        fn add_to_menu(&self) -> Result<std::path::PathBuf, String> {
+            Err(String::new())
+        }
+    }
+
+    /// Answers `repo list` with no Repos and `init` with a fixed answer.
+    struct Answers;
+
+    impl Gvsd for Answers {
+        fn repo_list(&self) -> Result<Repos, CallError> {
+            Result::Ok(
+                serde_json::from_str(r#"{"kind": "gvsd.repos/1", "stale": false, "repos": []}"#)
+                    .expect("repos"),
+            )
+        }
+        fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
+            Fake::default().next()
+        }
+        fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
+            Fake::default().next()
+        }
+        fn show(&self, _: &str) -> Result<Message, CallError> {
+            Fake::default().next()
+        }
+        fn ack(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn accept(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn reject(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn close(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn withdraw(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn init(&self, _: &str, _: bool) -> Result<Init, CallError> {
+            Fake::default().next()
+        }
+    }
+
+    /// Runs the jobs queued until none is left.
+    fn settle(model: &mut Model) {
+        while model.has_jobs() {
+            for job in model.take_jobs() {
+                let outcome = job.run();
+                model.apply(outcome);
+            }
+        }
+    }
+
+    #[test]
+    fn it_opens_in_preparacion_while_something_necessary_is_missing() {
+        let mut model = Model::load_prepared(
+            Arc::new(Fake::default()),
+            None,
+            Arc::new(Prep { missing: true }),
+        );
+        assert_eq!(model.screen(), Screen::Prep);
+        settle(&mut model);
+        assert!(model.needs_setup());
+        assert_eq!(model.screen(), Screen::Prep);
+
+        let mut model = Model::load_prepared(
+            Arc::new(Fake::default()),
+            None,
+            Arc::new(Prep { missing: false }),
+        );
+        settle(&mut model);
+        assert!(
+            !model.needs_setup(),
+            "the client of the preparation answers repo list"
+        );
+        assert_eq!(model.screen(), Screen::Repos);
+    }
+
+    #[test]
+    fn a_failing_repo_list_keeps_preparacion_and_the_form_runs_init() {
+        let mut model = Model::load(Arc::new(Fake::default()), None);
+        settle(&mut model);
+        assert!(model.needs_setup());
+        model.run_init();
+        assert!(!model.has_jobs(), "no init without a remote");
+        model.set_init_remote(" acme/data ".into());
+        model.toggle_init_create();
+        model.run_init();
+        let jobs = model.take_jobs();
+        assert_eq!(
+            jobs.iter()
+                .map(|job| job.request.clone())
+                .collect::<Vec<_>>(),
+            [Request::Init {
+                data: "acme/data".into(),
+                create: true
+            }]
+        );
     }
 }

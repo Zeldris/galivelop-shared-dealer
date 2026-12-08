@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 use freya::prelude::*;
 use freya_testing::prelude::*;
 use gvsd_app::model::{ActionKind, CONFIRM_DELAY};
+use gvsd_app::setup::{Mark, Preparation, Prepare, Report, Row};
 use gvsd_app::state::StateFile;
-use gvsd_app::views::{MARK_ERROR, MARK_STALE, marked};
+use gvsd_app::views::{MARK_ERROR, MARK_OK, MARK_STALE, marked};
 use gvsd_app::{Client, layout, strings};
 use gvsd_client::{
     CallError, ErrorAnswer, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer,
@@ -823,4 +824,157 @@ fn acuse_still_goes_with_one_click() {
     click(&mut runner, strings::ACT_ACK);
     wait_call(&mut runner, &fake, &format!("ack acme/gart {ID}"));
     assert!(!shows(&runner, strings::CONFIRM));
+}
+
+/// The checks of the start, fixed: `rows` and the fake client.
+struct Prep {
+    rows: Vec<Row>,
+    client: Arc<Fake>,
+}
+
+impl Prepare for Prep {
+    fn prepare(&self) -> Preparation {
+        Preparation {
+            report: Report {
+                rows: self.rows.clone(),
+                appimage: false,
+            },
+            client: self.client.clone(),
+        }
+    }
+    fn add_to_menu(&self) -> Result<PathBuf, String> {
+        Err("not an AppImage".into())
+    }
+}
+
+fn check(name: &'static str, mark: Mark, text: &str, how: Option<&str>) -> Row {
+    Row {
+        name,
+        mark,
+        text: text.into(),
+        how: how.map(str::to_owned),
+    }
+}
+
+fn all_ok() -> Vec<Row> {
+    vec![
+        check(strings::CHECK_PYTHON, Mark::Ok, "Python 3.12", None),
+        check(strings::CHECK_GIT, Mark::Ok, "git version 2.45", None),
+    ]
+}
+
+/// The app as it ships, over `rows` and `fake`.
+fn start_prepared(rows: Vec<Row>, fake: Arc<Fake>, place: &Place) -> TestingRunner {
+    let preparer = Arc::new(Prep {
+        rows,
+        client: fake.clone(),
+    });
+    let app = gvsd_app::prepared_app(preparer, fake, Some(place.state()));
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+#[test]
+fn preparacion_paints_each_state_and_how_to_fix_it() {
+    let place = Place::new("prep-states");
+    let rows = vec![
+        check(strings::CHECK_PYTHON, Mark::Ok, "Python 3.12", None),
+        check(
+            strings::CHECK_GIT,
+            Mark::Fail,
+            "no se encuentra",
+            Some("instálalo"),
+        ),
+        check(
+            strings::CHECK_PATH,
+            Mark::Warn,
+            "otro gvsd en /usr/bin/gvsd",
+            Some("quítalo"),
+        ),
+    ];
+    let mut runner = start_prepared(rows, Arc::new(Fake::default()), &place);
+    wait_for(
+        &mut runner,
+        &marked(
+            MARK_OK,
+            &strings::check(strings::CHECK_DATA, strings::DATA_OK),
+        ),
+    );
+    assert!(shows(
+        &runner,
+        &marked(
+            MARK_OK,
+            &strings::check(strings::CHECK_PYTHON, "Python 3.12")
+        )
+    ));
+    assert!(shows(
+        &runner,
+        &marked(
+            MARK_ERROR,
+            &strings::check(strings::CHECK_GIT, "no se encuentra")
+        )
+    ));
+    assert!(shows(&runner, &strings::how("instálalo")));
+    assert!(shows(
+        &runner,
+        &marked(
+            MARK_STALE,
+            &strings::check(strings::CHECK_PATH, "otro gvsd en /usr/bin/gvsd")
+        )
+    ));
+    assert!(shows(&runner, &strings::how("quítalo")));
+}
+
+#[test]
+fn it_opens_in_preparacion_only_while_something_necessary_is_missing() {
+    let place = Place::new("prep-opens");
+    place.remember("acme/gart");
+    let mut rows = all_ok();
+    rows[1] = check(strings::CHECK_GIT, Mark::Fail, "no se encuentra", None);
+    let mut runner = start_prepared(rows, Arc::new(Fake::default()), &place);
+    wait_for(
+        &mut runner,
+        &marked(
+            MARK_OK,
+            &strings::check(strings::CHECK_DATA, strings::DATA_OK),
+        ),
+    );
+    assert!(!shows(&runner, &strings::inbox_of("acme/gart")));
+
+    let fake = Arc::new(Fake {
+        fail: vec!["repos"],
+        ..Fake::default()
+    });
+    let mut runner = start_prepared(all_ok(), fake, &place);
+    wait_for(
+        &mut runner,
+        &marked(
+            MARK_ERROR,
+            &strings::check(strings::CHECK_DATA, &strings::error_code("not_allowed")),
+        ),
+    );
+    assert!(!shows(&runner, &strings::inbox_of("acme/gart")));
+
+    let mut runner = start_prepared(all_ok(), Arc::new(Fake::default()), &place);
+    wait_for(&mut runner, &strings::inbox_of("acme/gart"));
+}
+
+#[test]
+fn the_form_of_the_repo_de_datos_runs_init() {
+    let place = Place::new("prep-init");
+    let fake = Arc::new(Fake {
+        fail: vec!["repos"],
+        ..Fake::default()
+    });
+    let mut runner = start_prepared(all_ok(), fake.clone(), &place);
+    wait_for(&mut runner, &strings::how(strings::DATA_HOW));
+    click(&mut runner, strings::REMOTE_FIELD);
+    runner.write_text("acme/data");
+    runner.sync_and_update();
+    click(&mut runner, strings::CREATE);
+    click(&mut runner, strings::INIT);
+    wait_call(&mut runner, &fake, "init acme/data true");
+    wait_for(&mut runner, &strings::init_flags(false, true, None));
 }

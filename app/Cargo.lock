@@ -1708,6 +1708,7 @@ dependencies = [
  "freya",
  "freya-testing",
  "gvsd-client",
+ "gvsd-setup",
  "serde",
  "serde_json",
 ]

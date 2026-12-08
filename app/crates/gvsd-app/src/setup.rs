@@ -1,0 +1,508 @@
+//! The start of the app (h6-instalador.md): which `gvsd` it uses, and the rows of the Preparación view.
+//!
+//! [`choose`] and [`report`] are pure, over the [`Facts`] found; [`System`] finds them (Python, git, the copy of the
+//! CLI, the launchers of the PATH) with `gvsd-setup`, off the UI thread.
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gvsd_client::Launcher;
+use gvsd_setup::{GitCheck, LauncherState, Os, PythonCheck};
+
+use crate::model::SharedGvsd;
+use crate::strings;
+
+/// How long a probe (Python, git, `gvsd --version`) may take.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The `gvsd` the app talks to (Q-49 a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    /// `GVSD_BIN` (development, `tools/start.sh`).
+    Bin(PathBuf),
+    /// Its copy of the CLI: `<python> -m gvsd` with `PYTHONPATH=<cli>`.
+    Copy { python: PathBuf, cli: PathBuf },
+    /// `gvsd` from the PATH, as in H5.
+    Path,
+}
+
+/// What became of the copy of the CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliFact {
+    Copied(PathBuf),
+    /// The bare binary: no `python/` folder in its resources.
+    NoResources,
+    Failed(String),
+}
+
+/// What became of the launchers of the PATH.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathFact {
+    /// Installed or checked; with the version of a foreign `gvsd` and, on Windows, what adding the folder to the user
+    /// PATH gave (`Ok(changed)`).
+    Launchers {
+        state: LauncherState,
+        foreign_version: Option<String>,
+        user_path: Option<Result<bool, String>>,
+    },
+    Failed(String),
+    /// Without Python or a copy there is nothing to point a launcher at.
+    NoCopy,
+}
+
+/// Everything the start found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub os: Os,
+    /// `GVSD_BIN`, if set and not empty.
+    pub bin: Option<PathBuf>,
+    pub python: PythonCheck,
+    pub git: GitCheck,
+    pub cli: CliFact,
+    pub path: PathFact,
+    /// The first `gvsd` on the PATH.
+    pub on_path: Option<PathBuf>,
+    /// Running as an AppImage (`APPIMAGE` set): «Añadir al menú» shows.
+    pub appimage: bool,
+}
+
+/// Picks the `gvsd` of the app: `GVSD_BIN` if set; else its copy, with a Python 3.10 or newer; else the PATH.
+pub fn choose(bin: Option<&OsStr>, python: &PythonCheck, cli: &CliFact) -> Choice {
+    if let Some(bin) = bin.filter(|value| !value.is_empty()) {
+        return Choice::Bin(PathBuf::from(bin));
+    }
+    match (python, cli) {
+        (PythonCheck::Found { executable, .. }, CliFact::Copied(dir)) => Choice::Copy {
+            python: executable.clone(),
+            cli: dir.clone(),
+        },
+        _ => Choice::Path,
+    }
+}
+
+/// The client of `choice`.
+pub fn client(choice: &Choice) -> Launcher {
+    match choice {
+        Choice::Bin(program) => Launcher::new(program),
+        Choice::Copy { python, cli } => gvsd_setup::python_launcher(python, cli),
+        Choice::Path => Launcher::new("gvsd"),
+    }
+}
+
+/// The state of a row, shown as icon and text (docs/marca.md: never the colour alone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// ✓
+    Ok,
+    /// ✗: something necessary is missing.
+    Fail,
+    /// ▲: works, but something is worth knowing.
+    Warn,
+    /// Being checked.
+    Pending,
+}
+
+/// One check of the Preparación view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub name: &'static str,
+    pub mark: Mark,
+    pub text: String,
+    /// How to fix it, when it is not ✓.
+    pub how: Option<String>,
+}
+
+/// What the start found, as the Preparación view shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub rows: Vec<Row>,
+    pub appimage: bool,
+}
+
+impl Report {
+    /// Whether something necessary is missing (a ✗).
+    pub fn missing(&self) -> bool {
+        self.rows.iter().any(|row| row.mark == Mark::Fail)
+    }
+}
+
+fn row(name: &'static str, mark: Mark, text: String, how: Option<String>) -> Row {
+    Row {
+        name,
+        mark,
+        text,
+        how,
+    }
+}
+
+/// The rows of Python, git, the copy of the CLI and `gvsd` on the PATH (the Repo de datos comes from `repo list`).
+pub fn report(facts: &Facts) -> Report {
+    let python = match &facts.python {
+        PythonCheck::Found {
+            executable,
+            version,
+        } => row(
+            strings::CHECK_PYTHON,
+            Mark::Ok,
+            strings::python_found(version, &executable.display().to_string()),
+            None,
+        ),
+        PythonCheck::TooOld { version } => row(
+            strings::CHECK_PYTHON,
+            Mark::Fail,
+            strings::python_too_old(version),
+            Some(strings::python_how(facts.os == Os::Windows).into()),
+        ),
+        PythonCheck::NotFound => row(
+            strings::CHECK_PYTHON,
+            Mark::Fail,
+            strings::PYTHON_MISSING.into(),
+            Some(strings::python_how(facts.os == Os::Windows).into()),
+        ),
+    };
+    let git = match &facts.git {
+        GitCheck::Found { version } => row(strings::CHECK_GIT, Mark::Ok, version.clone(), None),
+        GitCheck::NotFound => row(
+            strings::CHECK_GIT,
+            Mark::Fail,
+            strings::GIT_MISSING.into(),
+            Some(strings::git_how(facts.os == Os::Windows).into()),
+        ),
+    };
+    let on_path = facts.on_path.as_ref().map(|p| p.display().to_string());
+    let cli = match (&facts.bin, &facts.cli) {
+        (Some(bin), _) => row(
+            strings::CHECK_CLI,
+            Mark::Ok,
+            strings::uses_bin(&bin.display().to_string()),
+            None,
+        ),
+        (None, CliFact::Copied(dir)) if matches!(facts.python, PythonCheck::Found { .. }) => row(
+            strings::CHECK_CLI,
+            Mark::Ok,
+            strings::cli_copied(&dir.display().to_string()),
+            None,
+        ),
+        (None, fact) => {
+            let text = match fact {
+                CliFact::Copied(dir) => strings::cli_copied(&dir.display().to_string()),
+                CliFact::NoResources => strings::NO_BUNDLED_CLI.into(),
+                CliFact::Failed(error) => strings::cli_failed(error),
+            };
+            match &on_path {
+                // A gvsd of the PATH without a copy: the app uses it, so the copy is not necessary.
+                Some(found) => row(
+                    strings::CHECK_CLI,
+                    Mark::Warn,
+                    text,
+                    Some(strings::uses_path_gvsd(found)),
+                ),
+                None => row(
+                    strings::CHECK_CLI,
+                    Mark::Fail,
+                    text,
+                    Some(strings::MISSING_HOW.into()),
+                ),
+            }
+        }
+    };
+    let path = match &facts.path {
+        PathFact::Launchers {
+            state,
+            foreign_version,
+            user_path,
+        } => match state {
+            LauncherState::Ok | LauncherState::Written => row(
+                strings::CHECK_PATH,
+                Mark::Ok,
+                strings::LAUNCHER_OK.into(),
+                None,
+            ),
+            LauncherState::Shadowed(found) => row(
+                strings::CHECK_PATH,
+                Mark::Warn,
+                strings::ahead_on_path(&found.display().to_string()),
+                Some(strings::SHADOWED_HOW.into()),
+            ),
+            LauncherState::Foreign(found) => row(
+                strings::CHECK_PATH,
+                Mark::Warn,
+                strings::foreign(&found.display().to_string(), foreign_version.as_deref()),
+                Some(strings::FOREIGN_HOW.into()),
+            ),
+            LauncherState::NotOnPath { dir, hint } => {
+                let dir = dir.display().to_string();
+                let how = match (hint, user_path) {
+                    (Some(hint), _) => strings::add_to_path(hint),
+                    (None, Some(Ok(_))) => strings::NEW_TERMINALS.into(),
+                    (None, Some(Err(error))) => strings::user_path_failed(error),
+                    (None, None) => strings::NEW_TERMINALS.into(),
+                };
+                row(
+                    strings::CHECK_PATH,
+                    Mark::Warn,
+                    strings::not_on_path(&dir),
+                    Some(how),
+                )
+            }
+        },
+        PathFact::Failed(error) => row(
+            strings::CHECK_PATH,
+            Mark::Warn,
+            strings::launcher_failed(error),
+            None,
+        ),
+        PathFact::NoCopy => row(
+            strings::CHECK_PATH,
+            Mark::Warn,
+            strings::NO_LAUNCHER.into(),
+            on_path.as_deref().map(strings::uses_path_gvsd),
+        ),
+    };
+    Report {
+        rows: vec![python, git, cli, path],
+        appimage: facts.appimage,
+    }
+}
+
+/// What a preparation gives the model: the report and the client to use from then on.
+pub struct Preparation {
+    pub report: Report,
+    pub client: SharedGvsd,
+}
+
+/// Runs the checks of the start; a fake one in the tests.
+pub trait Prepare {
+    /// Finds Python and git, copies the CLI and writes the launchers if missing, and picks the `gvsd` (blocks).
+    fn prepare(&self) -> Preparation;
+    /// «Añadir al menú»: writes the `.desktop` of the AppImage; the file written.
+    fn add_to_menu(&self) -> Result<PathBuf, String>;
+}
+
+pub type SharedPrepare = Arc<dyn Prepare + Send + Sync>;
+
+/// The real start, over the environment of the process.
+pub struct System;
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+impl System {
+    /// What the start finds on this machine.
+    pub fn facts(&self) -> (Facts, Choice) {
+        let os = Os::current();
+        let user = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
+        let cwd = std::env::current_dir().unwrap_or_else(|_| user.clone());
+        let home = gvsd_setup::gvsd_home(&env, os, &cwd);
+        let bin = std::env::var_os(gvsd_client::launcher::BIN_VARIABLE);
+        let python =
+            gvsd_setup::find_python(&gvsd_setup::python_candidates(os), PROBE_TIMEOUT, &user);
+        let git = gvsd_setup::find_git("git", PROBE_TIMEOUT);
+        let resources = std::env::current_exe().ok().and_then(|exe| {
+            gvsd_setup::resources_dir(os, &exe, std::env::var_os("APPDIR").as_deref())
+        });
+        let cli = match resources {
+            None => CliFact::NoResources,
+            Some(dir) => match gvsd_setup::install_cli(&dir, &home, env!("CARGO_PKG_VERSION")) {
+                Ok(outcome) => CliFact::Copied(outcome.path),
+                Err(error) => CliFact::Failed(error.to_string()),
+            },
+        };
+        let path = match (&python, &cli) {
+            (PythonCheck::Found { executable, .. }, CliFact::Copied(dir)) => {
+                launchers(executable, dir, os)
+            }
+            _ => PathFact::NoCopy,
+        };
+        let on_path = gvsd_setup::find_on_path(
+            &env("PATH").unwrap_or_default(),
+            os,
+            env("PATHEXT").as_deref(),
+        );
+        let choice = choose(bin.as_deref(), &python, &cli);
+        let facts = Facts {
+            os,
+            bin: bin.filter(|value| !value.is_empty()).map(PathBuf::from),
+            python,
+            git,
+            cli,
+            path,
+            on_path,
+            appimage: env("APPIMAGE").is_some_and(|value| !value.is_empty()),
+        };
+        (facts, choice)
+    }
+}
+
+/// Writes or checks the launchers; on Windows, adds their folder to the user PATH when it is not there.
+fn launchers(python: &Path, cli: &Path, os: Os) -> PathFact {
+    let dir = gvsd_setup::launcher_dir(&env, os);
+    match gvsd_setup::install_launchers(python, cli, &dir, os, &env) {
+        Ok(outcome) => {
+            let foreign_version = match &outcome.state {
+                LauncherState::Foreign(found) => Launcher::new(found)
+                    .with_timeout(PROBE_TIMEOUT)
+                    .version()
+                    .ok(),
+                _ => None,
+            };
+            let user_path = match &outcome.state {
+                LauncherState::NotOnPath { dir, hint: None } => add_to_user_path(dir),
+                _ => None,
+            };
+            PathFact::Launchers {
+                state: outcome.state,
+                foreign_version,
+                user_path,
+            }
+        }
+        Err(error) => PathFact::Failed(error.to_string()),
+    }
+}
+
+#[cfg(windows)]
+fn add_to_user_path(dir: &Path) -> Option<Result<bool, String>> {
+    Some(gvsd_setup::add_to_user_path(dir).map_err(|error| error.to_string()))
+}
+
+#[cfg(not(windows))]
+fn add_to_user_path(_dir: &Path) -> Option<Result<bool, String>> {
+    None
+}
+
+impl Prepare for System {
+    fn prepare(&self) -> Preparation {
+        let (facts, choice) = self.facts();
+        Preparation {
+            report: report(&facts),
+            client: Arc::new(client(&choice)),
+        }
+    }
+
+    fn add_to_menu(&self) -> Result<PathBuf, String> {
+        match gvsd_setup::write_desktop_entry(&env, None) {
+            Ok(Some(file)) => Ok(file),
+            Ok(None) => Err(strings::NOT_APPIMAGE.into()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found() -> PythonCheck {
+        PythonCheck::Found {
+            executable: PathBuf::from("/usr/bin/python3"),
+            version: "3.12".into(),
+        }
+    }
+
+    #[test]
+    fn gvsd_bin_then_the_copy_then_the_path() {
+        let copied = CliFact::Copied(PathBuf::from("/h/cli/1"));
+        let bin = Some(OsStr::new("/dev/gvsd"));
+        assert_eq!(
+            choose(bin, &found(), &copied),
+            Choice::Bin(PathBuf::from("/dev/gvsd"))
+        );
+        assert_eq!(
+            choose(Some(OsStr::new("")), &found(), &copied),
+            Choice::Copy {
+                python: PathBuf::from("/usr/bin/python3"),
+                cli: PathBuf::from("/h/cli/1"),
+            }
+        );
+        let old = PythonCheck::TooOld {
+            version: "3.9".into(),
+        };
+        assert_eq!(choose(None, &old, &copied), Choice::Path);
+        assert_eq!(choose(None, &found(), &CliFact::NoResources), Choice::Path);
+        assert_eq!(
+            choose(None, &found(), &CliFact::Failed("x".into())),
+            Choice::Path
+        );
+    }
+
+    #[test]
+    fn the_copy_runs_python_with_its_folder() {
+        let launcher = client(&Choice::Copy {
+            python: PathBuf::from("/usr/bin/python3"),
+            cli: PathBuf::from("/h/cli/1"),
+        });
+        assert_eq!(launcher.program(), &PathBuf::from("/usr/bin/python3"));
+        assert_eq!(launcher.leading(), ["-m", "gvsd"]);
+        assert_eq!(client(&Choice::Path).program(), &PathBuf::from("gvsd"));
+    }
+
+    fn facts() -> Facts {
+        Facts {
+            os: Os::Linux,
+            bin: None,
+            python: found(),
+            git: GitCheck::Found {
+                version: "git version 2.45".into(),
+            },
+            cli: CliFact::Copied(PathBuf::from("/h/cli/1")),
+            path: PathFact::Launchers {
+                state: LauncherState::Ok,
+                foreign_version: None,
+                user_path: None,
+            },
+            on_path: None,
+            appimage: false,
+        }
+    }
+
+    fn marks(facts: &Facts) -> Vec<Mark> {
+        report(facts).rows.iter().map(|row| row.mark).collect()
+    }
+
+    #[test]
+    fn a_missing_python_git_or_copy_is_necessary() {
+        assert_eq!(marks(&facts()), [Mark::Ok; 4]);
+        assert!(!report(&facts()).missing());
+        let mut no_python = facts();
+        no_python.python = PythonCheck::NotFound;
+        assert!(report(&no_python).missing());
+        let mut no_git = facts();
+        no_git.git = GitCheck::NotFound;
+        assert_eq!(marks(&no_git)[1], Mark::Fail);
+        let mut bare = facts();
+        bare.cli = CliFact::NoResources;
+        bare.path = PathFact::NoCopy;
+        assert_eq!(marks(&bare)[2], Mark::Fail);
+        // With a gvsd on the PATH or GVSD_BIN, the copy is not necessary.
+        bare.on_path = Some(PathBuf::from("/usr/bin/gvsd"));
+        assert_eq!(marks(&bare)[2], Mark::Warn);
+        bare.on_path = None;
+        bare.bin = Some(PathBuf::from("/dev/gvsd"));
+        assert_eq!(marks(&bare)[2], Mark::Ok);
+    }
+
+    #[test]
+    fn ahead_and_foreign_warn_with_their_path() {
+        let mut ahead = facts();
+        ahead.path = PathFact::Launchers {
+            state: LauncherState::Shadowed(PathBuf::from("/opt/bin/gvsd")),
+            foreign_version: None,
+            user_path: None,
+        };
+        let row = &report(&ahead).rows[3];
+        assert_eq!(row.mark, Mark::Warn);
+        assert!(row.text.contains("/opt/bin/gvsd"), "{}", row.text);
+        let mut foreign = facts();
+        foreign.path = PathFact::Launchers {
+            state: LauncherState::Foreign(PathBuf::from("/usr/bin/gvsd")),
+            foreign_version: Some("gvsd 0.0.9".into()),
+            user_path: None,
+        };
+        let row = &report(&foreign).rows[3];
+        assert_eq!(row.mark, Mark::Warn);
+        assert!(row.text.contains("/usr/bin/gvsd") && row.text.contains("gvsd 0.0.9"));
+        assert!(!report(&foreign).missing());
+    }
+}

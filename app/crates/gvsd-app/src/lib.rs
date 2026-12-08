@@ -7,6 +7,7 @@ use gvsd_client::Launcher;
 
 pub mod layout;
 pub mod model;
+pub mod setup;
 pub mod state;
 pub mod strings;
 pub mod tokens;
@@ -69,7 +70,11 @@ pub fn search(
 
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
-    let app = app(Client::from_env(), StateFile::default_location());
+    let app = prepared_app(
+        Arc::new(setup::System),
+        Arc::new(Launcher::from_env()),
+        StateFile::default_location(),
+    );
     let (width, height) = layout::WINDOW_SIZE;
     let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
     WindowConfig::new(app)
@@ -102,11 +107,31 @@ pub fn app(client: Client, state_file: Option<StateFile>) -> impl Fn() -> Elemen
     }
 }
 
+/// The root component of the app as it ships: it runs the checks of `preparer` first and talks to the `gvsd` they
+/// pick (`client` until then), opening in Preparación while something necessary is missing.
+pub fn prepared_app(
+    preparer: setup::SharedPrepare,
+    client: SharedGvsd,
+    state_file: Option<StateFile>,
+) -> impl Fn() -> Element + 'static {
+    move || {
+        let model = use_state(|| {
+            Model::load_prepared(client.clone(), state_file.clone(), preparer.clone())
+        });
+        root(model)
+    }
+}
+
 fn ready(client: &SharedGvsd, state_file: Option<&StateFile>) -> Element {
     let model = use_state(|| Model::load(client.clone(), state_file.cloned()));
+    root(model)
+}
+
+fn root(model: State<Model>) -> Element {
     use_provide_context(move || model);
     use_side_effect(move || run_jobs(model));
     let screen = match model.read().screen() {
+        Screen::Prep => views::PrepView.into_element(),
         Screen::Repos => views::ReposView.into_element(),
         Screen::Inbox => views::InboxView.into_element(),
         Screen::Messages => views::MessagesView.into_element(),

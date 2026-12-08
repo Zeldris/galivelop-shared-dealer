@@ -165,3 +165,130 @@ pub fn missing_program(program: &str) -> String {
 pub const MISSING_HOW: &str = "Instálalo con «python3 -m pip install --user \
      git+https://github.com/Zeldris/galivelop-shared-dealer» (queda en ~/.local/bin, que tiene que estar en el PATH) y \
      vuelve a abrir la app, o indica la ruta del programa en la variable GVSD_BIN.";
+
+// Preparación (h6-instalador.md §Vista Preparación).
+pub const TAB_PREP: &str = "Preparación";
+pub const RECHECK: &str = "Volver a comprobar";
+pub const CHECKING: &str = "Comprobando…";
+pub const CHECK_PYTHON: &str = "Python 3.10 o más";
+pub const CHECK_GIT: &str = "git";
+pub const CHECK_CLI: &str = "CLI copiada";
+pub const CHECK_PATH: &str = "gvsd en el PATH";
+pub const CHECK_DATA: &str = "Repo de datos";
+
+/// A check as it shows: its name and what was found.
+pub fn check(name: &str, text: &str) -> String {
+    format!("{name}: {text}")
+}
+/// How to fix a check.
+pub fn how(text: &str) -> String {
+    format!("Cómo arreglarlo: {text}")
+}
+
+pub fn python_found(version: &str, executable: &str) -> String {
+    format!("Python {version} ({executable})")
+}
+pub fn python_too_old(version: &str) -> String {
+    format!("Python {version}: hace falta 3.10 o más")
+}
+pub const PYTHON_MISSING: &str = "no se encuentra";
+/// How to install Python on Windows or Linux.
+pub fn python_how(windows: bool) -> &'static str {
+    if windows {
+        "«winget install Python.Python.3.13» o el instalador de python.org, y vuelve a abrir la app"
+    } else {
+        "instálalo con el gestor de paquetes del sistema y vuelve a comprobar"
+    }
+}
+pub const GIT_MISSING: &str = "no se encuentra";
+pub fn git_how(windows: bool) -> &'static str {
+    if windows {
+        "«winget install Git.Git» y vuelve a abrir la app"
+    } else {
+        "instálalo con el gestor de paquetes del sistema y vuelve a comprobar"
+    }
+}
+
+pub fn uses_bin(bin: &str) -> String {
+    format!("usa GVSD_BIN: {bin}")
+}
+pub fn cli_copied(dir: &str) -> String {
+    format!("en {dir}")
+}
+pub const NO_BUNDLED_CLI: &str = "este binario no lleva la CLI";
+pub fn cli_failed(error: &str) -> String {
+    format!("no se pudo copiar: {error}")
+}
+pub fn uses_path_gvsd(path: &str) -> String {
+    format!("la app usa el gvsd del PATH: {path}")
+}
+
+pub const LAUNCHER_OK: &str = "el lanzador de la app es el primero del PATH";
+pub fn ahead_on_path(path: &str) -> String {
+    format!("otro lanzador de la app va antes en el PATH: {path}")
+}
+pub const SHADOWED_HOW: &str =
+    "los agentes usan ese; quítalo o pon la carpeta de este delante en el PATH";
+pub fn foreign(path: &str, version: Option<&str>) -> String {
+    match version {
+        Some(version) => {
+            format!("hay otro gvsd ({version}) en {path}: la app no lo toca ni lo usa")
+        }
+        None => format!("hay otro gvsd en {path}: la app no lo toca ni lo usa"),
+    }
+}
+pub const FOREIGN_HOW: &str = "los agentes usan ese; quítalo si quieres que usen el de la app";
+pub fn not_on_path(dir: &str) -> String {
+    format!("la carpeta {dir} no está en el PATH")
+}
+pub fn add_to_path(line: &str) -> String {
+    format!("añade a tu ~/.bashrc la línea «{line}» y abre una terminal nueva")
+}
+pub const NEW_TERMINALS: &str = "la carpeta se ha añadido al PATH del usuario: solo la ven las terminales que abras a partir de ahora";
+pub fn user_path_failed(error: &str) -> String {
+    format!("no se pudo añadir al PATH del usuario: {error}")
+}
+pub fn launcher_failed(error: &str) -> String {
+    format!("no se pudo escribir el lanzador: {error}")
+}
+pub const NO_LAUNCHER: &str = "sin lanzador: no hay copia de la CLI";
+
+// The Repo de datos.
+pub const DATA_OK: &str = "responde";
+pub const DATA_HOW: &str = "indica su remoto abajo y pulsa «Preparar el Repo de datos»";
+pub const REMOTE_FIELD: &str = "Remoto (owner/nombre, URL o ruta)";
+pub const CREATE: &str = "Crearlo si no existe";
+pub const CREATE_ON: &str = "✓ Crearlo si no existe";
+pub const INIT: &str = "Preparar el Repo de datos";
+pub const INITIALIZING: &str = "Preparando el Repo de datos…";
+pub fn init_done(data: &str, clone: &str, branch: &str) -> String {
+    format!("Repo de datos listo: {data} → {clone} (rama {branch})")
+}
+pub fn init_flags(created: bool, stored: bool, private: Option<bool>) -> String {
+    let created = if created {
+        "marcado ahora"
+    } else {
+        "ya estaba marcado"
+    };
+    let stored = if stored {
+        "remoto guardado"
+    } else {
+        "remoto no guardado"
+    };
+    let private = match private {
+        Some(true) => "privado",
+        Some(false) => "público",
+        None => "privacidad sin comprobar",
+    };
+    format!("{created} · {stored} · {private}")
+}
+
+// «Añadir al menú» (AppImage).
+pub const ADD_TO_MENU: &str = "Añadir al menú";
+pub fn menu_added(file: &str) -> String {
+    format!("Añadida al menú: {file}. Si mueves la AppImage, vuelve a pulsarlo.")
+}
+pub fn menu_failed(error: &str) -> String {
+    format!("No se pudo añadir al menú: {error}")
+}
+pub const NOT_APPIMAGE: &str = "la app no corre como AppImage";
