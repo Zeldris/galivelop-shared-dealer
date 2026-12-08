@@ -642,9 +642,7 @@
   },
   "privateCheck": {
     "emails": true,
-    "allowEmails": [
-      "alvarogarciagrana@gmail.com"
-    ],
+    "allowEmails": [],
     "maxHits": 10,
     "localEnv": "GW_LOCAL_JSON",
     "requireNames": "protected",

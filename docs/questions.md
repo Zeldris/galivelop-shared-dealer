@@ -546,7 +546,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-61
 - Refs: H6
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
-- Question: Anonimización: a) solo archivos (LICENSE y LICENSE-content.md con 'Galivelop and Zeldris', sin email; quitar alvarogarciagrana@gmail.com de allowEmails en gw.json) y commits futuros con el email noreply de GitHub; b) además reescribir el historial con git filter-repo y force-push de todas las ramas (rompe PR abiertos, choca con 'merge, nunca rebase' y GitHub conserva refs/pull/* hasta que lo purgue soporte); c) nada
+- Question: Anonimización: a) solo archivos (LICENSE y LICENSE-content.md con 'Galivelop and Zeldris', sin email; quitar el email personal de allowEmails en gw.json) y commits futuros con el email noreply de GitHub; b) además reescribir el historial con git filter-repo y force-push de todas las ramas (rompe PR abiertos, choca con 'merge, nunca rebase' y GitHub conserva refs/pull/* hasta que lo purgue soporte); c) nada
 - Recommendation: a
+- Answer: a
+- Answered: 2026-12-08
