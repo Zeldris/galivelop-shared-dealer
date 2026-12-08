@@ -578,6 +578,9 @@
   "review": {
     "splitLines": 600
   },
+  "gvsd": {
+    "enabled": true
+  },
   "modes": {
     "careful": true,
     "questions": false,
