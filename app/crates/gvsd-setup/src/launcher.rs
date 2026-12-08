@@ -164,10 +164,12 @@ fn set_mode(_path: &Path, _executable: bool) -> io::Result<()> {
 /// What the Preparación row says about `gvsd` on the PATH.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LauncherState {
-    /// Ours, already up to date, and the first `gvsd` on the PATH.
+    /// Ours, already up to date, and the first `gvsd` on the PATH (or, with none found, its folder is on the PATH).
     Ok,
-    /// Ours, written or rewritten now, and the first on the PATH.
+    /// Ours, written or rewritten now, and the first on the PATH (or, with none found, its folder is on the PATH).
     Written,
+    /// Ours, but another launcher of ours comes first on the PATH: the agents run that one.
+    Shadowed(PathBuf),
     /// A `gvsd` without the mark: never touched, the app does not use it.
     Foreign(PathBuf),
     /// The launcher folder is not on the PATH; `hint` is the line to add (Linux) or `None` (Windows: the user PATH
@@ -221,6 +223,9 @@ pub fn install_launchers(
     let state = match (first, foreign) {
         (Some(found), _) if !is_ours(&found) => LauncherState::Foreign(found),
         (_, Some(found)) => LauncherState::Foreign(found),
+        (Some(found), None) if !found.parent().is_some_and(|p| same_dir(p, dir, os)) => {
+            LauncherState::Shadowed(found)
+        }
         (Some(found), None) if found.parent().is_some_and(|p| same_dir(p, dir, os)) => {
             if written.is_empty() {
                 LauncherState::Ok

@@ -7,6 +7,7 @@
 //! - a `gvsd` without the mark in the launcher folder: untouched, reported as foreign.
 //! - ours of another version (or Python): rewritten (Written); up to date: nothing written (Ok).
 //! - a foreign `gvsd` earlier on the PATH: reported with its path, ours still written.
+//! - an older launcher of ours earlier on the PATH: Shadowed with its path, ours still written.
 //! - launcher folder not on the PATH: NotOnPath with the Linux line to add; on Windows without a line.
 //! - Windows lookup: PATHEXT order per folder, then the extensionless one; folders compared without case.
 //! - launcher_dir per platform; .desktop: content with spaces, `"`, `$`, `\`, `%`; only with APPIMAGE; Icon only
@@ -204,6 +205,20 @@ fn foreign_gvsd_earlier_on_the_path_is_reported() {
     )
     .unwrap();
     assert_eq!(outcome.state, LauncherState::Foreign(other.join("gvsd")));
+    assert_eq!(outcome.written, [bin.join("gvsd")]);
+}
+
+#[cfg(unix)]
+#[test]
+fn ours_earlier_on_the_path_is_reported_as_hidden() {
+    let root = temp("hidden");
+    let (old, bin) = (root.join("old"), root.join("bin"));
+    let python = Path::new("/p/python3");
+    let env_old = env_of(&[("PATH", &path_env(&[&old]))]);
+    install_launchers(python, Path::new("/c/1"), &old, Os::Linux, &env_old).unwrap();
+    let env = env_of(&[("PATH", &path_env(&[&old, &bin]))]);
+    let outcome = install_launchers(python, Path::new("/c/2"), &bin, Os::Linux, &env).unwrap();
+    assert_eq!(outcome.state, LauncherState::Shadowed(old.join("gvsd")));
     assert_eq!(outcome.written, [bin.join("gvsd")]);
 }
 
