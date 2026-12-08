@@ -59,13 +59,30 @@ def read_cargo(root: Path) -> str:
     return found.group(1)
 
 
+PACKAGER = Path("app") / "crates" / "gvsd-app" / "Cargo.toml"
+
+
+def read_packager(root: Path) -> str | None:
+    """`version` of [package.metadata.packager] in gvsd-app's Cargo.toml (cargo-packager), None if absent."""
+    path = root / PACKAGER
+    if not path.is_file():
+        return None
+    section = re.search(r"^\[package\.metadata\.packager\]\s*$(.*?)(?=^\[|\Z)", path.read_text("utf-8"), re.M | re.S)
+    found = section and re.search(r'^version\s*=\s*"([^"]*)"', section.group(1), re.M)
+    if not found:
+        raise ValueError(f"no [package.metadata.packager] version in {PACKAGER.as_posix()}")
+    return found.group(1)
+
+
 def check(root: Path, tag: str | None = None) -> str:
     """The shared PEP 440 version, or ValueError saying what does not match."""
-    gvsd, cargo = read_gvsd(root), read_cargo(root)
+    gvsd, cargo, packager = read_gvsd(root), read_cargo(root), read_packager(root)
     canonical(gvsd, "pep")
     canonical(cargo, "semver")
     if to_semver(gvsd) != cargo:
         raise ValueError(f"version mismatch: gvsd {gvsd!r} (= {to_semver(gvsd)}) vs app/Cargo.toml {cargo!r}")
+    if packager is not None and packager != cargo:
+        raise ValueError(f"version mismatch: {PACKAGER.as_posix()} packager {packager!r} vs app/Cargo.toml {cargo!r}")
     if tag is not None:
         canonical(tag, "tag")
         if tag != to_tag(gvsd):

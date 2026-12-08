@@ -73,6 +73,22 @@ class ReleaseVersionTest(unittest.TestCase):
         self.assertIn("'0.1.0a2'", err)
         self.assertIn("'0.1.0-alpha.1'", err)
 
+    def test_packager_version_is_checked(self):
+        self.assertEqual(self.v.read_packager(ROOT), self.v.read_cargo(ROOT))
+        tmp, root = make_root("0.1.0a2", "0.1.0-alpha.2")
+        with tmp:
+            crate = root / "app" / "crates" / "gvsd-app"
+            crate.mkdir(parents=True)
+            (crate / "Cargo.toml").write_text('[package]\nversion.workspace = true\n'
+                                              '[package.metadata.packager]\nversion = "0.1.0-alpha.1"\n')
+            code, _, err = self.run_main("--root", str(root))
+            self.assertEqual(code, 1)
+            self.assertIn("packager '0.1.0-alpha.1' vs app/Cargo.toml '0.1.0-alpha.2'", err)
+            (crate / "Cargo.toml").write_text('[package]\nversion.workspace = true\n')
+            code, _, err = self.run_main("--root", str(root))
+            self.assertEqual(code, 1)
+            self.assertIn("no [package.metadata.packager] version", err)
+
     def test_bad_formats(self):
         for gv, cargo, text in (("0.1", "0.1.0", "unrecognised pep version '0.1'"),
                                 ("0.1.0", "0.1.0a1", "unrecognised semver version '0.1.0a1'")):
