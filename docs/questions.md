@@ -524,3 +524,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-08
 - Question: La 0.10.2 trae la integración opcional con GVSDealer (petición P-xva4sd): clave gvsd en .claude/gw.json, apagada por defecto, que muestra el Buzón al empezar la sesión. ¿La enciendo aquí? a) sí; b) dejarla apagada
 - Recommendation: b) Dejarla apagada por ahora: la CLI gvsd aún no se instala fuera del repo (H6 en curso); se enciende cuando el instalador la ponga en el PATH
+
+## Q-60
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: tools/cargo.sh compila en el sistema o en la caja gvade-build según haya cargo en el PATH, y los dos comparten app/target: la caja (glibc 2.44) dejó un binario de test que el sistema (glibc 2.43) no puede ejecutar y el pre-push falló. ¿Separo la carpeta de compilación de la caja? a) sí; b) no, se limpia a mano cuando pase
+- Recommendation: a) Sí: en la rama de la caja de tools/cargo.sh, CARGO_TARGET_DIR=app/target/box; cuesta una compilación más la primera vez y evita binarios del otro glibc
