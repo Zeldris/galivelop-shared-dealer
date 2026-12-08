@@ -10,8 +10,8 @@
 |---|---|
 | **Rama** | `claude/h6-instalador` (sesión en local del 2026-12-08), sale de `claude/h5-app` (`c6313ed`) con `origin/version/0.1.0` fusionada (`4257db7`, PR #7). Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` al cerrar la v0.1 |
 | **Fase / tarea** | v0.1, **H6 (primer arranque e instalador) empezado**: diseño en `docs/design/h6-instalador.md` (Q-48 a Q-53 contestadas, todas «a»: CLI dentro del instalador y copiada a `GVSD_HOME/cli/<versión>`, la app la lanza con `python -m gvsd`; lanzador propio en el PATH; vista Preparación; `release.yml` con AppImage, `.deb` y NSIS por usuario; versión compartida `0.1.0-alpha.2`/`0.1.0a2`, etiqueta `v0.1.0-a2`). Q-54 contestada «a» (icono provisional: cuadrado #4391d7 con el chaflán, sin letras, PNG y .ico generados por script, solo para empaquetar; se corrige `docs/marca.md`). Peticiones abiertas sin respuesta: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`). Presupuesto de compactaciones: 2 |
-| **Último punto estable** | H6 bloque del paso 3 revisado (`dc64973`, `Findings: 1`: estado `Shadowed` cuando un lanzador nuestro de otra carpeta va antes en el PATH; los 8 leves, a pendientes). Paso 3b: en `gvsd-setup`, lanzadores `gvsd` del PATH (`install_launchers`, marca `gvsd-app launcher`; `python -c` sin la carpeta actual en `sys.path`, conserva la carpeta de quien llama), PATH del usuario en Windows (`user_path_with`, `add_to_user_path` a probar en Windows) y `.desktop` de la AppImage. Antes: paso 3a, crate `gvsd-setup` (`gvsd_home`, `find_python`, `install_cli`, `python_launcher`) y arreglos de su revisión; pasos 1 y 2 |
-| **Siguiente paso** | 1) H6 por el «Orden de trabajo» de `docs/design/h6-instalador.md` con `gw-orchestrate-dealer`: paso 4 (vista Preparación y arranque en `gvsd-app`, `windows_subsystem`). Pendiente de la persona: probar en la Deck (`bash tools/start.sh`). Pendientes v0.2: `MARCA-1`, `MARCA-2`, `MARCA-R`, `APP-1` |
+| **Último punto estable** | H6 paso 4 (`a8e531c`): vista Preparación (primera de la barra; Python, git, CLI copiada, `gvsd` del PATH, Repo de datos con formulario de `init`, «Añadir al menú» con `APPIMAGE`), elección de `gvsd` al arrancar (`setup.rs`, `choose`/`report` puras) y `windows_subsystem`; nueve decisiones por defecto a confirmar con la persona. Antes: pasos 1 a 3 (ver Hecho) |
+| **Siguiente paso** | 1) H6 por el «Orden de trabajo» de `docs/design/h6-instalador.md` con `gw-orchestrate-dealer`: revisión del bloque del paso 4 (pasa de 1000 líneas), captura con `tools/shot.sh` tras el CI de `app-binary.yml`, y paso 5. Pendiente de la persona: probar en la Deck (`bash tools/start.sh`). Pendientes v0.2: `MARCA-1`, `MARCA-2`, `MARCA-R`, `APP-1` |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
@@ -20,11 +20,11 @@ v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de vers
 
 ## Hecho (5 últimas)
 
-1. 2026-12-08 — Q-61 a: anonimización del repo público: licencias con «Galivelop and Zeldris» sin email, allowEmails vacío y commits con el email noreply de GitHub; el historial no se reescribe.
-2. 2026-12-08 — Flujo a 0.10.2 (Q-55..Q-59), clave gvsd encendida (venv en ~/.local/share/gvsd-venv, skills gvsd-inbox y gvsd-send) y Q-60: tools/cargo.sh usa el cargo del sistema solo si hay cc.
-3. 2026-12-07 — Alta en bloque en `zeldris/gvsd-data` de los 17 repos de Zeldris que faltaban (todos menos `gvsd-data` y `Zeldris`) con `gvsd repo add`, nombre corto por defecto: 20 repos dados de alta.
-4. 2026-12-07 — Pre-release v0.1.0-a1: `gvsd.__version__` = `0.1.0a1` (PR #6), etiqueta `v0.1.0-a1` en `bdfed97` y GitHub release como pre-release; `gvsd` no la cuenta como versión publicada (no cumple Esperas de `0.1`).
-5. 2026-12-06 — H3 B5: primera escritura real desde la nube en `zeldris/gvsd-data` (`repo add` → `96ae349`, repetirla no escribe); el acceso de una sesión en la nube, en `docs/design/h3-cli.md`; pendiente de Q-26 cerrado.
+1. 2026-12-08 — H6 pasos 1 a 3: versión compartida y `tools/version.py`; `gvsd-client` con programa + argumentos previos + entorno; crate `gvsd-setup` (`gvsd_home`, `find_python`, `install_cli`, lanzadores del PATH con marca, PATH del usuario en Windows, `.desktop` de la AppImage); bloque del paso 3 revisado (`6e850f9`, `Findings: 1`, estado `Shadowed`)
+2. 2026-12-08 — Q-61 a: anonimización del repo público: licencias con «Galivelop and Zeldris» sin email, allowEmails vacío y commits con el email noreply de GitHub; el historial no se reescribe.
+3. 2026-12-08 — Flujo a 0.10.2 (Q-55..Q-59), clave gvsd encendida (venv en ~/.local/share/gvsd-venv, skills gvsd-inbox y gvsd-send) y Q-60: tools/cargo.sh usa el cargo del sistema solo si hay cc.
+4. 2026-12-07 — Alta en bloque en `zeldris/gvsd-data` de los 17 repos de Zeldris que faltaban (todos menos `gvsd-data` y `Zeldris`) con `gvsd repo add`, nombre corto por defecto: 20 repos dados de alta.
+5. 2026-12-07 — Pre-release v0.1.0-a1: `gvsd.__version__` = `0.1.0a1` (PR #6), etiqueta `v0.1.0-a1` en `bdfed97` y GitHub release como pre-release; `gvsd` no la cuenta como versión publicada (no cumple Esperas de `0.1`).
 
 ## Pendiente
 

@@ -47,6 +47,13 @@ run=$(gh run list --workflow app-binary.yml --branch <rama> --status success --l
 gh run download "$run" -n gvsd-app-linux-x86_64 -D ~/.local/bin && chmod +x ~/.local/bin/gvsd-app
 ```
 
+## La AppImage en la Deck
+
+Al abrirla, la vista Preparación comprueba Python, git, la CLI copiada, el `gvsd` del PATH y el Repo de datos.
+«Añadir al menú» (solo en la AppImage) escribe `~/.local/share/applications/gvsd-app.desktop` con la ruta de la
+AppImage; si se mueve, se vuelve a pulsar. Para el modo juego: en el modo escritorio, Steam → «Añadir un juego que
+no es de Steam» → elegir la AppImage (o la entrada del menú).
+
 ## Fixtures de contrato
 
 `gvsd-client` lee los documentos de `gvsd --json` con los tipos de `src/contract.rs`. Sus tests deserializan las
