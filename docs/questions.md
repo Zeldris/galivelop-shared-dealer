@@ -552,3 +552,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a
 - Answer: a
 - Answered: 2026-12-08
+
+## Q-62
+- Refs: H6
+- Status: open
+- Asked: 2026-12-08
+- Question: H6 paso 5: workflow_dispatch solo funciona si release.yml ya está en main (GitHub da 404), así que no se puede probar en la rama. a) añadir a release.yml un disparador push fuera de main con filtro de rutas (release.yml, Cargo.toml de app/, tools/icono.py, tools/version.py, gvsd/ no): construye y prueba los paquetes sin publicar; b) disparador pull_request hacia version/* con ese filtro; c) no probarlo hasta que release.yml llegue a main
+- Recommendation: a: los paquetes se prueban antes de llegar a main, que es justo lo que pedía «probarlo con workflow_dispatch»; el filtro de rutas evita gastar minutos de Windows en cada push
