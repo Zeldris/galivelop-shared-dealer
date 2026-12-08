@@ -172,11 +172,17 @@ pub fn report(facts: &Facts) -> Report {
     };
     let on_path = facts.on_path.as_ref().map(|p| p.display().to_string());
     let cli = match (&facts.bin, &facts.cli) {
-        (Some(bin), _) => row(
+        (Some(bin), _) if crate::find_program(bin, std::env::var_os("PATH").as_deref()) => row(
             strings::CHECK_CLI,
             Mark::Ok,
             strings::uses_bin(&bin.display().to_string()),
             None,
+        ),
+        (Some(bin), _) => row(
+            strings::CHECK_CLI,
+            Mark::Fail,
+            strings::bin_missing(&bin.display().to_string()),
+            Some(strings::MISSING_HOW.into()),
         ),
         (None, CliFact::Copied(dir)) if matches!(facts.python, PythonCheck::Found { .. }) => row(
             strings::CHECK_CLI,
@@ -479,8 +485,18 @@ mod tests {
         bare.on_path = Some(PathBuf::from("/usr/bin/gvsd"));
         assert_eq!(marks(&bare)[2], Mark::Warn);
         bare.on_path = None;
-        bare.bin = Some(PathBuf::from("/dev/gvsd"));
+        bare.bin = Some(std::env::current_exe().expect("exe"));
         assert_eq!(marks(&bare)[2], Mark::Ok);
+    }
+
+    #[test]
+    fn a_gvsd_bin_that_does_not_exist_is_missing() {
+        let mut facts = facts();
+        facts.bin = Some(PathBuf::from("/nonexistent/gvsd-bin"));
+        let row = &report(&facts).rows[2];
+        assert_eq!(row.mark, Mark::Fail);
+        assert!(row.text.contains("/nonexistent/gvsd-bin"), "{}", row.text);
+        assert_eq!(row.how.as_deref(), Some(strings::MISSING_HOW));
     }
 
     #[test]

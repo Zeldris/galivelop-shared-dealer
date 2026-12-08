@@ -212,6 +212,9 @@ pub fn git_how(windows: bool) -> &'static str {
 pub fn uses_bin(bin: &str) -> String {
     format!("usa GVSD_BIN: {bin}")
 }
+pub fn bin_missing(bin: &str) -> String {
+    format!("GVSD_BIN apunta a «{bin}», que no se encuentra")
+}
 pub fn cli_copied(dir: &str) -> String {
     format!("en {dir}")
 }

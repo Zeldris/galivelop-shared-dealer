@@ -378,6 +378,11 @@ impl Model {
         self.setup.ready().is_some_and(Report::missing) || matches!(self.repos, Load::Failed(_))
     }
 
+    /// Whether `repo list` failed because the program of `gvsd` could not start: its help, not the form of `init`.
+    pub fn program_missing(&self) -> bool {
+        matches!(self.repos, Load::Failed(CallError::NotStarted { .. }))
+    }
+
     /// «Volver a comprobar»: the checks again, then `repo list`; the copy and the launchers are redone only if
     /// missing or of another version (gvsd-setup).
     pub fn recheck(&mut self) {
@@ -702,7 +707,10 @@ impl Model {
                 {
                     self.ask(Request::Inbox(repo));
                 }
-                if std::mem::take(&mut self.opening) && !self.needs_setup() {
+                // Decided only over a finished check: while «Volver a comprobar» runs, the report of the last
+                // one may hold a ✗. `opening` stays until the app does open (after `init` or a recheck too).
+                if self.opening && !self.setup.is_loading() && !self.needs_setup() {
+                    self.opening = false;
                     self.open_start();
                 }
             }
@@ -710,6 +718,8 @@ impl Model {
                 let Preparation { report, client } = *preparation;
                 self.client = client;
                 self.setup = Load::Ready(report);
+                // The views loaded meanwhile came from the provisional client: asked again from the chosen one.
+                self.forget_views();
                 // Asked even while an older one runs: that one went to the client before this one.
                 self.ask(Request::Repos);
             }
@@ -757,6 +767,12 @@ impl Model {
     /// the others when they are shown (gvsd takes a lock per call: no burst of calls). Answers to calls made
     /// before the action are dropped.
     fn after_action(&mut self) {
+        self.forget_views();
+    }
+
+    /// Drops the Buzón, Mensajes and the Detail (and the answers still running for them), reloading the one on
+    /// screen; the others load when shown.
+    fn forget_views(&mut self) {
         self.seqs.inbox = 0;
         self.seqs.list = 0;
         self.seqs.detail = 0;
@@ -1239,11 +1255,135 @@ mod tests {
         assert_eq!(model.screen(), Screen::Repos);
     }
 
+    /// Missing something on the first preparation only: fixed before «Volver a comprobar».
+    #[derive(Default)]
+    struct FixedLater {
+        calls: Mutex<u32>,
+    }
+
+    impl crate::setup::Prepare for FixedLater {
+        fn prepare(&self) -> Preparation {
+            let mut calls = self.calls.lock().expect("calls");
+            *calls += 1;
+            Prep {
+                missing: *calls == 1,
+            }
+            .prepare()
+        }
+        fn add_to_menu(&self) -> Result<std::path::PathBuf, String> {
+            Err(String::new())
+        }
+    }
+
     #[test]
-    fn a_failing_repo_list_keeps_preparacion_and_the_form_runs_init() {
+    fn a_program_that_does_not_start_is_told_apart() {
         let mut model = Model::load(Arc::new(Fake::default()), None);
         settle(&mut model);
+        assert!(
+            !model.program_missing(),
+            "another failure: the form of init"
+        );
+        model.repos = Load::Failed(CallError::NotStarted {
+            program: "gvsd".into(),
+            error: "not found".into(),
+        });
+        assert!(model.program_missing());
+    }
+
+    /// All ✓, over a client failing `repo list` (no Repo de datos).
+    struct NoData;
+
+    impl crate::setup::Prepare for NoData {
+        fn prepare(&self) -> Preparation {
+            Preparation {
+                client: Arc::new(Fake::default()),
+                ..Prep { missing: false }.prepare()
+            }
+        }
+        fn add_to_menu(&self) -> Result<std::path::PathBuf, String> {
+            Err(String::new())
+        }
+    }
+
+    #[test]
+    fn a_recheck_running_does_not_open_over_a_cross() {
+        let mut model = Model::load_prepared(
+            Arc::new(Fake::default()),
+            None,
+            Arc::new(Prep { missing: true }),
+        );
+        for job in model.take_jobs() {
+            model.apply(job.run());
+        }
+        let repos = model.take_jobs();
+        assert_eq!(repos.len(), 1);
+        model.recheck();
+        assert!(model.setup().is_loading());
+        for job in repos {
+            model.apply(job.run());
+        }
+        assert_eq!(
+            model.screen(),
+            Screen::Prep,
+            "repo list answering during a recheck does not open"
+        );
+        settle(&mut model);
+        assert_eq!(model.screen(), Screen::Prep);
+    }
+
+    #[test]
+    fn fixed_from_preparacion_the_app_opens() {
+        let mut model = Model::load_prepared(
+            Arc::new(Fake::default()),
+            None,
+            Arc::new(FixedLater::default()),
+        );
+        settle(&mut model);
+        assert_eq!(model.screen(), Screen::Prep);
+        model.recheck();
+        settle(&mut model);
+        assert_eq!(
+            model.screen(),
+            Screen::Repos,
+            "opens once nothing is missing"
+        );
+    }
+
+    #[test]
+    fn the_chosen_gvsd_reloads_the_view_on_screen() {
+        let mut model = Model::load_prepared(
+            Arc::new(Fake::default()),
+            None,
+            Arc::new(Prep { missing: false }),
+        );
+        model.go(Screen::Messages);
+        let mut jobs = model.take_jobs();
+        // The provisional answer of Mensajes first, then the preparation.
+        jobs.reverse();
+        assert!(matches!(jobs[0].request, Request::List(_)));
+        for job in jobs {
+            model.apply(job.run());
+        }
+        let requests: Vec<Request> = model
+            .take_jobs()
+            .into_iter()
+            .map(|job| job.request)
+            .collect();
+        assert!(
+            requests
+                .iter()
+                .any(|request| matches!(request, Request::List(_))),
+            "Mensajes asked again from the chosen gvsd: {requests:?}"
+        );
+        assert!(model.list.is_loading());
+    }
+
+    #[test]
+    fn a_failing_repo_list_keeps_preparacion_and_the_form_runs_init() {
+        let mut model = Model::load_prepared(Arc::new(Fake::default()), None, Arc::new(NoData));
+        settle(&mut model);
         assert!(model.needs_setup());
+        assert_eq!(model.screen(), Screen::Prep);
         model.run_init();
         assert!(!model.has_jobs(), "no init without a remote");
         model.set_init_remote(" acme/data ".into());

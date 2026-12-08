@@ -883,7 +883,10 @@ impl Component for PrepView {
         if let Load::Failed(error) = read.repos() {
             list = list.child(error_box(error));
         }
-        if matches!(read.repos(), Load::Failed(_)) || !matches!(read.init(), Load::Idle) {
+        if read.program_missing() {
+            // Without the program, `init` cannot run either: how to install it instead of the form.
+            list = list.child(para(strings::MISSING_HOW, TEXT, TINTA));
+        } else if matches!(read.repos(), Load::Failed(_)) || !matches!(read.init(), Load::Idle) {
             let value = WritableSetter::new(remote, move |text: String| {
                 remote.set(text.clone());
                 model.write().set_init_remote(text);
