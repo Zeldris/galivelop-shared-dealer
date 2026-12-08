@@ -7,6 +7,19 @@
 !.env.template
 .claude/settings.local.json
 *.gw-tmp
+__pycache__/
+.claude/worktrees/
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+/build/
+/dist/
 # galivelop-workflow:gitignore end
 # galivelop-workflow: private, never committed
 .claude/gw.local.json

@@ -1,6 +1,6 @@
 {
   "$schema": "gw/schema/gw.schema.json",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "schemaVersion": 2,
   "languages": {
     "code": "en",
@@ -373,14 +373,37 @@
   },
   "testMap": {
     "rules": [
-      {"paths": "^gvsd/(?P<mod>[a-z_]+)\\.py$", "tests": ["tests/test_{mod}.py"]},
-      {"paths": "^gvsd/schemas/", "tests": ["tests/test_schemas.py"]},
-      {"paths": "^gart/", "tests": ["tests/test_vendor.py"]},
-      {"paths": "^tests/test_[a-z_]+\\.py$", "tests": ["{path}"]}
+      {
+        "paths": "^gvsd/(?P<mod>[a-z_]+)\\.py$",
+        "tests": [
+          "tests/test_{mod}.py"
+        ]
+      },
+      {
+        "paths": "^gvsd/schemas/",
+        "tests": [
+          "tests/test_schemas.py"
+        ]
+      },
+      {
+        "paths": "^gart/",
+        "tests": [
+          "tests/test_vendor.py"
+        ]
+      },
+      {
+        "paths": "^tests/test_[a-z_]+\\.py$",
+        "tests": [
+          "{path}"
+        ]
+      }
     ],
     "command": "python3 -B -m unittest {files}"
   },
-  "ciPython": ["3.10", "3.x"],
+  "ciPython": [
+    "3.10",
+    "3.x"
+  ],
   "plan": [],
   "taskId": "[A-Z]{2,5}-\\d+",
   "subagentCap": 30,
@@ -514,8 +537,6 @@
     ".pdf",
     ".ipynb"
   ],
-  "wholeReadPaths": [],
-  "readPointers": {},
   "wholeReadDenyPaths": {},
   "otherRepoReadWarn": true,
   "wholeReadRepeatOnly": true,

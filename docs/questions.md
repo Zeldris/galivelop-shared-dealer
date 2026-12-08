@@ -492,42 +492,54 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-55
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: Actualización 0.10.1 → 0.10.2: ¿aplico la actualización de los archivos del flujo (apply.py --update), que también toca .claude/settings.json y .githooks/? a) sí; b) no
 - Recommendation: a) Sí: --update ahora (111 archivos del flujo, 2 nuevos —changelog.py y gvsd.py—, merge de .claude/gw.json y .claude/settings.json)
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-56
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: AGENTS.md y CLAUDE.md (.gw-new): ¿tomo el cambio de la plantilla (línea de branchCheck en «Comprobar») y subo la marca a v0.10.2? a) sí; b) solo la marca
 - Recommendation: a) Tomar la línea de la plantilla: hoy AGENTS.md dice «solo los tests relacionados» pero .claude/gw.json tiene branchCheck: full, así que la línea nueva lo corrige; CLAUDE.md solo sube la marca
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-57
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: settings.json: tras el merge quedan dos entradas PreToolUse con review-before-main.sh (la antigua ^mcp__github__(...)$|^Bash$ y la nueva de la plantilla). ¿Quito la antigua? a) sí; b) dejar las dos
 - Recommendation: a) Quitar la entrada antigua: la nueva (^mcp__.*github.*__|^Bash$) ya cubre todo lo que cubría y, con las dos, review-before-main.sh correría dos veces en cada Bash
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-58
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: core.hooksPath está con ruta absoluta; ¿lo dejo relativo (git config core.hooksPath .githooks)? a) sí; b) no
 - Recommendation: a) Sí: es configuración local de git, no del repo, y con la ruta absoluta un worktree corre los ganchos de otra rama
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-59
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: La 0.10.2 trae la integración opcional con GVSDealer (petición P-xva4sd): clave gvsd en .claude/gw.json, apagada por defecto, que muestra el Buzón al empezar la sesión. ¿La enciendo aquí? a) sí; b) dejarla apagada
 - Recommendation: b) Dejarla apagada por ahora: la CLI gvsd aún no se instala fuera del repo (H6 en curso); se enciende cuando el instalador la ponga en el PATH
+- Answer: b
+- Answered: 2026-12-08
 
 ## Q-60
 - Refs: H6
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: tools/cargo.sh usa el cargo del sistema si está en el PATH, pero el sistema (SteamOS) no tiene enlazador cc: solo funcionaba reutilizando lo que compiló la caja gvade-build (glibc 2.44, el sistema tiene 2.43), y el pre-push del 2026-12-08 falló primero con un binario de test que no arranca y, tras limpiar, con «linker cc not found». ¿Hago que tools/cargo.sh use el cargo del sistema solo si también hay cc, y si no, la caja? a) sí; b) no, se sube quitando ~/.cargo/bin del PATH
 - Recommendation: a) Sí: una comprobación de cc en tools/cargo.sh; todo se compila siempre en el mismo sitio y no se mezclan binarios de dos glibc
+- Answer: a
+- Answered: 2026-12-08
