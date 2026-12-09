@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-09), al día con `version/0.1.0` (`4257db7`: H5 fusionado por el PR #7 el 2026-12-07). Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H5 y PUB fusionados en `version/0.1.0` (PUB: PR #8, 2026-12-09, con la confirmación de la persona). Lo público va en inglés (regla en `AGENTS.md`). Pendiente de la persona en GitHub: descripción del repo y notas de la release v0.1.0-a1 (ver pendientes). Peticiones abiertas: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`) |
+| **Fase / tarea** | v0.1, H5 y PUB fusionados en `version/0.1.0` (PUB: PR #8, 2026-12-09, con la confirmación de la persona). Lo público va en inglés (regla en `AGENTS.md`). Pendiente para un agente en local: descripción del repo y notas de la release v0.1.0-a1 (ver pendientes). Peticiones abiertas: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`) |
 | **Último punto estable** | PR #8 (PUB, lo público en inglés) fusionado en `version/0.1.0` (`8d93511`) |
-| **Siguiente paso** | H6 (primer arranque e instalador: AppImage y Windows) |
+| **Siguiente paso** | En una sesión local: lo de PUB en `docs/records/pending.md` (descripción del repo y notas de la release v0.1.0-a1 con `gh`). Luego H6 (primer arranque e instalador: AppImage y Windows) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
