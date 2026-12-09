@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gvsd"
 dynamic = ["version"]  # una sola fuente: gvsd.__version__
-description = "GVSDealer: coordinación de mensajes entre repos (CLI gvsd)"
+description = "GVSDealer: message coordination between repositories (gvsd CLI)"
 requires-python = ">=3.10"
 dependencies = []
 
