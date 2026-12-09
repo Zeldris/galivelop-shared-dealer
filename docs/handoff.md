@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-09), al día con `version/0.1.0` (`4257db7`: H5 fusionado por el PR #7 el 2026-12-07). Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H5 fusionado. **Tarea PUB (en curso):** todo lo visible en GitHub en inglés primero. Hecho: README en inglés, `description` de `pyproject.toml` en inglés, `languages.public.primary` = `en` en `.claude/gw.json`. La descripción del repo no se puede cambiar desde la nube (el proxy rechaza los ajustes del repo): la pone la persona. Preguntas Q-48 a Q-51 abiertas (alcance: commits/PR/releases, solo inglés o también español, lo ya publicado, docs internos). Peticiones abiertas: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`). Sigue H6 (instalador) |
-| **Último punto estable** | README en inglés (PUB). Antes: H5 fusionado en `version/0.1.0` (PR #7) |
-| **Siguiente paso** | Con las respuestas a Q-48 a Q-51, terminar PUB (notas de la release v0.1.0-a1 en inglés con `gh api`, PR en inglés, lo que decida la persona) y PR de esta rama a `version/0.1.0`; luego H6 (instalador) |
+| **Fase / tarea** | v0.1, H5 fusionado. **Tarea PUB (cerrada en la rama):** lo público en inglés (Q-48 a Q-51 contestadas: a, a, a, a): README, `description` de `pyproject.toml`, `languages.public.primary` = `en`, regla en `AGENTS.md`, notas en inglés de la release v0.1.0-a1 en `docs/releases/v0.1.0-a1.md`. Descripción del repo y notas de la release las pone la persona (el proxy no deja cambiar ajustes ni releases; está en pendientes). Peticiones abiertas: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`) |
+| **Último punto estable** | PUB: regla de lo público en inglés y notas de la release en inglés. Antes: README en inglés (`7f23912`) |
+| **Siguiente paso** | PR de esta rama a `version/0.1.0` (título y cuerpo en inglés); con el CI en verde, fusionarlo. Luego H6 (instalador) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación

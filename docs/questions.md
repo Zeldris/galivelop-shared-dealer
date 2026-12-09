@@ -429,28 +429,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-48
 - Refs: PUB
-- Status: open
+- Status: answered
 - Asked: 2026-12-09
 - Question: Commits, PR y releases también se ven en GitHub. ¿En qué idioma van? a) PR y releases en inglés, commits en español; b) todo en inglés, también commits y bitácora (docs.primary en); c) solo README y descripción
 - Recommendation: a) en ellos también inglés: títulos y descripciones de PR y notas de release desde ya; los commits siguen en español (cambiarlos obliga a cambiar el idioma de la bitácora y el trailer Siguiente:)
+- Answer: a
+- Answered: 2026-12-09
 
 ## Q-49
 - Refs: PUB
-- Status: open
+- Status: answered
 - Asked: 2026-12-09
 - Question: README y documentación pública: a) solo inglés; b) inglés primero con sección o archivo en español (public.others es)
 - Recommendation: a) solo inglés (public.primary en, sin others): una sola versión que mantener
+- Answer: a
+- Answered: 2026-12-09
 
 ## Q-50
 - Refs: PUB
-- Status: open
+- Status: answered
 - Asked: 2026-12-09
 - Question: Lo ya publicado: a) solo las notas de la release v0.1.0-a1; b) también los títulos de los PR #1 a #7; c) nada
 - Recommendation: a) traducir las notas de la release v0.1.0-a1 al inglés; los títulos de PR ya cerrados se dejan
+- Answer: a
+- Answered: 2026-12-09
 
 ## Q-51
 - Refs: PUB
-- Status: open
+- Status: answered
 - Asked: 2026-12-09
 - Question: Documentación interna e interfaz de la app: a) siguen en español; b) también pasan a inglés (otra tarea)
 - Recommendation: a) la documentación interna (docs/, GLOSSARY.md, AGENTS.md) y la interfaz de la app siguen en español
+- Answer: a
+- Answered: 2026-12-09
