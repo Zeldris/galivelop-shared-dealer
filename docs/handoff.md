@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/actualizar-siguiente-i2mnhq` (sesión en la nube del 2026-12-09), al día con `version/0.1.0` (`4257db7`: H5 fusionado por el PR #7 el 2026-12-07). Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, H5 fusionado. **Tarea PUB (cerrada en la rama):** lo público en inglés (Q-48 a Q-51 contestadas: a, a, a, a): README, `description` de `pyproject.toml`, `languages.public.primary` = `en`, regla en `AGENTS.md`, notas en inglés de la release v0.1.0-a1 en `docs/releases/v0.1.0-a1.md`. Descripción del repo y notas de la release las pone la persona (el proxy no deja cambiar ajustes ni releases; está en pendientes). Peticiones abiertas: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`) |
-| **Último punto estable** | PUB: regla de lo público en inglés y notas de la release en inglés. Antes: README en inglés (`7f23912`) |
-| **Siguiente paso** | PR de esta rama a `version/0.1.0` (título y cuerpo en inglés); con el CI en verde, fusionarlo. Luego H6 (instalador) |
+| **Fase / tarea** | v0.1, H5 y PUB fusionados en `version/0.1.0` (PUB: PR #8, 2026-12-09, con la confirmación de la persona). Lo público va en inglés (regla en `AGENTS.md`). Pendiente de la persona en GitHub: descripción del repo y notas de la release v0.1.0-a1 (ver pendientes). Peticiones abiertas: **P-xva4sd** (a `gw`) y **P-d0qbrn** (a `gart`) |
+| **Último punto estable** | PR #8 (PUB, lo público en inglés) fusionado en `version/0.1.0` (`8d93511`) |
+| **Siguiente paso** | H6 (primer arranque e instalador: AppImage y Windows) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
