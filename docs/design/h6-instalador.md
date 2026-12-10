@@ -17,7 +17,8 @@ pendiente con quién y dónde, como permite `AGENTS.md` §Comprobar).
 - `gvsd` lee sus datos con `Path(__file__)` (esquemas, locales de gart): va como carpeta, no como zipapp.
 - SteamOS no trae `pip`; sí `python3`. `~/.local/bin` está en el PATH de la sesión de escritorio de la Deck.
 - `cargo-packager` 0.11.8 (2025-11-27, la última): **la AppImage no se construye sin un icono cuadrado**
-  (`AppImageSquareIcon`), y [`docs/marca.md`](../marca.md) §Recursos deja la app sin icono hasta R2: Q-54.
+  (`AppImageSquareIcon`), y [`docs/marca.md`](../marca.md) §Recursos no tenía icono al diseñar esto (Q-54: provisional,
+  sustituido por el definitivo, R2).
 
 ## La CLI va dentro (Q-48 a)
 
