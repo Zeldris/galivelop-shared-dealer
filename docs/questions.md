@@ -615,3 +615,55 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: sí, a la v0.2
 - Answer: sí
 - Answered: 2026-12-10
+
+## Q-69
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0, orden: ¿v0.2 de pulido corta y después funcionalidad (a) o adelantar el pedido de activos a la v0.2 (b)?
+- Recommendation: a: v0.2 de pulido corta y después funcionalidad
+- Answer: a
+- Answered: 2026-12-10
+
+## Q-70
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿lanzar una sesión en el repo de destino al llegar una petición (Q-5) se deja para después de la 1.0?
+- Recommendation: sí, después de la 1.0
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-71
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿macOS fuera hasta después de la 1.0?
+- Recommendation: sí, fuera hasta después de la 1.0
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-72
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿se firma el instalador de Windows para la 1.0?
+- Recommendation: no firmar para la 1.0: SHA256SUMS y explicar el aviso en la guía
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-73
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿compromiso de la 1.0 de no romper nunca un repo de datos y migrar siempre los esquemas?
+- Recommendation: sí
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-74
+- Refs: PLAN-1.0
+- Status: open
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿falta algo que la persona quiera ver antes de la 1.0 (búsqueda, más usuarios, otra cosa)?
+- Recommendation: ninguna recomendación: lo dice la persona

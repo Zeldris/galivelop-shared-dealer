@@ -193,6 +193,8 @@ H5, en [`h5-app.md`](h5-app.md): stack de Rust y Freya, llamada a `gvsd`, contra
 H6, en [`h6-instalador.md`](h6-instalador.md): la CLI dentro del instalador, qué `gvsd` usa la app, PATH, vista
 Preparación, `release.yml` y versión compartida.
 
+De la v0.2 a la 1.0.0 (fin de la beta): [`roadmap-1.0.md`](roadmap-1.0.md).
+
 ## 7. Riesgos y puntos abiertos
 
 - **Windows sin medir** (Freya y Python); lo comprueba la persona en otra máquina, como en el ADE.
