@@ -84,4 +84,5 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 cierre (leve): `release.yml` `paths` no incluye `app/crates/gvsd-app/src/main.rs` ni `gvsd-setup/src/lib.rs` (donde se aplica y exporta la limpieza del entorno); basta `gvsd-setup/src/**` más `main.rs`.
 - H6 cierre (leve): ninguna prueba lanza un hijo a través del `AppRun` real; un paso de `release.yml` con `squashfs-root/AppRun` y un modo de prueba de gvsd-app que ejecute python3.
 - H6 cierre (observación): `AppRun` hace `chdir` a `$APPDIR/usr` y la limpieza no lo deshace (un `GVSD_HOME` relativo caería en solo lectura); volver a `OWD`.
+- **APP-2 (v0.2, barrido; retro del cierre de H6, Q-68):** leves de `gvsd-setup` y `setup.rs`: la sonda de Python en `temp_dir()` sin carpeta personal; `InstallOutcome.warnings` descartados en `CliFact::Copied`; `on_path` ofrece nuestro lanzador roto; `report(facts)` lee `PATH` del proceso; las rutas temporales predecibles de `tests/setup.rs` y `tests/launchers.rs`.
 - H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.

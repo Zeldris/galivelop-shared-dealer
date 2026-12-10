@@ -600,14 +600,18 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-67
 - Refs: H6
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Retro H6, P1: ¿la prueba de humo del paquete Linux lanza un hijo a través de AppRun ahora (a) o en la v0.2 (b)?
 - Recommendation: ahora: la a2 salió con los hijos rotos y es una tarea corta
+- Answer: a
+- Answered: 2026-12-10
 
 ## Q-68
 - Refs: H6
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Retro H6, P2: ¿se apunta APP-2 (leves de gvsd-setup y setup.rs) como pendiente de la v0.2?
 - Recommendation: sí, a la v0.2
+- Answer: sí
+- Answered: 2026-12-10

@@ -1,6 +1,6 @@
 # Retro 2026-12-10: H6, cierre del instalador (`claude/h6-instalador`)
 
-**Estado:** pendiente de la persona.
+**Estado:** presentada; la persona aprueba el 2026-12-10 P1 (ahora) y P2 (`APP-2`, v0.2).
 
 Tramo: bloque desde `982c5e7` (recursos gráficos, arreglo del entorno de la AppImage, a2). Sin desviaciones
 (`task.py deviations` vacío). Revisión del bloque: 1 media y 4 leves, `Findings: 5`.
