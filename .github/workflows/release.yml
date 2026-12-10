@@ -15,6 +15,7 @@ on:
       - app/Cargo.lock
       - app/crates/gvsd-app/Cargo.toml
       - app/crates/gvsd-app/assets/**
+      - app/crates/gvsd-setup/src/appimage.rs
       - tools/version.py
       - pyproject.toml
   workflow_dispatch:
