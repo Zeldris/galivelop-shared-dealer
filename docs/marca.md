@@ -94,10 +94,14 @@ de ese archivo.
 
 ## Recursos para los generadores
 
-Lo que la app necesita y no se dibuja a mano: se pasa al generador de imágenes (Galivelop IG); R1 lo hace el Portal. Voces: ninguna (ni la app ni el instalador suenan). Pedidos por `gvsd` el 2026-12-08: R1 al Portal (**P-2nwger**); R2 a R5 a Galivelop IG (**P-f74xyc**), que espera a R1.
+Lo que la app necesita y no se dibuja a mano: se pasa al generador de imágenes (Galivelop IG); R1 lo hace el Portal. Voces: ninguna por ahora (ni la app ni el instalador suenan). Pedidos por `gvsd` el 2026-12-08: R1 al Portal (**P-2nwger**); R2 a R5 a Galivelop IG (**P-f74xyc**), que espera a R1.
 Entregados y copiados aquí (H6): R2 a R5 de Galivelop IG (`79f673f`, `entregas/gvsdealer/`) y R1 del Portal
 (`2539982`). Sustituyen al icono provisional de Q-54; `tests/test_assets.py` comprueba los que nombra
 `app/crates/gvsd-app/Cargo.toml`.
+
+La persona autoriza (2026-12-10) a pedir sin consultarle las imágenes que necesiten la app o el instalador a Galivelop
+IG (`image-generator`) y las voces a Galivelop VG (`voice-generator`), como Petición con `gvsd send` (skill
+`gvsd-send`), con el recurso añadido a esta tabla.
 
 | # | Recurso | Medidas y forma | Dónde va | Estado |
 |---|---|---|---|---|
