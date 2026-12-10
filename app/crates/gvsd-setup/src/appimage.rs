@@ -31,7 +31,13 @@ pub fn clean_appimage_env(
     let Some(appdir) = appdir.map(Path::new).filter(|dir| dir.is_absolute()) else {
         return Vec::new();
     };
-    let inside = |entry: &[u8]| Path::new(OsStr::from_bytes(entry)).starts_with(appdir);
+    // `AppRun` writes its entries from the resolved path of its own folder, while `APPDIR` may go through a symlink
+    // (a `TMPDIR` under `/home` -> `/var/home`): both spellings are the image.
+    let resolved = std::fs::canonicalize(appdir).ok();
+    let inside = |entry: &[u8]| {
+        let entry = Path::new(OsStr::from_bytes(entry));
+        entry.starts_with(appdir) || resolved.as_ref().is_some_and(|dir| entry.starts_with(dir))
+    };
     let vars: Vec<(OsString, OsString)> = vars.into_iter().collect();
     // `AppRun` sets both together: a PYTHONHOME inside the image tells the flag is its own too.
     let ours_python = vars

@@ -80,3 +80,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
 - H6 bloque 2 (observación): `setup.rs` `report(facts)` lee `PATH` del proceso; un `bin_found` en `Facts` lo dejaría puro.
 - P-d0qbrn (cerrada): tras `gart vendor`, cargar `gvsd/schemas/` con `Registry(folder, owner='gvsd')` y quitarles lo de «provisionales».
+- H6 cierre (leve): `appimage.rs` `clean_appimage_env`, en una lista con alguna entrada de la imagen se quitan también las entradas vacías del usuario; quitar solo la que añade `AppRun` o decirlo en la doc.
+- H6 cierre (leve): `release.yml` `paths` no incluye `app/crates/gvsd-app/src/main.rs` ni `gvsd-setup/src/lib.rs` (donde se aplica y exporta la limpieza del entorno); basta `gvsd-setup/src/**` más `main.rs`.
+- H6 cierre (leve): ninguna prueba lanza un hijo a través del `AppRun` real; un paso de `release.yml` con `squashfs-root/AppRun` y un modo de prueba de gvsd-app que ejecute python3.
+- H6 cierre (observación): `AppRun` hace `chdir` a `$APPDIR/usr` y la limpieza no lo deshace (un `GVSD_HOME` relativo caería en solo lectura); volver a `OWD`.
+- H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.

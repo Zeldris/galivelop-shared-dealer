@@ -4,6 +4,7 @@
 //!   starts with the same text stays; the empty entry `AppRun` leaves goes; nothing left -> removed.
 //! - lists without an entry inside APPDIR, PYTHONHOME and PYTHONDONTWRITEBYTECODE of the user: untouched.
 //! - APPDIR and APPIMAGE stay.
+//! - APPDIR through a symlink: entries written with the resolved folder or with APPDIR itself go.
 //! - a real python3 with the environment of `AppRun` dies for lack of `encodings`, and runs after the changes;
 //!   without python3 it skips in local and fails in the CI.
 #![cfg(unix)]
@@ -64,6 +65,22 @@ fn only_what_is_inside_the_image_goes() {
             removed("PYTHONDONTWRITEBYTECODE"),
         ]
     );
+}
+
+#[test]
+fn an_appdir_behind_a_symlink_is_the_same_image() {
+    let base = std::env::temp_dir().join(format!("gvsd-appdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("real")).unwrap();
+    std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
+    let link = base.join("link");
+    let real = std::fs::canonicalize(&link).unwrap();
+    let (link, real) = (link.to_str().unwrap(), real.to_str().unwrap());
+    let path = format!("{real}/usr/bin:{link}/bin:/usr/bin");
+    let home = format!("{real}/usr/");
+    let found = changes(&[("PATH", &path), ("PYTHONHOME", &home)], Some(link));
+    std::fs::remove_dir_all(&base).unwrap();
+    assert_eq!(found, [set("PATH", "/usr/bin"), removed("PYTHONHOME")]);
 }
 
 #[test]
