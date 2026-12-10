@@ -88,7 +88,7 @@ proponen las suscripciones a los Repos de los que depende (las que se puedan ded
 ```text
 gvsd-data/
   repos/<owner>__<nombre>.json            gvsd.repo/1: alta, nombre corto, suscripciones
-  messages/<id>/<instante>-<evento>.json  gvsd.event/1: un archivo por evento
+  messages/<id>/<id del evento>-<evento>.json  gvsd.event/1: un archivo por evento (sin el instante: lleva «:»)
 ```
 
 - **Id de mensaje:** ordenable por tiempo y sin contador compartido (tipo ULID), para que dos sesiones nunca
@@ -97,9 +97,10 @@ gvsd-data/
   con la sesión o la herramienta), datos del evento (texto, Entrega, Espera de versión…).
 - **Eventos contradictorios** (dos Aceptaciones, una Aceptación y un Rechazo): se aplican en orden de instante; un
   evento que no es una transición válida desde el estado calculado se ignora y `gvsd check` lo informa.
-- **Sincronizar:** cada escritura hace `git pull`, añade el archivo, commit y `git push`, con reintento si el remoto
-  avanzó; como son archivos nuevos y distintos, no hay conflictos. La lectura trabaja sobre el clon local y lo
-  refresca cuando toca.
+- **Sincronizar:** una escritura solo cuenta cuando está en el remoto; si el push se rechaza porque el remoto avanzó,
+  se rehace entera sobre el estado nuevo ([ADR 0004](../adr/0004-escritura-solo-en-el-remoto.md)). La lectura
+  refresca el clon local y, sin red, lo lee marcado como no actualizado. Detalle en
+  [`h2-repo-datos.md`](h2-repo-datos.md).
 - **Esquemas:** namespace `gvsd` en galivelop-artifacts, con su validador vendorizado; hasta que llegue, esquemas
   locales con el mismo formato (Q-15). Pedir el alta es una Petición a gart.
 
@@ -184,6 +185,15 @@ Petición, Aviso y Anuncio de versión con Espera de versión; CLI completa con 
 | H6 | Primer arranque e instalador `cargo-packager` en el CI | AppImage instalada en la Deck; Windows probado por la persona |
 
 Antes de H1, fijar el check del proyecto (tests de Python y, desde H5, de Rust) en `AGENTS.md` y en el CI.
+
+H1 se detalla en [`h1-nucleo.md`](h1-nucleo.md): formato de los esquemas, eventos, transiciones y Buzón.
+H2, en [`h2-repo-datos.md`](h2-repo-datos.md): dónde vive el Repo de datos, leer, escribir con reintento e `init`.
+H3, en [`h3-cli.md`](h3-cli.md): convenciones de la CLI, subcomandos, Entrega, versiones publicadas y `check`.
+H5, en [`h5-app.md`](h5-app.md): stack de Rust y Freya, llamada a `gvsd`, contratos, vistas y tests de la app.
+H6, en [`h6-instalador.md`](h6-instalador.md): la CLI dentro del instalador, qué `gvsd` usa la app, PATH, vista
+Preparación, `release.yml` y versión compartida.
+
+De la v0.2 a la 1.0.0 (fin de la beta): [`roadmap-1.0.md`](roadmap-1.0.md).
 
 ## 7. Riesgos y puntos abiertos
 

@@ -1,0 +1,21 @@
+{
+  "kind": "gvsd.repos/1",
+  "repos": [
+    {
+      "kind": "gvsd.repo/1",
+      "repo": "acme/gart",
+      "short": "gart",
+      "added": "2000-01-01T00:00:00.000Z",
+      "subscriptions": []
+    },
+    {
+      "kind": "gvsd.repo/1",
+      "repo": "acme/galivelop-grun",
+      "short": "grun",
+      "added": "2000-01-01T00:00:00.000Z",
+      "subscriptions": [
+        "acme/gart"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+# H1: esquemas locales y núcleo
+
+Especificación de H1 de la v0.1 ([`ddd.md`](ddd.md) §6): los tres esquemas locales y el núcleo que calcula el estado
+de cada mensaje a partir de sus eventos. Usa los términos de [`GLOSSARY.md`](../../GLOSSARY.md). Las decisiones
+marcadas **(por defecto)** las tomó el agente al empezar H1 y son revisables hasta publicar la v0.1: ningún consumidor
+lee todavía estos contratos.
+
+## Stack
+
+- Python ≥3.10, solo la biblioteca estándar; paquete `gvsd/` en la raíz, tests con `unittest` en `tests/`.
+- El núcleo es **puro**: recibe eventos ya leídos (diccionarios) y devuelve estado; no toca git ni el disco. Leer y
+  escribir el repo de datos es de H2.
+
+## Formato de los esquemas
+
+El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin reescribirlos (Q-15):
+
+- Un archivo por esquema en `gvsd/schemas/`, llamado `<namespace>.<nombre>.<n>.schema.json`
+  (`gvsd.event.1.schema.json`), con `"$id": "gvsd.event/1"` y sin `$schema`.
+- El subconjunto de JSON Schema que valida gart: `$ref`/`$defs`, `allOf`, `const`, `enum`, `if`/`then`/`else`,
+  `type`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items`, `pattern`, límites de longitud,
+  número y cantidad, `dependentRequired`. Ni `anyOf`, ni `oneOf`, ni `not`, ni `format`.
+- Cada documento declara su tipo en el campo `kind` (`"kind": "gvsd.event/1"`), como en gart.
+- Se validan con el validador de gart **vendorizado** con `gart vendor` (copia de solo lectura con su `VENDOR.json` y
+  su test de sha256; ADR 0002 y 0014 de gart), no con uno propio. La copia va en `gart/`, en la raíz, porque
+  gart se importa a sí mismo como `gart`. El alta del namespace `gvsd` en gart es una Petición
+  de H4; hasta entonces los esquemas viven aquí.
+
+## Identificadores (por defecto)
+
+- **Id** de mensaje y de evento: ULID (26 caracteres Crockford base32 en mayúsculas: 48 bits de milisegundos y 80
+  aleatorios), generado con `secrets`; ordena por tiempo y no necesita contador compartido.
+- **Id corto** de un mensaje, para mostrar: letra del Canal (`P` Petición, `A` Aviso, `N` Anuncio), guion y los
+  **6 últimos** caracteres del ULID en minúsculas (`P-7f3a2c`): los últimos son aleatorios, los primeros se repiten
+  entre mensajes del mismo instante.
+- **Instante**: UTC en ISO 8601 con milisegundos y `Z` (`2026-12-05T15:32:07.123Z`).
+- **Repo**: siempre `owner/nombre` en los datos; el nombre corto (`grun`) es solo para escribir y mostrar.
+  `owner/nombre` va **en minúsculas** (Q-28): los esquemas lo exigen (`repo`, `to`, `wait.repo`, `subscriptions`),
+  así que el núcleo compara Repos con `==` sin más; quien recibe un `owner/nombre` escrito por una persona lo pasa a
+  minúsculas antes de guardarlo (GitHub no distingue mayúsculas en él). Se exige en el esquema en vez de normalizar
+  al leer para que haya una sola grafía en disco y en `--json`. Las claves de las versiones publicadas que pasa quien
+  llama al núcleo sí se pasan a minúsculas al leerlas.
+
+## Eventos (`gvsd.event/1`)
+
+Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (ULID del mensaje), `event` (tipo),
+`at` (instante), `repo` (Repo que actúa), `actor` (`{"kind": "agent"|"person", "via": "<sesión o herramienta>"}`)
+y `data` (objeto, según el tipo).
+
+| `event` | Canal | `data` |
+|---|---|---|
+| `created` | todos | `channel` (`request`, `notice`, `announcement`), `to` (Destino; no en Anuncio), `title`, `body` (opcional); en Petición `request_type` (Tipo de petición) y `wait` (opcional); en Anuncio `version` |
+| `ack` | Petición, Aviso | — |
+| `accept`, `reject` | Petición | `reason` (opcional) |
+| `deliver` | Petición | `delivery`: un objeto con una sola clave, `{"commit": "<sha>"}`, `{"version": "0.4"}` o `{"file": "<ruta>"}` |
+| `close`, `withdraw` | Petición (`withdraw` también Aviso) | `reason` (opcional) |
+| `reply` | Petición | `text` (mensaje del Hilo) |
+| `wait` | Petición | `wait` (pone o cambia la Espera de versión) |
+
+- **Tipo de petición** (`request_type`): `contrato`, `version`, `integracion`, `activo`, `alta`, `otro` (lista del DDD).
+- **Espera de versión** (`wait`): `{"repo": "owner/nombre", "version": "0.4"}`; se cumple cuando ese Repo ha publicado
+  una versión ≥ la indicada. Las versiones se comparan por sus números (`0.4` = `0.4.0` < `0.4.1` < `0.10`), sin
+  prefijo `v` ni sufijos. Las versiones publicadas que llegan de etiquetas del remoto pierden una `v` inicial; las
+  que aun así no son números ASCII separados por puntos (`0.4-rc1`, `beta`) no cuentan como publicadas y nunca
+  hacen fallar el cálculo.
+
+## Estado de una Petición
+
+Estados: `open`, `seen`, `accepted`, `delivered`, `closed` (final), `rejected` (final), `withdrawn` (final). En espera
+no es un estado guardado sino calculado: `waiting` se muestra en lugar de `open` mientras la Espera de versión no se
+cumple.
+
+| Evento | Desde | A | Quién (`repo`, `actor.kind`) |
+|---|---|---|---|
+| `created` | — | `open` | Origen, cualquiera |
+| `ack` | `open` (no `waiting`) | `seen` | Destino, cualquiera |
+| `accept` | `seen` | `accepted` | Destino, `person` |
+| `reject` | `seen` | `rejected` | Destino, `person` |
+| `deliver` | `accepted` | `delivered` | Destino, cualquiera |
+| `close` | `delivered` | `closed` | Origen, cualquiera |
+| `withdraw` | cualquiera no final | `withdrawn` | Origen, cualquiera |
+| `reply` | cualquiera no final | (igual) | Origen o Destino |
+| `wait` | `open` | (igual) | Origen, cualquiera |
+
+- **(por defecto)** Mientras está en `waiting`, el Destino no puede dar Acuse: el Origen todavía no necesita que lo
+  vea. Al cumplirse la Espera, vuelve a `open` sin ningún evento.
+- La Entrega de tipo `commit` se comprueba contra el remoto antes de escribir el evento (es de la CLI, H3); el núcleo
+  solo guarda lo que llegó.
+
+## Aviso y Anuncio
+
+- Aviso: `created` → `open`; `ack` (Destino) → `seen` (final); `withdraw` (Origen) desde `open` → `withdrawn`.
+- Anuncio: `created` y nada más; su estado es `published` y no tiene estado por Destino. Sus destinatarios son los
+  Repos suscritos al Origen (`gvsd.repo/1`). Un Anuncio con `version` cumple las Esperas de versión de ese Repo.
+
+## Eventos contradictorios
+
+- Se aplican en orden de `(at, id)`: el `id` (ULID) desempata dos eventos del mismo instante.
+- Un evento que no es una transición válida desde el estado calculado (dos Aceptaciones, un Rechazo tras la
+  Aceptación, un `ack` del Origen, un `accept` de un `agent`, un evento posterior a un estado final) **se ignora** y
+  el núcleo lo devuelve en una lista de ignorados con su motivo, para que `gvsd check` lo informe.
+- Un evento sin `created` previo de su mensaje, o con un `created` repetido, también se ignora con su motivo.
+- Un evento que no cumple `gvsd.event/1` no entra en el cálculo: se informa como inválido.
+- **(por defecto)** Un segundo evento con el mismo `id` que otro ya leído se ignora (`duplicate_id`).
+- **(por defecto)** Las comprobaciones van en este orden, y el motivo es el de la primera que falla: Canal permitido
+  (`channel_not_allowed`), estado final (`after_final`), Repo del papel (`wrong_repo`), actor `person`
+  (`not_person`), en espera (`waiting`), transición (`invalid_transition`). Así, el `ack` del Origen da `wrong_repo`
+  y el del Destino en espera, `waiting`; un `reply` de un tercero, `wrong_repo`; un `reply` en un Aviso o cualquier
+  evento tras el `created` de un Anuncio, `channel_not_allowed`; un `wait` fuera de `open`, `invalid_transition`.
+- **(por defecto)** La espera se evalúa al aplicar cada evento con los Anuncios ya aplicados en orden `(at, id)` y las
+  versiones que da quien llama (etiquetas del remoto, sin instante); el estado final de cada mensaje, con todo lo
+  publicado.
+
+## Repo (`gvsd.repo/1`)
+
+`kind` (`"gvsd.repo/1"`), `repo` (`owner/nombre`), `short` (nombre corto, único en el repo de datos), `added`
+(instante), `subscriptions` (lista de `owner/nombre` cuyos Anuncios recibe).
+
+## Buzón (`gvsd.inbox/1`)
+
+Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `repo`, `at` (cuándo se calculó) e
+`items`, uno por mensaje que todavía pide algo de ese Repo:
+
+| Mensaje | Papel del Repo | Estados | `action` |
+|---|---|---|---|
+| Petición | Destino | `open` | `ack` |
+| Petición | Destino | `seen` | `decide` (Aceptación o Rechazo de la persona) |
+| Petición | Destino | `accepted` | `deliver` |
+| Petición | Origen | `delivered` | `close` |
+| Aviso | Destino | `open` | `ack` |
+
+- **(por defecto)** Una Petición en `waiting` no entra en el Buzón del Destino hasta que su Espera se cumple; los
+  Anuncios no entran (no piden nada); se listan aparte en H3.
+- Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,
+  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `replies` (cuántos mensajes
+  tiene el Hilo). Orden: `created` ascendente.

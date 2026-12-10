@@ -1,0 +1,24 @@
+{
+  "$id": "gvsd.data/1",
+  "$comment": "La marca de un Repo de datos de GVSDealer (gvsd-data.json). La versión del kind es la del formato del Repo de datos.",
+  "type": "object",
+  "required": [
+    "kind",
+    "created"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.data/1"
+    },
+    "created": {
+      "$ref": "#/$defs/instant"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}

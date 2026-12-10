@@ -1,0 +1,104 @@
+"""Versiones publicadas por las etiquetas del remoto de los Repos esperados (`docs/design/h3-cli.md`, Q-35).
+
+Solo se leen los Repos con una Espera de versión pendiente (en una Petición no final) y que los Anuncios aún no
+cumplen: una Espera es rara y cada consulta cuesta red. La consulta (`Tags`) es inyectable; la de verdad es
+`git ls-remote --tags` con tiempo límite. Lo que no responde se deja fuera con un aviso, y las versiones de los
+Anuncios las cuenta siempre el núcleo.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
+
+from gvsd import context, core, git, home as homes, ops
+from gvsd.datarepo import Snapshot
+from gvsd.errors import GvsdError
+
+TIMEOUT = 10.0
+_PREFIX = "refs/tags/"
+
+# (remoto, tiempo límite en segundos) -> nombres de las etiquetas; lanza `GvsdError` si no responde.
+Tags = Callable[[str, float], List[str]]
+
+
+def ls_remote_tags(remote: str, timeout: float) -> List[str]:
+    """Los nombres de las etiquetas del remoto, con `git ls-remote --tags`."""
+    result = git.run("ls-remote", "--tags", "--refs", remote, timeout=timeout)
+    names = []
+    for line in result.stdout.splitlines():
+        _, _, ref = line.partition("\t")
+        if ref.startswith(_PREFIX):
+            names.append(ref[len(_PREFIX):])
+    return names
+
+
+def tag_versions(names: Iterable[str]) -> List[str]:
+    """Las etiquetas que son una versión (`0.4` o `v0.4`, el patrón de h1), sin la `v`; el resto se descarta."""
+    found = (core.normalize_published(name) for name in names)
+    return [version for version in found if version is not None]
+
+
+def expected_repos(snapshot: Snapshot, extra: Iterable[str] = ()) -> List[str]:
+    """Los Repos de los que alguien espera una versión que los Anuncios aún no dan.
+
+    `extra` son Esperas que se van a escribir (`repo@versión`, con el Repo como `owner/nombre` o corto): también
+    cuentan, para que `send --wait` sobre una versión ya etiquetada no deje la Petición en `waiting`.
+    """
+    result = core.compute(snapshot.events)
+    pending: Dict[str, None] = {}
+    for message in result.messages.values():
+        wait = message.wait
+        if message.channel != "request" or message.is_final or not wait:
+            continue
+        if wait["repo"] in snapshot.repos and \
+                not any(core.version_at_least(v, wait["version"]) for v in result.published.get(wait["repo"], ())):
+            pending[wait["repo"]] = None  # un Repo sin alta no se consulta (`check` lo informa)
+    for text in extra:
+        try:
+            reference, version = ops.parse_wait(text)
+            repo = context.resolve_repo(reference, snapshot.repos)
+        except GvsdError:
+            continue  # lo dirá quien escribe el evento, con su código
+        if repo in snapshot.repos and \
+                not any(core.version_at_least(v, version) for v in result.published.get(repo, ())):
+            pending[repo] = None
+    return list(pending)
+
+
+def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bool = True, tags: Tags = ls_remote_tags,
+              waits: Sequence[str] = (), timeout: float = TIMEOUT,
+              remote_of: Optional[Callable[[str], str]] = None) -> ops.Versions:
+    """Las `versions` que se pasan al núcleo: las etiquetas de los Repos esperados.
+
+    El remoto de cada uno sale de `owner/nombre` sobre el `origin` de la carpeta (`home.complete_short`), como el
+    del Repo de datos; `remote_of` lo sustituye (tests). Sin `refresh` (`--no-refresh`) no se consulta nada. Cada Repo
+    se consulta una sola vez por orden, aunque la escritura se reintente; el que no responde cuenta como sin
+    versiones, con un aviso.
+    """
+    cache: Dict[str, List[str]] = {}
+    frozen = False
+
+    def remote(repo: str) -> str:
+        return remote_of(repo) if remote_of else homes.complete_short(origin, repo)
+
+    def versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
+        if not refresh:
+            return {}
+        for repo in () if frozen else expected_repos(snapshot, waits):
+            if repo in cache:
+                continue
+            try:
+                cache[repo] = tag_versions(tags(remote(repo), timeout))
+            except GvsdError as exc:
+                cache[repo] = []
+                why = f"timed out after {timeout:g} s" if getattr(exc, "timed_out", False) else exc.message
+                warn(f"cannot read the tags of {repo}: {why}; it counts as having published nothing")
+        return {repo: list(found) for repo, found in cache.items()}
+
+    def freeze() -> None:
+        """Desde aquí no se consulta la red (la escritura corre con el candado): lo no leído cuenta como sin versiones."""
+        nonlocal frozen
+        frozen = True
+
+    versions.freeze = freeze  # type: ignore[attr-defined]
+    return versions

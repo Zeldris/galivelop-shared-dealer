@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # Bitácora (traspaso)
 
 > Léela entera al empezar cualquier sesión. Lo que no está subido no existe: commit + push en cada punto estable,
@@ -8,22 +8,23 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `chore/gw-init` (sale de `main` = `152d1a8`, README vacío) |
-| **Fase / tarea** | Fase 1, DDD inicial (F1): **hecho** ([`docs/design/ddd.md`](design/ddd.md)); §7 aprobado por la persona. Fases antes de `main`: revisión sin hallazgos, retro aprobada y aplicada ([`retro-2026-12-05-ddd-inicial.md`](records/retro-2026-12-05-ddd-inicial.md)), marca de revisión; PR `chore/gw-init` → `main` creado, a falta de CI en verde y de la confirmación de la persona para fusionar |
-| **Último punto estable** | El commit de esta rama que instala el flujo, la licencia doble y la bitácora |
-| **Siguiente paso** | Con el CI del PR en verde y la confirmación de la persona, fusionar `chore/gw-init` en `main`; luego crear la rama de versión `version/0.1.0` desde `main` y una rama de trabajo para H1 (fijar antes el check del proyecto: tests de Python) |
-| **Check** | `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`: verde (aún sin código ni tests propios: deuda hasta fijar el stack en el DDD) |
+| **Rama** | `claude/cierre-v0.1.0` (sesión en local del 2026-12-10), sale de `origin/version/0.1.0` (`8981e93`) con `claude/h6-instalador` fusionada. Camino: PR a `version/0.1.0` → PR a `main` → etiqueta `v0.1.0` en `main` |
+| **Fase / tarea** | **Cierre de la v0.1** (H1 a H6 hechos). La persona confirmó el 2026-12-10 que las pruebas en Windows y en la Deck pasaron (H6 cerrado; sus entradas, fuera de pendientes). Versión subida a `0.1.0` (`gvsd/__init__.py`, `app/Cargo.toml`, `gvsd-app/Cargo.toml`, `Cargo.lock`) y notas en `docs/releases/v0.1.0.md`. Después: plan hasta la 1.0.0 (fin de la beta), preguntas en `docs/questions.md`. Petición abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: volver a copiar `gart/` cuando `gart` entregue `P-1xkevx`. Presupuesto de compactaciones: 1 |
+| **Último punto estable** | `version/0.1.0` en `8981e93` (PR #9, H6). Fase 1 del cierre: sin código desde la última revisión de bloque (`9879df3`); retro y `gw-opt-tokens` de H6, del 2026-12-10 |
+| **Siguiente paso** | Check, marca de revisión y PR de `claude/cierre-v0.1.0` a `version/0.1.0`; luego PR `version/0.1.0` → `main` y etiqueta `v0.1.0` (confirmado por la persona el 2026-12-10: «cerramos ya esta versión»). Después, decidir el plan hasta la 1.0.0 ya decidido (Q-69 a Q-73) y escrito en `docs/design/roadmap-1.0.md`; Q-74 abierta. Tras la v0.1.0, empezar la v0.2 (pulido) desde `main` |
+| **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
 
-PR `chore/gw-init` → `main` con el flujo instalado. Flujo de ramas acordado tras el DDD: rama de trabajo → PR → rama de versión → PR → `main`.
+v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de versión → PR → `main`.
 
 ## Hecho (5 últimas)
 
-1. 2026-12-05 — DDD inicial: repaso de los repos, dos rondas de preguntas (Q-1 a Q-18), glosario, ADR 0001-0003
-   y `docs/design/ddd.md`. Nombre: GVSDealer (Galivelop Share Dealer), prefijo `gvsd`.
-2. 2026-12-05 — Repo creado (público, `Zeldris/galivelop-shared-dealer`), `main` con README vacío y Galivelop-workflow
-   v0.10.1 aplicado con `/gw-init` (licencia MIT + CC BY-NC-SA 4.0).
+1. 2026-12-10 — Etiqueta `v0.1.0-a2` (`1fa78ca`) publicada como prerelease con notas en inglés. Antes: la AppImage daba Python por ausente (el `PYTHONHOME` de `AppRun` llegaba a los hijos), arreglado en `gvsd-app` y probado por la persona en la Deck con la AppImage del CI.
+2. 2026-12-10 — Ramas al día y `version/0.1.0` (PR #8, PUB) fusionada en `claude/h6-instalador` (preguntas de PUB renumeradas a Q-63..Q-66); descripción del repo y notas de la release v0.1.0-a1 puestas en inglés en GitHub con confirmación de la persona (PUB cerrada).
+3. 2026-12-08 — La persona confirma las 9 decisiones por defecto del paso 4 de H6 y las 4 del paso 5; Q-62 a: release.yml se prueba con un push a la rama que toca el empaquetado.
+4. 2026-12-08 — H6 pasos 1 a 3: versión compartida y `tools/version.py`; `gvsd-client` con programa + argumentos previos + entorno; crate `gvsd-setup` (`gvsd_home`, `find_python`, `install_cli`, lanzadores del PATH con marca, PATH del usuario en Windows, `.desktop` de la AppImage); bloque del paso 3 revisado (`6e850f9`, `Findings: 1`, estado `Shadowed`)
+5. 2026-12-08 — Q-61 a: anonimización del repo público: licencias con «Galivelop and Zeldris» sin email, allowEmails vacío y commits con el email noreply de GitHub; el historial no se reescribe.
 
 ## Pendiente
 

@@ -1,6 +1,6 @@
 {
   "$schema": "gw/schema/gw.schema.json",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "schemaVersion": 2,
   "languages": {
     "code": "en",
@@ -9,7 +9,7 @@
       "others": []
     },
     "public": {
-      "primary": "es",
+      "primary": "en",
       "others": []
     },
     "ui": []
@@ -66,6 +66,10 @@
   "install": [],
   "setup": [],
   "check": [
+    "python3 -B -m unittest discover -s tests -t .",
+    "bash tools/cargo.sh fmt --all --check",
+    "bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings",
+    "bash tools/cargo.sh test --workspace --locked",
     "python3 .claude/gw/scripts/md-links.py",
     "python3 .claude/gw/scripts/agent-map.py",
     "python3 .claude/gw/scripts/ci-local.py --validate",
@@ -304,7 +308,13 @@
   "ciNodeDirs": [
     "."
   ],
-  "ciRustDirs": [],
+  "ciRustDirs": [
+    "app"
+  ],
+  "ciInstall": [
+    "sudo apt-get update",
+    "sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev"
+  ],
   "ciIgnore": [],
   "releaseDocs": [],
   "marketingSheets": {
@@ -362,9 +372,38 @@
     "severity": "warn"
   },
   "testMap": {
-    "rules": [],
-    "command": ""
+    "rules": [
+      {
+        "paths": "^gvsd/(?P<mod>[a-z_]+)\\.py$",
+        "tests": [
+          "tests/test_{mod}.py"
+        ]
+      },
+      {
+        "paths": "^gvsd/schemas/",
+        "tests": [
+          "tests/test_schemas.py"
+        ]
+      },
+      {
+        "paths": "^gart/",
+        "tests": [
+          "tests/test_vendor.py"
+        ]
+      },
+      {
+        "paths": "^tests/test_[a-z_]+\\.py$",
+        "tests": [
+          "{path}"
+        ]
+      }
+    ],
+    "command": "python3 -B -m unittest {files}"
   },
+  "ciPython": [
+    "3.10",
+    "3.x"
+  ],
   "plan": [],
   "taskId": "[A-Z]{2,5}-\\d+",
   "subagentCap": 30,
@@ -498,8 +537,6 @@
     ".pdf",
     ".ipynb"
   ],
-  "wholeReadPaths": [],
-  "readPointers": {},
   "wholeReadDenyPaths": {},
   "otherRepoReadWarn": true,
   "wholeReadRepeatOnly": true,
@@ -522,7 +559,7 @@
       ".webp",
       ".bmp"
     ],
-    "command": "",
+    "command": "bash tools/shot.sh <hoja.png> [repos|buzon|mensajes|detalle]... (la app); bash tools/sheet.sh <hoja.png> <img>... (capturas sueltas)",
     "ignorePaths": []
   },
   "models": {
@@ -540,6 +577,9 @@
   },
   "review": {
     "splitLines": 600
+  },
+  "gvsd": {
+    "enabled": true
   },
   "modes": {
     "careful": true,
@@ -602,9 +642,7 @@
   },
   "privateCheck": {
     "emails": true,
-    "allowEmails": [
-      "alvarogarciagrana@gmail.com"
-    ],
+    "allowEmails": [],
     "maxHits": 10,
     "localEnv": "GW_LOCAL_JSON",
     "requireNames": "protected",

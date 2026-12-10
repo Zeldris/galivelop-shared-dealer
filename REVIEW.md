@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # Guía de revisión
 
 Lo que el revisor (`/code-review`, o cualquier agente que revise un diff) comprueba en cada diff de galivelop-shared-dealer,
@@ -114,3 +114,11 @@ creada.
 ## Reglas del proyecto
 
 <!-- Las rellena el proyecto: lo que nunca se publica, reglas del dominio, accesibilidad, rendimiento, seguridad. -->
+
+- Un campo que valida un esquema de `gvsd/schemas/` y lee el código acepta en los dos lo mismo: un patrón más laxo
+  que el parser es un fallo (el de `ulid` lo comprueba `tests/test_schemas.py`; los demás, a criterio).
+- Un fake de un servicio externo devuelve el cuerpo que da el servicio real (o una muestra guardada en `tests/`), no
+  solo el código de estado: un fake que solo confirma la suposición del código es un hallazgo (criterio).
+- Un cambio de interfaz de `gvsd-app` sigue [`docs/marca.md`](docs/marca.md): colores solo de `tokens.rs`, estados con
+  icono y texto, objetivos de 44 px, acento solo en vista activa, títulos y selección (criterio; los colores fuera de
+  los tokens y los contrastes los comprueban `tests/brand.rs` y el test de `tokens.rs`).

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gvsd"
+dynamic = ["version"]  # una sola fuente: gvsd.__version__
+description = "GVSDealer: message coordination between repositories (gvsd CLI)"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+gvsd = "gvsd.cli:main"  # `main()` devuelve el código de salida; el script generado hace sys.exit con él
+
+[tool.setuptools]
+packages = ["gvsd", "gvsd._vendor", "gvsd._vendor.gart"]
+
+[tool.setuptools.package-dir]
+# la copia vendorizada de gart (en el repo, `gart/`) se instala como `gvsd._vendor.gart`, para no chocar con el gart real
+"gvsd._vendor.gart" = "gart"
+
+[tool.setuptools.dynamic]
+version = { attr = "gvsd.__version__" }
+
+[tool.setuptools.package-data]
+gvsd = ["schemas/*.json", "skills/*/SKILL.md"]
+"gvsd._vendor.gart" = ["VENDOR.json", "namespaces.json", "locales/*.json", "schemas/*.json", "templates/*"]

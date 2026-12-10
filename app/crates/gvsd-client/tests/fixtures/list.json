@@ -1,0 +1,117 @@
+{
+  "kind": "gvsd.list/1",
+  "at": "2000-01-01T00:00:00.000Z",
+  "stale": false,
+  "items": [
+    {
+      "kind": "gvsd.message/1",
+      "id": "00000000000000000000000001",
+      "short": "P-000001",
+      "channel": "request",
+      "status": "seen",
+      "from": "acme/galivelop-grun",
+      "title": "Need a contract",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": [
+        {
+          "repo": "acme/gart",
+          "actor": "agent",
+          "at": "2000-01-01T00:00:00.000Z",
+          "text": "Working on it"
+        }
+      ],
+      "request_type": "contrato",
+      "to": "acme/gart",
+      "body": "The fields of the contract.",
+      "events": [
+        {
+          "id": "00000000000000000000000002",
+          "applied": true,
+          "event": "created",
+          "at": "2000-01-01T00:00:00.000Z",
+          "repo": "acme/galivelop-grun",
+          "actor": {
+            "kind": "agent",
+            "via": "gvsd-app"
+          }
+        },
+        {
+          "id": "00000000000000000000000003",
+          "applied": true,
+          "event": "ack",
+          "at": "2000-01-01T00:00:00.000Z",
+          "repo": "acme/gart",
+          "actor": {
+            "kind": "agent",
+            "via": "gvsd-app"
+          }
+        },
+        {
+          "id": "00000000000000000000000004",
+          "applied": true,
+          "event": "reply",
+          "at": "2000-01-01T00:00:00.000Z",
+          "repo": "acme/gart",
+          "actor": {
+            "kind": "agent",
+            "via": "gvsd-app"
+          },
+          "text": "Working on it"
+        }
+      ]
+    },
+    {
+      "kind": "gvsd.message/1",
+      "id": "00000000000000000000000005",
+      "short": "A-000005",
+      "channel": "notice",
+      "status": "open",
+      "from": "acme/galivelop-grun",
+      "title": "Heads up",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": [],
+      "to": "acme/gart",
+      "events": [
+        {
+          "id": "00000000000000000000000006",
+          "applied": true,
+          "event": "created",
+          "at": "2000-01-01T00:00:00.000Z",
+          "repo": "acme/galivelop-grun",
+          "actor": {
+            "kind": "agent",
+            "via": "gvsd-app"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "gvsd.message/1",
+      "id": "00000000000000000000000007",
+      "short": "N-000007",
+      "channel": "announcement",
+      "status": "published",
+      "from": "acme/gart",
+      "title": "Gart 0.4",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": [],
+      "version": "0.4",
+      "events": [
+        {
+          "id": "00000000000000000000000008",
+          "applied": true,
+          "event": "created",
+          "at": "2000-01-01T00:00:00.000Z",
+          "repo": "acme/gart",
+          "actor": {
+            "kind": "agent",
+            "via": "gvsd-app"
+          }
+        }
+      ]
+    }
+  ]
+}

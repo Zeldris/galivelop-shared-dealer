@@ -1,0 +1,33 @@
+{
+  "$id": "gvsd.repos/1",
+  "$comment": "Lo que gvsd repo list --json devuelve: los Repos dados de alta, por nombre corto. stale y synced solo van si el refresco fallo y se leyo el clon local (synced: el ultimo instante en que el clon estuvo al dia).",
+  "type": "object",
+  "required": [
+    "kind",
+    "repos"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.repos/1"
+    },
+    "repos": {
+      "type": "array",
+      "items": {
+        "$ref": "gvsd.repo.1.schema.json"
+      }
+    },
+    "stale": {
+      "const": true
+    },
+    "synced": {
+      "$ref": "#/$defs/instant"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}

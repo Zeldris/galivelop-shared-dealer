@@ -165,3 +165,505 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: español e inglés, como GVTerm y gimg; la documentación primero en español
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-19
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Una escritura en el repo de datos solo tiene éxito si queda subida al remoto, sin cola local para escribir sin conexión?
+- Recommendation: Sí: una escritura solo cuenta si llegó al remoto; si no se puede subir, no queda nada en local y gvsd sale con error. Sin cola de escrituras sin conexión: en un contenedor temporal se perderían sin aviso (regla P2: lo que no está subido no existe)
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-20
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿El reintento rehace la operación entera sobre el estado recién traído del remoto, en lugar de rebasar el commit ya hecho?
+- Recommendation: Sí: cada escritura es una operación que se rehace entera sobre el estado recién traído del remoto (fetch, reset al remoto, validar, escribir, commit, push) hasta 5 intentos con espera creciente; así una segunda Aceptación se rechaza al escribir en vez de guardarse y quedar ignorada, el nombre corto de un Repo sigue siendo único y el archivo del Repo (que cambia con las Suscripciones) no da conflictos. El núcleo sigue ignorando contradictorios por si acaso
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-21
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Los archivos de evento se nombran con el ULID del evento en lugar del instante?
+- Recommendation: Sí: los eventos se guardan como messages/<id del mensaje>/<id del evento>-<tipo>.json (ULID, sin el instante): el instante lleva «:», que Windows no admite en nombres de archivo, y dos eventos del mismo milisegundo y tipo chocarían. Se corrige ddd.md §3
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-22
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Cada lectura refresca el clon con fetch y, sin red, lee lo local marcándolo como no actualizado?
+- Recommendation: Sí: cada lectura hace fetch del repo de datos; sin red, lee el clon local y lo marca como no actualizado con el instante de la última sincronización; --no-refresh para la app cuando sondea a menudo
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-23
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Cómo comprueba gvsd que el repo de datos es privado?
+- Recommendation: Sí: la privacidad se comprueba con una consulta anónima a la API de GitHub (sin gh ni token): si responde que el repo existe, es público y gvsd se niega; init falla si no puede comprobarlo; un clon nuevo sin init (contenedor en la nube) avisa y sigue. Los remotos que no son de github.com (rutas locales de los tests) no se comprueban
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-24
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿gvsd init crea el repo de datos en GitHub cuando no existe?
+- Recommendation: Sí: gvsd init --create crea el repo de datos privado con gh repo create --private si no existe; sin --create, o sin gh, init no crea nada y explica cómo crearlo. Nunca se crea un repo en GitHub sin pedirlo
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-25
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Dónde vive la configuración y el clon, y cómo se elige el repo de datos?
+- Recommendation: Sí: el repo de datos se elige por --data, luego GVSD_DATA, luego el config.json de GVSD_HOME y, sin nada, <owner>/gvsd-data con el owner del origin del Repo actual (así la nube funciona sin configurar); GVSD_HOME es ~/.local/share/gvsd en Linux y %LOCALAPPDATA%\gvsd en Windows, con config.json y el clon, que es una caché de gvsd y nadie edita a mano
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-26
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Quién y cuándo comprueba que una sesión en la nube puede clonar y escribir en el repo de datos privado?
+- Recommendation: Sí: lo comprueba la persona al cerrar H2, abriendo una sesión en la nube en este repo y clonando el repo de datos privado con python3 -m gvsd; si la nube no tiene credenciales para un segundo repo privado, se replantea el ADR 0001 antes de H3. Se apunta como pendiente
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-27
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: Si el remoto lleva un token, gvsd init lo guarda en config.json: ¿se guarda cuando sale del origin?
+- Recommendation: No guardar en config.json un remoto con credenciales sacado del origin; se vuelve a calcular en cada orden
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-28
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Pasamos owner/nombre a minúsculas?
+- Recommendation: Normalizar owner/nombre a minúsculas
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-29
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: Con un proxy …/git/o/r, completar owner/nombre pierde /git/: ¿se conserva?
+- Recommendation: Conservar /git/: al completar owner/nombre se sustituyen los dos últimos componentes del origin
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-30
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: Un config.json roto da no_data_repo y a/b se lee como owner/nombre: ¿se deja así?
+- Recommendation: Dejarlo así
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-31
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Borrar de GitHub las ramas ya fusionadas agent/H2-base, agent/H2-datarepo y agent/H2-init?
+- Recommendation: Borrarlas
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-32
+- Refs: H2
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Cuándo se abre el PR de claude/h2-repo-datos a version/0.1.0?
+- Recommendation: Después de la comprobación en la nube (Q-26)
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-33
+- Refs: H3
+- Status: answered
+- Asked: 2026-12-05
+- Question: accept/reject: ¿cómo marca la CLI que lo decidió la persona (actor person) cuando lo apunta un agente?
+- Recommendation: Opción explícita --person en accept y reject; sin ella, error usage que recuerda que decide la persona
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-34
+- Refs: H3
+- Status: answered
+- Asked: 2026-12-05
+- Question: send/notify: ¿Origen y Destino tienen que estar dados de alta antes de enviar?
+- Recommendation: Los dos dados de alta; el error dice la orden gvsd repo add que falta
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-35
+- Refs: H3
+- Status: answered
+- Asked: 2026-12-05
+- Question: Esperas de versión: ¿cada lectura consulta las etiquetas del remoto de los Repos esperados?
+- Recommendation: Sí: leer las etiquetas solo de los Repos con una Espera pendiente, 10 s cada uno, y nada con --no-refresh
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-36
+- Refs: H4
+- Status: answered
+- Asked: 2026-12-06
+- Question: H4: ¿dónde viven las skills gvsd-send y gvsd-inbox y cómo llegan a los demás Repos? a) en este repo + 'gvsd skills install'; b) las reparte el flujo con gw-update; c) copia a mano
+- Recommendation: a) fuente en este repo, skills/gvsd-send/ y skills/gvsd-inbox/, y una orden 'gvsd skills install' que las copia (idempotente, con su versión) a .claude/skills/ del Repo; el flujo solo la invoca
+- Answer: a
+- Answered: 2026-12-06
+
+## Q-37
+- Refs: H4
+- Status: answered
+- Asked: 2026-12-06
+- Question: H4: ¿cómo tiene un Repo la orden gvsd (sobre todo en la nube)? a) pip install desde el repo de código con etiqueta; b) clave en gw.json con la ruta a un clon (python3 -m gvsd); c) solo tras el instalador de H6
+- Recommendation: a) pip install desde el repo de código con la etiqueta de versión, en el script de preparación del entorno de la nube; en local, el instalador de H6. Sin gvsd en el PATH, el gancho calla y da una línea de pista
+- Answer: a
+- Answered: 2026-12-06
+
+## Q-38
+- Refs: H4
+- Status: answered
+- Asked: 2026-12-06
+- Question: H4: el gancho de inicio del flujo, ¿solo enseña el Buzón o además da Acuse? a) enseña y da Acuse con tope de tiempo; b) solo enseña, el Acuse lo da el agente con la skill gvsd-inbox
+- Recommendation: a) muestra el Buzón y da Acuse (gvsd inbox --ack --json) con un tope de 15 s; sin red o sin acceso, una línea de aviso y la sesión sigue. Incluye en H4 el arreglo del pendiente H3 B4 (ack_all exige el alta solo si hay Acuses que escribir)
+- Answer: a
+- Answered: 2026-12-06
+
+## Q-39
+- Refs: H4
+- Status: answered
+- Asked: 2026-12-06
+- Question: H4: Destinos y Tipos de las dos Peticiones: ¿son zeldris/galivelop-workflow ('integracion') y zeldris/galivelop-artifacts ('alta')? a) sí; b) otros nombres u owner (dilos)
+- Recommendation: a) alta con gvsd repo add de zeldris/galivelop-workflow y zeldris/galivelop-artifacts; Petición 'integracion' al flujo (clave en gw.json + gancho, texto de ddd §Enganche) y Petición 'alta' a gart (namespace gvsd con los esquemas de gvsd/schemas/)
+- Answer: a
+- Answered: 2026-12-06
+
+## Q-40
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: H5: ¿compilo la app en la Deck dentro de la box gvade-build del ADE? a) sí, la misma; b) una box propia gvsd-build
+- Recommendation: a) reutilizar gvade-build (mismas dependencias de Freya; nada nuevo que crear)
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-41
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: H5: ¿idioma de la interfaz de la app? a) solo español en la v0.1; b) español e inglés desde ya
+- Recommendation: a) español, con los textos en un módulo strings.rs para traducir después
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-42
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: H5: Aceptación y Rechazo desde la app: ¿las marca como decisión de la persona (actor person) sin confirmar nada más que el botón? a) sí; b) con un diálogo de confirmación antes
+- Recommendation: a) sí: la app las escribe con --person --via gvsd-app; es la vía prevista en ddd §7 para la persona
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-43
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Traducir en la app los valores de Canal, estado, acción y evento que da la CLI (p. ej. seen → «visto»)? a) no, tal cual en la v0.1; b) sí, con una tabla de textos en strings.rs
+- Recommendation: a) dejarlos como los da la CLI en la v0.1: traducirlos es empezar a interpretar sus valores
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-44
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Retirar, Rechazar y Cerrar piden confirmación en la app? a) un segundo clic «¿Seguro?» en las tres; b) un solo clic en la v0.1, la CLI ya rechaza lo que no vale
+- Recommendation: a: las tres son irreversibles y se suben al Repo de datos compartido; en la Deck un toque sin querer es fácil
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-45
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: Acento de GVSD (el Portal le puso el celeste de la casa, #1aa6df, pendiente de confirmar): a) tono propio en un hueco libre de la familia; b) confirmar #1aa6df
+- Recommendation: a: el celeste #1aa6df es el del Portal y GVSD no se distinguiría; un tono propio en un hueco libre del matiz, como el petróleo del ADE
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-46
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: ¿Cuándo se aplica la marca (docs/marca.md y tokens) a la app? a) ahora, en H5, antes del PR; b) pendiente para la v0.2
+- Recommendation: a: ahora, en H5 antes del PR, con el arreglo de las columnas recortadas de Mensajes
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-47
+- Refs: H5
+- Status: answered
+- Asked: 2026-12-07
+- Question: Tono del acento de GVSD (Q-45 a; los dos cumplen 4,5:1 en todos los fondos): a) azul acero, matiz 248, vivo #4391d7, hondo #2577bb (entre el celeste del Portal 233 y Workflow 263); b) jade, matiz 174, vivo #0ca387, hondo #08836c (entre Client Catcher 156 y Developer 189)
+- Recommendation: a: azul del hueco Portal–Workflow; queda lejos de los verdes de estado (hecho, ok-texto) y del teal de Developer, con el que el jade casi se confunde (#0E9A93 frente a #0ca387)
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-48
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿cómo llega la CLI con la app? a) el instalador lleva el paquete Python (pip install --target en el CI) y el primer arranque lo copia a GVSD_HOME/cli/<versión>; la app lo lanza con el Python del sistema (≥3.10), python -m gvsd y PYTHONPATH; b) el primer arranque hace pip install --user desde el repo con la etiqueta; c) como a, pero llevando también un Python propio (python-build-standalone)
+- Recommendation: a: no depende de pip (SteamOS no lo trae) ni de la red, y la CLI es siempre la de la versión de la app; un Python propio pesa 30-40 MB y solo hace falta si Windows lo pide
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-49
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿qué gvsd usa la app? a) GVSD_BIN si está (desarrollo, tools/start.sh); si no, su propia copia; sin copia (el binario suelto del CI), el gvsd del PATH; b) primero el del PATH y luego su copia
+- Recommendation: a: app y CLI de la misma versión por construcción; el gvsd del PATH puede ser otra versión (un pip install de un Repo). La app no lanza nunca un .cmd en Windows: con texto libre (reply), escapar argumentos de cmd falla
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-50
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿gvsd en el PATH para los agentes en local? a) el primer arranque pone un lanzador (Linux: ~/.local/bin/gvsd; Windows: %LOCALAPPDATA%\gvsd\bin\gvsd.cmd y esa carpeta en el PATH del usuario) hacia la copia de la app, solo si no hay otro gvsd que no sea suyo; si lo hay, lo dice y no lo toca; b) no tocar el PATH: la pantalla da la línea para hacerlo a mano; c) siempre, pisando el que haya
+- Recommendation: a: los agentes en local necesitan gvsd en el PATH (gancho y skills de H4) y así no se pisa un gvsd que puso otro
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-51
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿qué hace el primer arranque? a) una vista Preparación con comprobaciones (Python ≥3.10, git, CLI copiada, gvsd en el PATH, Repo de datos), cada una con ✓/✗ y cómo arreglarla, más un formulario para el Repo de datos (remoto y «crearlo si no existe» → gvsd init --data … [--create]); la app abre en ella mientras falte algo y luego se llega desde la barra; en Linux, si corre como AppImage, un botón «Añadir al menú» escribe el .desktop; b) a más dar de alta los Repos de una carpeta; c) solo las comprobaciones, sin formulario (gvsd init a mano)
+- Recommendation: a: lo mínimo para que la app funcione sola; dar de alta Repos ya lo hacen los agentes con gvsd repo add y la skill de H4; b queda para la v0.2
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-52
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿cómo se publica? a) release.yml: con una etiqueta v* corre el check (workflow_call) y cargo-packager en ubuntu-24.04 (AppImage y .deb) y windows-latest (NSIS por usuario, en %LOCALAPPDATA%\Programs, sin admin), y sube todo a una GitHub Release marcada prerelease si la versión lleva a/b/rc; con workflow_dispatch en cualquier rama, solo artefactos, para probar sin etiqueta; Windows sin firmar; b) igual sin .deb (la Deck usa AppImage; se corrige el ADR 0003); c) firmar ya en Windows
+- Recommendation: a: el .deb casi no cuesta con cargo-packager y el ADR 0003 lo nombra; la firma de Windows cuesta dinero y se apunta en docs como aviso de SmartScreen
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-53
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿versión y etiqueta? a) app y gvsd comparten versión: app/Cargo.toml pasa de 0.0.0 a 0.1.0-alpha.2 y gvsd.__version__ a 0.1.0a2; un test comprueba que casan y release.yml, que la etiqueta casa con ellas; H6 se cierra probando la etiqueta v0.1.0-a2 (la creo yo tras tu confirmación, al fusionar en version/0.1.0); b) versiones separadas para la app y la CLI
+- Recommendation: a: una sola versión evita una app que habla con una CLI de otro contrato; v0.1.0-a2 deja la v0.1.0 para el cierre de la versión
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-54
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: la AppImage no se construye sin un icono cuadrado y docs/marca.md deja la app sin icono hasta R2. a) icono provisional generado por un script (cuadrado #4391d7 con el chaflán de 10 px a escala, sin letras, PNG 256 y 512 y .ico) solo para empaquetar, sustituido por R2 cuando llegue; se corrige docs/marca.md:98; b) esperar a R2 (pedirlo al Portal) y publicar solo .deb y NSIS mientras tanto; c) sin AppImage en la v0.1
+- Recommendation: a: H6 no se bloquea por R2 y no se inventa una marca: el provisional es un cuadrado del acento con el chaflán de los botones, sin letras; R2 lo sustituye sin tocar nada más
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-55
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: Actualización 0.10.1 → 0.10.2: ¿aplico la actualización de los archivos del flujo (apply.py --update), que también toca .claude/settings.json y .githooks/? a) sí; b) no
+- Recommendation: a) Sí: --update ahora (111 archivos del flujo, 2 nuevos —changelog.py y gvsd.py—, merge de .claude/gw.json y .claude/settings.json)
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-56
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: AGENTS.md y CLAUDE.md (.gw-new): ¿tomo el cambio de la plantilla (línea de branchCheck en «Comprobar») y subo la marca a v0.10.2? a) sí; b) solo la marca
+- Recommendation: a) Tomar la línea de la plantilla: hoy AGENTS.md dice «solo los tests relacionados» pero .claude/gw.json tiene branchCheck: full, así que la línea nueva lo corrige; CLAUDE.md solo sube la marca
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-57
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: settings.json: tras el merge quedan dos entradas PreToolUse con review-before-main.sh (la antigua ^mcp__github__(...)$|^Bash$ y la nueva de la plantilla). ¿Quito la antigua? a) sí; b) dejar las dos
+- Recommendation: a) Quitar la entrada antigua: la nueva (^mcp__.*github.*__|^Bash$) ya cubre todo lo que cubría y, con las dos, review-before-main.sh correría dos veces en cada Bash
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-58
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: core.hooksPath está con ruta absoluta; ¿lo dejo relativo (git config core.hooksPath .githooks)? a) sí; b) no
+- Recommendation: a) Sí: es configuración local de git, no del repo, y con la ruta absoluta un worktree corre los ganchos de otra rama
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-59
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: La 0.10.2 trae la integración opcional con GVSDealer (petición P-xva4sd): clave gvsd en .claude/gw.json, apagada por defecto, que muestra el Buzón al empezar la sesión. ¿La enciendo aquí? a) sí; b) dejarla apagada
+- Recommendation: b) Dejarla apagada por ahora: la CLI gvsd aún no se instala fuera del repo (H6 en curso); se enciende cuando el instalador la ponga en el PATH
+- Answer: b
+- Answered: 2026-12-08
+
+## Q-60
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: tools/cargo.sh usa el cargo del sistema si está en el PATH, pero el sistema (SteamOS) no tiene enlazador cc: solo funcionaba reutilizando lo que compiló la caja gvade-build (glibc 2.44, el sistema tiene 2.43), y el pre-push del 2026-12-08 falló primero con un binario de test que no arranca y, tras limpiar, con «linker cc not found». ¿Hago que tools/cargo.sh use el cargo del sistema solo si también hay cc, y si no, la caja? a) sí; b) no, se sube quitando ~/.cargo/bin del PATH
+- Recommendation: a) Sí: una comprobación de cc en tools/cargo.sh; todo se compila siempre en el mismo sitio y no se mezclan binarios de dos glibc
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-61
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: Anonimización: a) solo archivos (LICENSE y LICENSE-content.md con 'Galivelop and Zeldris', sin email; quitar el email personal de allowEmails en gw.json) y commits futuros con el email noreply de GitHub; b) además reescribir el historial con git filter-repo y force-push de todas las ramas (rompe PR abiertos, choca con 'merge, nunca rebase' y GitHub conserva refs/pull/* hasta que lo purgue soporte); c) nada
+- Recommendation: a
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-62
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6 paso 5: workflow_dispatch solo funciona si release.yml ya está en main (GitHub da 404), así que no se puede probar en la rama. a) añadir a release.yml un disparador push fuera de main con filtro de rutas (release.yml, Cargo.toml de app/, tools/icono.py, tools/version.py, gvsd/ no): construye y prueba los paquetes sin publicar; b) disparador pull_request hacia version/* con ese filtro; c) no probarlo hasta que release.yml llegue a main
+- Recommendation: a: los paquetes se prueban antes de llegar a main, que es justo lo que pedía «probarlo con workflow_dispatch»; el filtro de rutas evita gastar minutos de Windows en cada push
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-63
+- Refs: PUB
+- Status: answered
+- Asked: 2026-12-09
+- Question: Commits, PR y releases también se ven en GitHub. ¿En qué idioma van? a) PR y releases en inglés, commits en español; b) todo en inglés, también commits y bitácora (docs.primary en); c) solo README y descripción
+- Recommendation: a) en ellos también inglés: títulos y descripciones de PR y notas de release desde ya; los commits siguen en español (cambiarlos obliga a cambiar el idioma de la bitácora y el trailer Siguiente:)
+- Answer: a
+- Answered: 2026-12-09
+
+## Q-64
+- Refs: PUB
+- Status: answered
+- Asked: 2026-12-09
+- Question: README y documentación pública: a) solo inglés; b) inglés primero con sección o archivo en español (public.others es)
+- Recommendation: a) solo inglés (public.primary en, sin others): una sola versión que mantener
+- Answer: a
+- Answered: 2026-12-09
+
+## Q-65
+- Refs: PUB
+- Status: answered
+- Asked: 2026-12-09
+- Question: Lo ya publicado: a) solo las notas de la release v0.1.0-a1; b) también los títulos de los PR #1 a #7; c) nada
+- Recommendation: a) traducir las notas de la release v0.1.0-a1 al inglés; los títulos de PR ya cerrados se dejan
+- Answer: a
+- Answered: 2026-12-09
+
+## Q-66
+- Refs: PUB
+- Status: answered
+- Asked: 2026-12-09
+- Question: Documentación interna e interfaz de la app: a) siguen en español; b) también pasan a inglés (otra tarea)
+- Recommendation: a) la documentación interna (docs/, GLOSSARY.md, AGENTS.md) y la interfaz de la app siguen en español
+- Answer: a
+- Answered: 2026-12-09
+
+## Q-67
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro H6, P1: ¿la prueba de humo del paquete Linux lanza un hijo a través de AppRun ahora (a) o en la v0.2 (b)?
+- Recommendation: ahora: la a2 salió con los hijos rotos y es una tarea corta
+- Answer: a
+- Answered: 2026-12-10
+
+## Q-68
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro H6, P2: ¿se apunta APP-2 (leves de gvsd-setup y setup.rs) como pendiente de la v0.2?
+- Recommendation: sí, a la v0.2
+- Answer: sí
+- Answered: 2026-12-10
+
+## Q-69
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0, orden: ¿v0.2 de pulido corta y después funcionalidad (a) o adelantar el pedido de activos a la v0.2 (b)?
+- Recommendation: a: v0.2 de pulido corta y después funcionalidad
+- Answer: a
+- Answered: 2026-12-10
+
+## Q-70
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿lanzar una sesión en el repo de destino al llegar una petición (Q-5) se deja para después de la 1.0?
+- Recommendation: sí, después de la 1.0
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-71
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿macOS fuera hasta después de la 1.0?
+- Recommendation: sí, fuera hasta después de la 1.0
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-72
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿se firma el instalador de Windows para la 1.0?
+- Recommendation: no firmar para la 1.0: SHA256SUMS y explicar el aviso en la guía
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-73
+- Refs: PLAN-1.0
+- Status: answered
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿compromiso de la 1.0 de no romper nunca un repo de datos y migrar siempre los esquemas?
+- Recommendation: sí
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-74
+- Refs: PLAN-1.0
+- Status: open
+- Asked: 2026-12-10
+- Question: Plan 1.0: ¿falta algo que la persona quiera ver antes de la 1.0 (búsqueda, más usuarios, otra cosa)?
+- Recommendation: ninguna recomendación: lo dice la persona

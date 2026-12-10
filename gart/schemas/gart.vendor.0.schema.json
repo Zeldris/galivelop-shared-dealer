@@ -1,0 +1,17 @@
+{
+  "$comment": "gart.vendor/0: el VENDOR.json de una copia: origen, versión y sha256 de cada archivo copiado (gart-H11, inv. 11). Solo /0: fingerprints.json cubre desde /1. Las rutas son POSIX relativas, sin '..' ni '\\'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "source", "version", "role", "files"],
+  "properties": {
+    "kind": {"const": "gart.vendor/0"},
+    "source": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "minLength": 1},
+    "role": {"enum": ["package", "foreign"]},
+    "files": {
+      "type": "object",
+      "propertyNames": {"pattern": "^(?!/)(?!.*\\\\)(?!(.*/)?\\.\\.(/|$))(?!.*//)(?!.*/$)[^/].*$"},
+      "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+    }
+  }
+}
