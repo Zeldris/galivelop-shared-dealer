@@ -10,7 +10,7 @@ import os
 import re
 from importlib import resources
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import gvsd
 from gvsd import core, git
@@ -19,6 +19,8 @@ from gvsd.errors import GvsdError
 SKILLS_DIR = Path(".claude") / "skills"
 MARK = re.compile(r"^<!-- gvsd-skill: version=(\S+) -->[ \t]*$", re.MULTILINE)
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(?:.*?\r?\n)??---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_VERSION = re.compile(r"([0-9]+(?:\.[0-9]+)*)(?:(\.dev|a|b|rc)([0-9]+))?")
+_STAGES = {".dev": 0, "a": 1, "b": 2, "rc": 3, None: 4}
 
 
 def mark(version: str) -> str:
@@ -67,10 +69,19 @@ def _blocked(path: Path) -> bool:
     return (path.exists() or path.is_symlink()) and not path.is_file()
 
 
+def _release_key(version: str) -> Tuple:
+    """Orden de `X.Y.Z` con sufijo opcional: dev < a < b < rc < final. Lo que no tenga esa forma, `ValueError`."""
+    found = _VERSION.fullmatch(version)
+    if not found:
+        raise ValueError(f"unrecognised version {version!r}")
+    base, stage, number = found.groups()
+    return core.version_key(base), _STAGES[stage], int(number or 0)
+
+
 def _newer(found: str, ours: str) -> bool:
     """La versión de la marca es posterior a la de este `gvsd`; una que no se entiende no cuenta como posterior."""
     try:
-        return not core.version_at_least(ours, found)
+        return _release_key(found) > _release_key(ours)
     except ValueError:
         return False
 

@@ -97,6 +97,25 @@ class InstallTest(SkillsTestCase):
         # Solo cambió la versión de la marca: no hace falta copia.
         self.assertFalse(any("backup" in item for item in later))
 
+    def test_prereleases_are_ordered_before_their_release(self):
+        for marked, ours in (("0.3.0", "0.2.0a1"), ("0.3.0a1", "0.2.0")):
+            with self.subTest(marked=marked, ours=ours):
+                skills.install(self.target, marked)
+                self.assertEqual({s["result"] for s in skills.install(self.target, ours)}, {"newer"})
+                for name in NAMES:
+                    self.path(name).unlink()
+        order = ["0.2.0.dev1", "0.2.0a2", "0.2.0a10", "0.2.0b1", "0.2.0rc1", "0.2.0"]
+        for earlier, later in zip(order, order[1:]):
+            with self.subTest(earlier=earlier, later=later):
+                skills.install(self.target, later)
+                self.assertEqual({s["result"] for s in skills.install(self.target, earlier)}, {"newer"})
+                for name in NAMES:
+                    self.path(name).unlink()
+                skills.install(self.target, earlier)
+                self.assertEqual({s["result"] for s in skills.install(self.target, later)}, {"updated"})
+                for name in NAMES:
+                    self.path(name).unlink()
+
     def test_conflict_leaves_everything_alone(self):
         own = self.path("gvsd-send")
         own.parent.mkdir(parents=True)
