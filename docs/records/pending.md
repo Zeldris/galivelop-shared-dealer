@@ -37,7 +37,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H5 B4 (leve): las escrituras (ack, accept, reject, close, withdraw, reply) solo se prueban contra el `Gvsd` falso y el script falso del lanzador; ningún test de Rust corre el `gvsd` real (`app/crates/gvsd-app/tests/views.rs:589`, REVIEW.md «Tests»). Propuesta: una prueba de humo de `Launcher` contra `python3 -m gvsd` sobre un Repo de datos temporal con una escritura (`ack`), que se omite en local sin la CLI y falla en el CI.
 - **MARCA-1 (v0.2):** tema claro de `gvsd-app` con los neutros claros del Portal (`docs/marca.md` §Temas); seguir el tema del sistema y, sin él, oscuro.
 - **MARCA-2 (v0.2):** JetBrains Mono y Literata dentro del binario (OFL), en vez de pedirlas por nombre (`docs/marca.md` §Tipografía).
-- **MARCA-R (recursos, `docs/marca.md` §Recursos):** R1 monograma GVSD con `#4391d7` (lo redibuja el Portal: pedirlo con `gvsd send` al Portal o en su cola), R2 icono de la app y R3 arte de Steam, para el generador de imágenes.
 - **APP-1 (v0.2, barrido; revisión del bloque H5 marca):** cerrar los leves marcados abajo con «→ APP-1».
 - H5 marca (leve): `tools/start.sh` escribe el envoltorio `#!/bin/sh` con `printf %q`, que con rutas no ASCII da `$'…'` y en dash no se expande; usar `#!/usr/bin/env bash` o comillas simples. → APP-1
 - H5 marca (leve): `tools/start.sh` sin test (envoltorio con ruta con espacio y `ñ`; mensaje sin ejecuciones en verde); deja `$tmp` si falla la descarga (falta `trap`); con HEAD separado o rama sin ejecuciones no prueba `main`. → APP-1
@@ -73,7 +72,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 paso 4 (leve): `setup.rs` ~195/260: `on_path` puede ser nuestro propio lanzador de un arranque anterior, roto (sin Python o sin copia), y se ofrece como alternativa. Arreglo: no ofrecerlo si es nuestro y no hay copia, o probarlo con `--version`.
 - H6 paso 4 (observación): un pánico en `job.run()` dentro de `unblock` deja `setup` en `Loading` para siempre (`catch_unwind` → informe con ✗); un fallo de `current_exe()` sale como `NoResources`; `app()` y `Client::Missing` ya solo los usan los tests de H5.
 - H6 paso 5 (leve): `[package.metadata.packager]` sin `identifier`: cargo-packager pone `com.gvsd-app-author.gvsd-app` (no hay `authors`). Arreglo: fijar un identificador de la casa cuando se decida (lo usa NSIS en el registro y el `.desktop`).
-- H6 paso 5 (leve): la ventana de la app sigue sin icono; el provisional de `tools/icono.py` solo va en los paquetes. Arreglo: con R2, usarlo también en la ventana.
+- H6 paso 5 (leve): la ventana de la app, el `.exe` (y con él los accesos directos) y el desinstalador siguen sin icono; arreglo: `include_bytes!` en la ventana y `build.rs` con `winresource` (dependencia nueva) para el `.exe`.
+- H6 recursos (observación): la plantilla NSIS no define `MUI_HEADERIMAGE_RIGHT`: la cabecera sale a la izquierda; mirarlo al probar en Windows.
+- H6 recursos (Portal): `docs/marca/gvsd.svg` trae `aria-label` «Share Dealer» y `width`/`height` 512; corregir en el Portal.
 - H6 bloque 2 (leve): `tools/shot.sh` `close_app`, `xdotool windowclose` dentro de `while read` sin `</dev/null`.
 - H6 bloque 2 (observación): `release.yml` publica con `--generate-notes` y no usa `docs/releases/<etiqueta>.md`; `--notes-file` cuando exista (mientras, `gh release edit` a mano).
 - H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
