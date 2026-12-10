@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import Dict, List
 
 import gvsd
-from gvsd import git
+from gvsd import core, git
 from gvsd.errors import GvsdError
 
 SKILLS_DIR = Path(".claude") / "skills"
-MARK = re.compile(r"^<!-- gvsd-skill: version=\S+ -->[ \t]*$", re.MULTILINE)
-_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+MARK = re.compile(r"^<!-- gvsd-skill: version=(\S+) -->[ \t]*$", re.MULTILINE)
+_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(?:.*?\r?\n)??---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
 
 def mark(version: str) -> str:
@@ -67,12 +67,34 @@ def _blocked(path: Path) -> bool:
     return (path.exists() or path.is_symlink()) and not path.is_file()
 
 
+def _newer(found: str, ours: str) -> bool:
+    """La versión de la marca es posterior a la de este `gvsd`; una que no se entiende no cuenta como posterior."""
+    try:
+        return not core.version_at_least(ours, found)
+    except ValueError:
+        return False
+
+
+def _backup(path: Path, content: bytes) -> Path:
+    """Guarda `content` junto a `path` sin pisar otra copia: `SKILL.md.bak`, `SKILL.md.bak.1`, …"""
+    number = 0
+    while True:
+        copy = path.with_name(f"{path.name}.bak" + (f".{number}" if number else ""))
+        if not (copy.exists() or copy.is_symlink()):
+            copy.write_bytes(content)
+            return copy
+        if copy.is_file() and copy.read_bytes() == content:
+            return copy
+        number += 1
+
+
 def install(target: Path, version: str = gvsd.__version__) -> List[Dict[str, str]]:
     """Copia las skills a `<target>/.claude/skills/<nombre>/SKILL.md`; el resultado de cada una.
 
     `installed` (no existía), `unchanged` (mismo contenido), `updated` (la escribió `gvsd`, con otra versión u otro
-    contenido), `conflict` (existe sin la marca, o es de otro tipo: no se toca). Con algún `conflict` no se escribe ninguna y falla
-    con `conflict`.
+    contenido), `newer` (la marca es de un `gvsd` posterior: no se toca), `conflict` (existe sin la marca, o es de otro
+    tipo: no se toca). Con algún `conflict` no se escribe ninguna y falla con `conflict`. Al reescribir una cuyo texto
+    (sin contar la marca) difiere del que se va a poner, el anterior queda en una copia y su ruta va en `backup`.
     """
     plan = []
     for name, text in packaged().items():
@@ -84,14 +106,27 @@ def install(target: Path, version: str = gvsd.__version__) -> List[Dict[str, str
             result = "installed"
         else:
             current = path.read_text(encoding="utf-8", errors="replace")
-            result = "unchanged" if current == wanted else "updated" if MARK.search(current) else "conflict"
+            found = MARK.search(current)
+            if not found:
+                result = "conflict"
+            elif _newer(found.group(1), version):
+                result = "newer"
+            else:
+                result = "unchanged" if current == wanted else "updated"
         plan.append((name, path, wanted, result))
     clashes = [str(path) for _, path, _, result in plan if result == "conflict"]
     if clashes:
         raise GvsdError("conflict", "not written by gvsd (no gvsd-skill mark) or not a regular file/folder, left untouched; move or remove "
                                     "them and run again: " + ", ".join(clashes))
-    for _, path, wanted, result in plan:
-        if result != "unchanged":
+    done = []
+    for name, path, wanted, result in plan:
+        item = {"name": name, "path": str(path), "result": result}
+        if result in ("installed", "updated"):
             path.parent.mkdir(parents=True, exist_ok=True)
+            if result == "updated":
+                old = path.read_bytes()
+                if MARK.sub("", old.decode("utf-8", errors="replace").replace("\r\n", "\n")) != MARK.sub("", wanted):
+                    item["backup"] = str(_backup(path, old))
             path.write_text(wanted, encoding="utf-8", newline="\n")
-    return [{"name": name, "path": str(path), "result": result} for name, path, _, result in plan]
+        done.append(item)
+    return done
