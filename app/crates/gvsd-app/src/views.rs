@@ -7,6 +7,7 @@ use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
 use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
 use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen};
+use crate::setup::{Mark, Row};
 use crate::strings;
 use crate::tokens::{
     self, ACENTO, AMBAR, CELESTE, OK, PELIGRO, Rgb, SUPERFICIE, TEXTO_3, TINTA, TINTA_2,
@@ -119,6 +120,7 @@ impl Component for Bar {
             .cross_align(Alignment::Center)
             .padding((0., layout::PADDING))
             .spacing(SPACING)
+            .child(tab(strings::TAB_PREP, Screen::Prep))
             .child(tab(strings::TAB_REPOS, Screen::Repos))
             .child(tab(strings::TAB_INBOX, Screen::Inbox))
             .child(tab(strings::TAB_MESSAGES, Screen::Messages))
@@ -796,6 +798,173 @@ impl Component for DetailView {
             .child(scroll(
                 layout::content_height(height, 0.),
                 body(load, |message| detail_content(message, kinds)),
+            ))
+    }
+}
+
+/// The icon of a check that is fine (in `--ok-texto`).
+pub const MARK_OK: &str = "✓";
+
+/// The icon and the colour of a check of Preparación: ✓, ✗ or ▲ as the states of docs/marca.md.
+pub fn check_mark(mark: Mark) -> (&'static str, Rgb) {
+    match mark {
+        Mark::Ok => (MARK_OK, OK),
+        Mark::Fail => (MARK_ERROR, PELIGRO),
+        Mark::Warn => (MARK_STALE, AMBAR),
+        Mark::Pending => ("·", TINTA_2),
+    }
+}
+
+/// A check: its icon, name and what was found and, if it is not ✓, how to fix it.
+fn check_row(row: &Row) -> Rect {
+    let (mark, ink) = check_mark(row.mark);
+    rect()
+        .width(Size::fill())
+        .spacing(2.)
+        .child(para(
+            marked(mark, &strings::check(row.name, &row.text)),
+            TEXT,
+            ink,
+        ))
+        .maybe_child(
+            row.how
+                .as_deref()
+                .filter(|_| row.mark != Mark::Ok)
+                .map(|how| para(strings::how(how), TEXT_SMALL, TINTA_2)),
+        )
+}
+
+/// Preparación: each check of the start with its state and how to fix it, and the form of the Repo de datos.
+#[derive(PartialEq)]
+pub struct PrepView;
+
+impl Component for PrepView {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let mut remote = use_state({
+            let text = model.read().init_remote().to_owned();
+            move || text
+        });
+        let read = model.read();
+        let (_, height) = window_size();
+        let mut list = rect().width(Size::fill()).spacing(SPACING);
+        match read.setup() {
+            Load::Ready(report) => {
+                for row in &report.rows {
+                    list = list.child(check_row(row));
+                }
+            }
+            Load::Idle => {}
+            Load::Loading | Load::Failed(_) => {
+                list = list.child(line(strings::CHECKING, TEXT, TINTA_2));
+            }
+        }
+        let data = match read.repos() {
+            Load::Ready(_) => Row {
+                name: strings::CHECK_DATA,
+                mark: Mark::Ok,
+                text: strings::DATA_OK.into(),
+                how: None,
+            },
+            Load::Failed(error) => Row {
+                name: strings::CHECK_DATA,
+                mark: Mark::Fail,
+                text: strings::error_code(error.code()),
+                how: Some(strings::DATA_HOW.into()),
+            },
+            Load::Idle | Load::Loading => Row {
+                name: strings::CHECK_DATA,
+                mark: Mark::Pending,
+                text: strings::CHECKING.into(),
+                how: None,
+            },
+        };
+        list = list.child(check_row(&data));
+        if let Load::Failed(error) = read.repos() {
+            list = list.child(error_box(error));
+        }
+        if read.program_missing() {
+            // Without the program, `init` cannot run either: how to install it instead of the form.
+            list = list.child(para(strings::MISSING_HOW, TEXT, TINTA));
+        } else if matches!(read.repos(), Load::Failed(_)) || !matches!(read.init(), Load::Idle) {
+            let value = WritableSetter::new(remote, move |text: String| {
+                remote.set(text.clone());
+                model.write().set_init_remote(text);
+            });
+            let running = read.init().is_loading();
+            let create = read.init_create();
+            let can_init = !running && !read.init_remote().trim().is_empty();
+            let init = button(strings::INIT, false, move || model.write().run_init());
+            list = list.child(
+                rect()
+                    .horizontal()
+                    .cross_align(Alignment::Center)
+                    .spacing(SPACING)
+                    .child(
+                        Input::new(value)
+                            .placeholder(strings::REMOTE_FIELD)
+                            .width(Size::px(420.)),
+                    )
+                    .child(
+                        button(
+                            if create {
+                                strings::CREATE_ON
+                            } else {
+                                strings::CREATE
+                            },
+                            create,
+                            move || model.write().toggle_init_create(),
+                        )
+                        .a11y_alt(strings::CREATE),
+                    )
+                    .child(if can_init { init } else { init.opacity(0.5) }),
+            );
+        }
+        match read.init() {
+            Load::Loading => list = list.child(line(strings::INITIALIZING, TEXT, TINTA_2)),
+            Load::Ready(init) => {
+                list = list
+                    .child(para(
+                        marked(
+                            MARK_OK,
+                            &strings::init_done(&init.data, &init.clone, &init.branch),
+                        ),
+                        TEXT,
+                        OK,
+                    ))
+                    .child(line(
+                        strings::init_flags(init.created, init.stored, init.private),
+                        TEXT_SMALL,
+                        TINTA_2,
+                    ))
+            }
+            Load::Failed(error) => list = list.child(error_box(error)),
+            Load::Idle => {}
+        }
+        let appimage = read.setup().ready().is_some_and(|report| report.appimage);
+        if appimage {
+            list = list.child(button(strings::ADD_TO_MENU, false, move || {
+                model.write().add_to_menu()
+            }));
+        }
+        list = list.maybe_child(read.menu().map(|menu| match menu {
+            Ok(file) => para(
+                strings::menu_added(&file.display().to_string()),
+                TEXT_SMALL,
+                OK,
+            ),
+            Err(error) => para(strings::menu_failed(error), TEXT_SMALL, PELIGRO),
+        }));
+        let checking = read.setup().is_loading() || read.repos().is_loading();
+        rect()
+            .width(Size::fill())
+            .child(heading(strings::TAB_PREP.to_owned(), false, checking))
+            .child(button(strings::RECHECK, false, move || {
+                model.write().recheck()
+            }))
+            .child(scroll(
+                layout::content_height(height, layout::ROW_HEIGHT),
+                list,
             ))
     }
 }

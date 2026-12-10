@@ -80,6 +80,57 @@ fn fixture(name: &str) -> String {
     fs::read_to_string(path).expect("a fixture")
 }
 
+/// A fake `python`: the same script, which also writes the `PYTHONPATH` it got.
+fn python_fake(name: &str, stdout: &str) -> Fake {
+    Fake::new(
+        name,
+        &format!(
+            "printf '%s' \"$PYTHONPATH\" > \"$FOLDER/pythonpath\"\ncat <<'END'\n{stdout}\nEND"
+        ),
+    )
+}
+
+#[test]
+fn a_program_with_leading_arguments_and_environment_runs_them_first() {
+    let fake = python_fake("python", &fixture("repos.json"));
+    let launcher = Launcher::with_program(
+        fake.folder.join("gvsd"),
+        vec!["-m".into(), "gvsd".into()],
+        vec![("PYTHONPATH".into(), "/opt/gvsd/cli".into())],
+    )
+    .with_timeout(Duration::from_secs(10));
+    launcher.repo_list().expect("the repos");
+    assert_eq!(
+        fake.args(),
+        ["-m", "gvsd", "repo", "list", "--json", "--via", "gvsd-app"]
+    );
+    let seen = fs::read_to_string(fake.folder.join("pythonpath")).expect("it ran");
+    assert_eq!(seen, "/opt/gvsd/cli");
+}
+
+#[test]
+fn init_reads_its_fixture_and_takes_no_via() {
+    let fake = Fake::answering("init-plain", &fixture("init.json"), 0);
+    let init = fake
+        .launcher()
+        .init("/remote/data.git", false)
+        .expect("init");
+    assert_eq!(init.branch, "main");
+    assert!(!init.created && init.stored);
+    assert_eq!(init.private, None);
+    assert_eq!(fake.args(), ["init", "--json", "--data=/remote/data.git"]);
+}
+
+#[test]
+fn init_passes_create_only_when_asked() {
+    let fake = Fake::answering("init-create", &fixture("init.json"), 0);
+    fake.launcher().init("acme/data", true).expect("init");
+    assert_eq!(
+        fake.args(),
+        ["init", "--json", "--data=acme/data", "--create"]
+    );
+}
+
 #[test]
 fn exit_zero_gives_the_document() {
     let fake = Fake::answering("zero", &fixture("repos.json"), 0);

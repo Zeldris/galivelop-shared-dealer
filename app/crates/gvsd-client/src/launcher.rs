@@ -3,7 +3,8 @@
 //! No async runtime: the UI calls this from a thread (`blocking::unblock`). Every call carries `--json` and
 //! `--via gvsd-app`, and `--repo` when the command acts as a repo (the app does not run inside one). The options go
 //! first (a free value as `--option=<value>`) and the positionals after `--`, so a text that starts with `-` is never
-//! read as an option. The child runs in the temporary folder of the system, outside any repo.
+//! read as an option. The child runs in the temporary folder of the system, outside any repo, unless a working folder
+//! is given: `<python> -m gvsd` puts its working folder first in `sys.path`, so it gets one the user owns.
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Read;
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 
-use crate::contract::{Inbox, Message, MessageList, Repos, WriteAnswer};
+use crate::contract::{Inbox, Init, Message, MessageList, Repos, WriteAnswer};
 use crate::error::{CliError, ErrorAnswer};
 
 /// The variable that names the `gvsd` binary; without it, `gvsd` from the PATH.
@@ -70,6 +71,8 @@ pub trait Gvsd {
     ) -> Result<WriteAnswer, CallError>;
     /// `reply <id> <text> --repo <repo>`.
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError>;
+    /// `init --data=<data> [--create]`: sets up the data repo (`init` takes no `--via`, it writes no event).
+    fn init(&self, data: &str, create: bool) -> Result<Init, CallError>;
 }
 
 /// Why a call gave no document.
@@ -136,6 +139,12 @@ impl std::error::Error for CallError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launcher {
     program: PathBuf,
+    /// Arguments before the command (`-m gvsd` when the program is Python).
+    leading: Vec<OsString>,
+    /// Variables added to the environment of the child (`PYTHONPATH`).
+    env: Vec<(OsString, OsString)>,
+    /// The working folder of the child; `None` is the temporary folder of the system.
+    working_dir: Option<PathBuf>,
     timeout: Duration,
 }
 
@@ -144,7 +153,24 @@ impl Launcher {
     pub fn new(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
+            leading: Vec::new(),
+            env: Vec::new(),
+            working_dir: None,
             timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Runs `program` with `leading` arguments before the command and `env` added to its environment, e.g. Python
+    /// with `["-m", "gvsd"]` and `PYTHONPATH=<folder>`.
+    pub fn with_program(
+        program: impl Into<PathBuf>,
+        leading: Vec<OsString>,
+        env: Vec<(OsString, OsString)>,
+    ) -> Self {
+        Self {
+            leading,
+            env,
+            ..Self::new(program)
         }
     }
 
@@ -167,12 +193,52 @@ impl Launcher {
         self
     }
 
+    /// Another working folder for the child. `<python> -m gvsd` needs one only the user can write: Python puts it
+    /// first in `sys.path`, so a `gvsd/` or `json.py` planted there by someone else would run as the user.
+    pub fn with_working_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.working_dir = Some(dir.into());
+        self
+    }
+
+    /// One more variable for the environment of the child.
+    pub fn with_env(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((name.into(), value.into()));
+        self
+    }
+
     pub fn program(&self) -> &PathBuf {
         &self.program
     }
 
+    /// The arguments that go before the command.
+    pub fn leading(&self) -> &[OsString] {
+        &self.leading
+    }
+
+    /// The variables added to the environment of the child.
+    pub fn env(&self) -> &[(OsString, OsString)] {
+        &self.env
+    }
+
+    /// The working folder given with [`Self::with_working_dir`], if any.
+    pub fn working_dir(&self) -> Option<&PathBuf> {
+        self.working_dir.as_ref()
+    }
+
     pub fn timeout(&self) -> Duration {
         self.timeout
+    }
+
+    /// `gvsd --version`: the line it prints (`gvsd <version>`), to check that the CLI runs.
+    pub fn version(&self) -> Result<String, CallError> {
+        let ran = self.run(&[OsString::from("--version")])?;
+        match ran.status.code() {
+            Some(0) => Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string()),
+            code => Err(CallError::ExitCode {
+                code,
+                stderr: ran.stderr,
+            }),
+        }
     }
 
     /// The arguments of a call: the command, `--json`, `--via gvsd-app`, `--repo` if it acts as one, the other
@@ -183,8 +249,22 @@ impl Launcher {
         options: &[String],
         positionals: &[&str],
     ) -> Vec<OsString> {
+        Self::arguments_with(command, repo, options, positionals, true)
+    }
+
+    /// As [`Self::arguments`]; `via` false leaves `--via` out (`init` does not take it).
+    fn arguments_with(
+        command: &[&str],
+        repo: Option<&str>,
+        options: &[String],
+        positionals: &[&str],
+        via: bool,
+    ) -> Vec<OsString> {
         let mut args: Vec<OsString> = command.iter().map(OsString::from).collect();
-        args.extend(["--json", "--via", VIA].map(OsString::from));
+        args.push("--json".into());
+        if via {
+            args.extend(["--via", VIA].map(OsString::from));
+        }
         if let Some(repo) = repo {
             args.extend(["--repo", repo].map(OsString::from));
         }
@@ -205,7 +285,20 @@ impl Launcher {
         positionals: &[&str],
         kind: Option<&str>,
     ) -> Result<T, CallError> {
-        let ran = self.run(&Self::arguments(command, repo, options, positionals))?;
+        self.call_with(command, repo, options, positionals, kind, true)
+    }
+
+    fn call_with<T: DeserializeOwned>(
+        &self,
+        command: &[&str],
+        repo: Option<&str>,
+        options: &[String],
+        positionals: &[&str],
+        kind: Option<&str>,
+        via: bool,
+    ) -> Result<T, CallError> {
+        let args = Self::arguments_with(command, repo, options, positionals, via);
+        let ran = self.run(&args)?;
         match ran.status.code() {
             Some(0) => read_document(&ran.stdout, kind).map_err(|error| CallError::BadOutput {
                 error,
@@ -228,18 +321,17 @@ impl Launcher {
     fn run(&self, args: &[OsString]) -> Result<Ran, CallError> {
         let mut command = Command::new(&self.program);
         command
+            .args(&self.leading)
             .args(args)
+            .envs(self.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             // Not where the app was opened: gvsd reads the `origin` of its folder (data repo, waits).
-            .current_dir(std::env::temp_dir());
-        #[cfg(unix)]
-        {
-            // Its own process group, so a timeout reaches gvsd and whatever it started in that group.
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
+            .current_dir(self.working_dir.clone().unwrap_or_else(std::env::temp_dir));
+        // Its own process group, so a timeout reaches gvsd and whatever it started in that group.
+        own_group(&mut command);
+        no_window(&mut command);
         let mut child = command.spawn().map_err(|error| CallError::NotStarted {
             program: self.program.display().to_string(),
             error: error.to_string(),
@@ -348,6 +440,14 @@ impl Gvsd for Launcher {
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError> {
         self.call(&["reply"], Some(repo), &[], &[id, text], None)
     }
+
+    fn init(&self, data: &str, create: bool) -> Result<Init, CallError> {
+        let mut options = vec![format!("--data={data}")];
+        if create {
+            options.push("--create".into());
+        }
+        self.call_with(&["init"], None, &options, &[], None, false)
+    }
 }
 
 const PERSON: &str = "--person";
@@ -355,6 +455,59 @@ const REPOS: &str = "gvsd.repos/1";
 const INBOX: &str = "gvsd.inbox/1";
 const LIST: &str = "gvsd.list/1";
 const MESSAGE: &str = "gvsd.message/1";
+
+/// `CREATE_NO_WINDOW`: a child of a program without console opens no black window.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Makes `command` start without a console window on Windows; nothing elsewhere. Every child of the app (Python,
+/// git, `gh`) goes through it.
+pub fn no_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// Puts the child of `command` in a process group of its own on Unix, so [`kill_group`] reaches whatever it starts
+/// in that group; nothing elsewhere.
+pub fn own_group(command: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+}
+
+/// Kills `child` and what it started, and reaps it. On Unix, `SIGKILL` to its group (started with [`own_group`]).
+/// On Windows, `taskkill /T /F` on its tree, while the child still lives (`py -3` waiting for its `python.exe`);
+/// then the child itself, in case `taskkill` could not run.
+pub fn kill_group(child: &mut Child) {
+    #[cfg(unix)]
+    signal_group(child, "-KILL");
+    #[cfg(windows)]
+    kill_tree(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// `taskkill /T /F /PID <pid>` from the system folder (never one found in the PATH or the working folder).
+#[cfg(windows)]
+fn kill_tree(child: &Child) {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from(r"C:\Windows"));
+    let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
+    let mut command = Command::new(taskkill);
+    command
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    no_window(&mut command);
+    let _ = command.status();
+}
 
 /// What a finished process left.
 struct Ran {
@@ -411,10 +564,8 @@ fn kill(child: &mut Child) {
     {
         signal_group(child, "-INT");
         let _ = wait_until(child, Instant::now() + INTERRUPT_GRACE);
-        signal_group(child, "-KILL");
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    kill_group(child);
 }
 
 /// Sends `signal` to the process group of the child (no libc: the `kill` of the system, `-pid` is the group).

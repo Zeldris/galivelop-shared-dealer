@@ -216,6 +216,11 @@ class InitTest(CliTestCase):
 
 
 class ArgumentsTest(CliTestCase):
+    def test_version_needs_no_data_repo(self):
+        import gvsd
+        code, out, err = self.run_cli("--version", cwd=self.root)
+        self.assertEqual((code, out, err), (0, f"gvsd {gvsd.__version__}\n", ""))
+
     BAD = ((), ("nope",), ("init", "--nope"), ("init", "--data"))
 
     def test_bad_arguments_with_json(self):

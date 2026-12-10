@@ -16,8 +16,8 @@ Las tres últimas forman parte del check del proyecto (`check` de `.claude/gw.js
 
 ## Dónde corre cargo
 
-- Si hay `cargo` en el PATH, se usa ese.
-- Si no (la Steam Deck), se entra en la box de distrobox `gvade-build`, la misma que la del ADE. Si no existe, se crea:
+- Si hay `cargo` y un enlazador `cc` en el PATH, se usa ese.
+- Si no (la Steam Deck: aunque tenga `cargo` de rustup, no tiene `cc`), se entra en la box de distrobox `gvade-build`, la misma que la del ADE. Si no existe, se crea:
 
   ```sh
   distrobox create --name gvade-build --image docker.io/library/archlinux:latest
@@ -27,6 +27,8 @@ Las tres últimas forman parte del check del proyecto (`check` de `.claude/gw.js
   rustup default stable
   ```
 
+- El sistema y la box comparten `app/target`: un `cargo` del sistema sin `cc` reutilizaría binarios de la box, enlazados
+  con otra glibc, y no arrancarían; por eso hace falta `cc` para usar el del sistema.
 - `test` usa un `TMPDIR` propio en `~/.cache/gvsd-test.XXXXXX`, que se borra al acabar.
 
 La primera compilación tarda unos minutos (Skia); las siguientes reutilizan `app/target/`.
@@ -44,6 +46,13 @@ completo; `tools/sheet.sh` monta capturas sueltas). Para bajar el binario a mano
 run=$(gh run list --workflow app-binary.yml --branch <rama> --status success --limit 1 --json databaseId -q '.[0].databaseId')
 gh run download "$run" -n gvsd-app-linux-x86_64 -D ~/.local/bin && chmod +x ~/.local/bin/gvsd-app
 ```
+
+## La AppImage en la Deck
+
+Al abrirla, la vista Preparación comprueba Python, git, la CLI copiada, el `gvsd` del PATH y el Repo de datos.
+«Añadir al menú» (solo en la AppImage) escribe `~/.local/share/applications/gvsd-app.desktop` con la ruta de la
+AppImage; si se mueve, se vuelve a pulsar. Para el modo juego: en el modo escritorio, Steam → «Añadir un juego que
+no es de Steam» → elegir la AppImage (o la entrada del menú).
 
 ## Fixtures de contrato
 

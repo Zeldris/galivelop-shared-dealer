@@ -87,6 +87,11 @@ class AppFixturesTest(MessagesTestCase):
         self.write("notify", "gart", "--title", "Heads up", "--repo", "grun")
         self.write("announce", "0.4", "--title", "Gart 0.4", "--repo", "gart")
 
+        # `init` takes no `--via` and has no schema; on the remote the setup already marked, `created` is false.
+        init = self.succeeds("init", "--data", self.remote)
+        init["clone"] = re.sub(r"-[0-9a-f]{8}$", "-00000000", init["clone"])  # the hash comes from the remote path
+        self.fixture("init", init)
+
         self.fixture("repos", self.succeeds("repo", "list", *VIA), "gvsd.repos/1")
         self.fixture("inbox", self.succeeds("inbox", "--repo", "gart", *VIA), "gvsd.inbox/1")
         self.fixture("list", self.succeeds("list", "--all", *VIA), "gvsd.list/1")

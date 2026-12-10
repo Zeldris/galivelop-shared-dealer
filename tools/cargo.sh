@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Runs cargo in app/ (the Rust workspace): on the host when it has one, otherwise inside the gvade-build distrobox box.
+# Runs cargo in app/ (the Rust workspace): on the host when it has cargo and a C linker (cc), otherwise inside the
+# gvade-build distrobox box. Both share app/target, so a host with cargo but no cc must not build: it would reuse the
+# box's binaries, linked against another glibc.
 # A test run gets its own TMPDIR under ~/.cache, removed on exit: /tmp has a per-user quota shared with other sessions.
 set -euo pipefail
 
@@ -23,7 +25,7 @@ run() {
     exit
 }
 
-if command -v cargo >/dev/null 2>&1; then
+if command -v cargo >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
     cd "$app_dir"
     run cargo "$@"
 fi

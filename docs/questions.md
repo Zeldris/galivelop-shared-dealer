@@ -428,6 +428,141 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Answered: 2026-12-07
 
 ## Q-48
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿cómo llega la CLI con la app? a) el instalador lleva el paquete Python (pip install --target en el CI) y el primer arranque lo copia a GVSD_HOME/cli/<versión>; la app lo lanza con el Python del sistema (≥3.10), python -m gvsd y PYTHONPATH; b) el primer arranque hace pip install --user desde el repo con la etiqueta; c) como a, pero llevando también un Python propio (python-build-standalone)
+- Recommendation: a: no depende de pip (SteamOS no lo trae) ni de la red, y la CLI es siempre la de la versión de la app; un Python propio pesa 30-40 MB y solo hace falta si Windows lo pide
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-49
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿qué gvsd usa la app? a) GVSD_BIN si está (desarrollo, tools/start.sh); si no, su propia copia; sin copia (el binario suelto del CI), el gvsd del PATH; b) primero el del PATH y luego su copia
+- Recommendation: a: app y CLI de la misma versión por construcción; el gvsd del PATH puede ser otra versión (un pip install de un Repo). La app no lanza nunca un .cmd en Windows: con texto libre (reply), escapar argumentos de cmd falla
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-50
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿gvsd en el PATH para los agentes en local? a) el primer arranque pone un lanzador (Linux: ~/.local/bin/gvsd; Windows: %LOCALAPPDATA%\gvsd\bin\gvsd.cmd y esa carpeta en el PATH del usuario) hacia la copia de la app, solo si no hay otro gvsd que no sea suyo; si lo hay, lo dice y no lo toca; b) no tocar el PATH: la pantalla da la línea para hacerlo a mano; c) siempre, pisando el que haya
+- Recommendation: a: los agentes en local necesitan gvsd en el PATH (gancho y skills de H4) y así no se pisa un gvsd que puso otro
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-51
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿qué hace el primer arranque? a) una vista Preparación con comprobaciones (Python ≥3.10, git, CLI copiada, gvsd en el PATH, Repo de datos), cada una con ✓/✗ y cómo arreglarla, más un formulario para el Repo de datos (remoto y «crearlo si no existe» → gvsd init --data … [--create]); la app abre en ella mientras falte algo y luego se llega desde la barra; en Linux, si corre como AppImage, un botón «Añadir al menú» escribe el .desktop; b) a más dar de alta los Repos de una carpeta; c) solo las comprobaciones, sin formulario (gvsd init a mano)
+- Recommendation: a: lo mínimo para que la app funcione sola; dar de alta Repos ya lo hacen los agentes con gvsd repo add y la skill de H4; b queda para la v0.2
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-52
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿cómo se publica? a) release.yml: con una etiqueta v* corre el check (workflow_call) y cargo-packager en ubuntu-24.04 (AppImage y .deb) y windows-latest (NSIS por usuario, en %LOCALAPPDATA%\Programs, sin admin), y sube todo a una GitHub Release marcada prerelease si la versión lleva a/b/rc; con workflow_dispatch en cualquier rama, solo artefactos, para probar sin etiqueta; Windows sin firmar; b) igual sin .deb (la Deck usa AppImage; se corrige el ADR 0003); c) firmar ya en Windows
+- Recommendation: a: el .deb casi no cuesta con cargo-packager y el ADR 0003 lo nombra; la firma de Windows cuesta dinero y se apunta en docs como aviso de SmartScreen
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-53
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: ¿versión y etiqueta? a) app y gvsd comparten versión: app/Cargo.toml pasa de 0.0.0 a 0.1.0-alpha.2 y gvsd.__version__ a 0.1.0a2; un test comprueba que casan y release.yml, que la etiqueta casa con ellas; H6 se cierra probando la etiqueta v0.1.0-a2 (la creo yo tras tu confirmación, al fusionar en version/0.1.0); b) versiones separadas para la app y la CLI
+- Recommendation: a: una sola versión evita una app que habla con una CLI de otro contrato; v0.1.0-a2 deja la v0.1.0 para el cierre de la versión
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-54
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6: la AppImage no se construye sin un icono cuadrado y docs/marca.md deja la app sin icono hasta R2. a) icono provisional generado por un script (cuadrado #4391d7 con el chaflán de 10 px a escala, sin letras, PNG 256 y 512 y .ico) solo para empaquetar, sustituido por R2 cuando llegue; se corrige docs/marca.md:98; b) esperar a R2 (pedirlo al Portal) y publicar solo .deb y NSIS mientras tanto; c) sin AppImage en la v0.1
+- Recommendation: a: H6 no se bloquea por R2 y no se inventa una marca: el provisional es un cuadrado del acento con el chaflán de los botones, sin letras; R2 lo sustituye sin tocar nada más
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-55
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: Actualización 0.10.1 → 0.10.2: ¿aplico la actualización de los archivos del flujo (apply.py --update), que también toca .claude/settings.json y .githooks/? a) sí; b) no
+- Recommendation: a) Sí: --update ahora (111 archivos del flujo, 2 nuevos —changelog.py y gvsd.py—, merge de .claude/gw.json y .claude/settings.json)
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-56
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: AGENTS.md y CLAUDE.md (.gw-new): ¿tomo el cambio de la plantilla (línea de branchCheck en «Comprobar») y subo la marca a v0.10.2? a) sí; b) solo la marca
+- Recommendation: a) Tomar la línea de la plantilla: hoy AGENTS.md dice «solo los tests relacionados» pero .claude/gw.json tiene branchCheck: full, así que la línea nueva lo corrige; CLAUDE.md solo sube la marca
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-57
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: settings.json: tras el merge quedan dos entradas PreToolUse con review-before-main.sh (la antigua ^mcp__github__(...)$|^Bash$ y la nueva de la plantilla). ¿Quito la antigua? a) sí; b) dejar las dos
+- Recommendation: a) Quitar la entrada antigua: la nueva (^mcp__.*github.*__|^Bash$) ya cubre todo lo que cubría y, con las dos, review-before-main.sh correría dos veces en cada Bash
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-58
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: core.hooksPath está con ruta absoluta; ¿lo dejo relativo (git config core.hooksPath .githooks)? a) sí; b) no
+- Recommendation: a) Sí: es configuración local de git, no del repo, y con la ruta absoluta un worktree corre los ganchos de otra rama
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-59
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: La 0.10.2 trae la integración opcional con GVSDealer (petición P-xva4sd): clave gvsd en .claude/gw.json, apagada por defecto, que muestra el Buzón al empezar la sesión. ¿La enciendo aquí? a) sí; b) dejarla apagada
+- Recommendation: b) Dejarla apagada por ahora: la CLI gvsd aún no se instala fuera del repo (H6 en curso); se enciende cuando el instalador la ponga en el PATH
+- Answer: b
+- Answered: 2026-12-08
+
+## Q-60
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: tools/cargo.sh usa el cargo del sistema si está en el PATH, pero el sistema (SteamOS) no tiene enlazador cc: solo funcionaba reutilizando lo que compiló la caja gvade-build (glibc 2.44, el sistema tiene 2.43), y el pre-push del 2026-12-08 falló primero con un binario de test que no arranca y, tras limpiar, con «linker cc not found». ¿Hago que tools/cargo.sh use el cargo del sistema solo si también hay cc, y si no, la caja? a) sí; b) no, se sube quitando ~/.cargo/bin del PATH
+- Recommendation: a) Sí: una comprobación de cc en tools/cargo.sh; todo se compila siempre en el mismo sitio y no se mezclan binarios de dos glibc
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-61
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: Anonimización: a) solo archivos (LICENSE y LICENSE-content.md con 'Galivelop and Zeldris', sin email; quitar el email personal de allowEmails en gw.json) y commits futuros con el email noreply de GitHub; b) además reescribir el historial con git filter-repo y force-push de todas las ramas (rompe PR abiertos, choca con 'merge, nunca rebase' y GitHub conserva refs/pull/* hasta que lo purgue soporte); c) nada
+- Recommendation: a
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-62
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-08
+- Question: H6 paso 5: workflow_dispatch solo funciona si release.yml ya está en main (GitHub da 404), así que no se puede probar en la rama. a) añadir a release.yml un disparador push fuera de main con filtro de rutas (release.yml, Cargo.toml de app/, tools/icono.py, tools/version.py, gvsd/ no): construye y prueba los paquetes sin publicar; b) disparador pull_request hacia version/* con ese filtro; c) no probarlo hasta que release.yml llegue a main
+- Recommendation: a: los paquetes se prueban antes de llegar a main, que es justo lo que pedía «probarlo con workflow_dispatch»; el filtro de rutas evita gastar minutos de Windows en cada push
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-63
 - Refs: PUB
 - Status: answered
 - Asked: 2026-12-09
@@ -436,7 +571,7 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Answer: a
 - Answered: 2026-12-09
 
-## Q-49
+## Q-64
 - Refs: PUB
 - Status: answered
 - Asked: 2026-12-09
@@ -445,7 +580,7 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Answer: a
 - Answered: 2026-12-09
 
-## Q-50
+## Q-65
 - Refs: PUB
 - Status: answered
 - Asked: 2026-12-09
@@ -454,7 +589,7 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Answer: a
 - Answered: 2026-12-09
 
-## Q-51
+## Q-66
 - Refs: PUB
 - Status: answered
 - Asked: 2026-12-09
@@ -462,3 +597,21 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) la documentación interna (docs/, GLOSSARY.md, AGENTS.md) y la interfaz de la app siguen en español
 - Answer: a
 - Answered: 2026-12-09
+
+## Q-67
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro H6, P1: ¿la prueba de humo del paquete Linux lanza un hijo a través de AppRun ahora (a) o en la v0.2 (b)?
+- Recommendation: ahora: la a2 salió con los hijos rotos y es una tarea corta
+- Answer: a
+- Answered: 2026-12-10
+
+## Q-68
+- Refs: H6
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro H6, P2: ¿se apunta APP-2 (leves de gvsd-setup y setup.rs) como pendiente de la v0.2?
+- Recommendation: sí, a la v0.2
+- Answer: sí
+- Answered: 2026-12-10

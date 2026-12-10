@@ -1701,23 +1701,32 @@ dependencies = [
 
 [[package]]
 name = "gvsd-app"
-version = "0.0.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "blocking",
  "dirs",
  "freya",
  "freya-testing",
  "gvsd-client",
+ "gvsd-setup",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "gvsd-client"
-version = "0.0.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gvsd-setup"
+version = "0.1.0-alpha.2"
+dependencies = [
+ "gvsd-client",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

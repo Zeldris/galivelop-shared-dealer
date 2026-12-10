@@ -7,6 +7,7 @@ sesión en la nube) y no sale en ninguna salida. `config.json` y el clon guardan
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import context, core, delivery, git, home as homes, ids, inbox, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, context, core, delivery, git, home as homes, ids, inbox, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -146,6 +147,7 @@ def _common(*, read: bool) -> argparse.ArgumentParser:
 
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="gvsd", description="GVSDealer: messages between repos.")
+    parser.add_argument("--version", action="version", version=f"gvsd {__version__}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     command = commands.add_parser("init", help="set up the data repo", description="Set up the data repo.")
     command.add_argument("--data", metavar="REMOTE", help="data repo: git URL, path or owner/name")
@@ -608,7 +610,11 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         print(f"gvsd: warning: {redact(message)}", file=err)
 
     try:
-        options = _parser().parse_args(args)
+        try:
+            with contextlib.redirect_stdout(out):
+                options = _parser().parse_args(args)
+        except SystemExit as stop:  # `--version` imprime y sale sin repo de datos
+            return int(stop.code or 0)
         repo = None if options.command == "skills" else DataRepo.open(options.data, env=env, cwd=cwd, query=query,
                                                                        warn=warn)
         if repo is not None:
