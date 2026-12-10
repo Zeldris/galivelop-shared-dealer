@@ -155,3 +155,5 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
 - **Leer barato:** los documentos largos (`docs/design/*.md`, `GLOSSARY.md`) se leen por secciones
   (`sed -n '/^## X/,/^## /p' <archivo>`), nunca enteros; la bitácora y los pendientes, con `recover.py --state` o `grep`.
 - Solo la CLI `gvsd` lee y escribe el repo de datos; la app y cualquier otra pieza la llaman con `--json`.
+- **Lo público, en inglés** (Q-63 a Q-66, `languages.public`): README, descripción del repo y del paquete, título y
+  cuerpo de los pull requests y notas de release. Commits, bitácora, `docs/` y textos de la app siguen en español.
