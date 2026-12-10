@@ -323,8 +323,14 @@ def _run_skills_install(call: _Call) -> Output:
 
 def _run_repo_add(call: _Call) -> Output:
     options = call.options
-    reference = options.name.strip() if options.name is not None else \
-        context.acting_reference(options.repo, call.cwd)
+    if options.name is None:
+        reference = context.acting_reference(options.repo, call.cwd)
+    elif options.repo is not None:
+        raise GvsdError("usage", "give the repo to register as an argument or with --repo, not both")
+    else:
+        reference = options.name.strip()
+        if not reference:
+            raise GvsdError("usage", "the repo to register is empty")
     outcome: Dict[str, Any] = {}
     try:
         result = call.repo.write(ops.add_repo(reference, options.short, ids.now_instant(), outcome))
@@ -493,9 +499,16 @@ def _run_deliver(call: _Call) -> Output:
     acting = context.acting_reference(options.repo, call.cwd)
     checker = delivery.Checker(given, call.cwd, call.warn)
     found = _versions(call)
-    return _write_event(call, lambda outcome: ops.transition(
-        acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
-        versions=found), _prefetch(found, checker))
+    try:
+        return _write_event(call, lambda outcome: ops.transition(
+            acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
+            versions=found), _prefetch(found, checker))
+    except GvsdError as exc:
+        if exc.message != context.NO_ORIGIN:  # con el Repo que actúa ya dado, solo lo lanza la prueba de la Entrega
+            raise
+        raise GvsdError("not_in_repo", f"a commit or file is checked in a checkout of the destination ({acting}), "
+                                       f"and this folder has no git origin that names a repo: run `deliver` from a "
+                                       f"checkout of the destination") from exc
 
 
 def _run_announce(call: _Call) -> Output:
@@ -518,9 +531,13 @@ def _read(call: _Call) -> Tuple[Snapshot, core.Result, str]:
     refresh = not call.options.no_refresh
     snapshot = call.repo.read(refresh=refresh)
     if snapshot.stale:
-        call.warn(f"could not refresh the data repo: showing the local copy synced at {snapshot.synced or 'never'}")
+        _warn_stale(call, snapshot)
     found = _versions(call, refresh=refresh)
     return snapshot, core.compute(snapshot.events, found(snapshot)), ids.now_instant()
+
+
+def _warn_stale(call: _Call, snapshot: Snapshot) -> None:
+    call.warn(f"could not refresh the data repo: showing the local copy synced at {snapshot.synced or 'never'}")
 
 
 def _run_inbox(call: _Call) -> Output:
@@ -553,15 +570,25 @@ def _run_inbox_ack(call: _Call) -> Output:
     op = ops.ack_all(acting, _actor(call), outcome, versions=found)
     snapshot = call.repo.read()
     result = core.compute(snapshot.events, found(snapshot))  # solo para los Anuncios: un Acuse no los cambia
+    stale = snapshot.stale
     try:
         _prefetch(found)(snapshot, op)  # la red, fuera del candado; `Unchanged` sale aquí sin escribir
+        stale = False  # la escritura trae el remoto antes de aplicar la `op` (o falla): su estado no es viejo
         written = call.repo.write(op)
         build, acked = outcome["inbox"], outcome["acked"]
         head = [f"gvsd: acknowledged {len(acked)} message(s) (commit {written.commit[:7]})"]
     except ops.Unchanged as unchanged:
         build, acked, written = unchanged.document, [], None
         head = [f"gvsd: {unchanged.message}: nothing written"]
-    document = views.with_stale(dict(build), snapshot.stale, snapshot.synced)
+    if stale:  # sin escritura, el Buzón es el de la lectura que no pudo refrescar
+        _warn_stale(call, snapshot)
+    elif snapshot.stale:  # la escritura trajo el remoto y la lectura previa no: los Anuncios salen del clon al día
+        try:
+            snapshot = call.repo.read(refresh=False)
+            result = core.compute(snapshot.events, found(snapshot))
+        except GvsdError as exc:  # lo escrito, escrito está: no es un error de la orden
+            call.warn(f"the announcements shown may be old: {exc.message}")
+    document = views.with_stale(dict(build), stale, snapshot.synced)
     document["ack"] = {"action": "acked" if acked else "unchanged", "messages": acked, **_written(written)}
     return document, head + views.inbox_lines(build, _news(result, snapshot, build["repo"], build["at"]))
 

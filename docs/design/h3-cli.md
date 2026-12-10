@@ -56,7 +56,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 ### Nombrar Repos y mensajes (por defecto)
 
-- **Repo:** `owner/nombre` (en minúsculas al guardarlo) o el nombre corto de su alta. Un nombre corto desconocido da
+- **Repo:** `owner/nombre` (en minúsculas al guardarlo y sin `.git`) o el nombre corto de su alta. Un nombre corto desconocido da
   `unknown_repo`.
 - **Mensaje:** el ULID entero, el id corto (`P-7f3a2c`, la letra se comprueba) o sus 6 caracteres solos, sin
   distinguir mayúsculas. Si dos mensajes casan, `ambiguous_id` con la lista de ids enteros; si ninguno,
@@ -74,7 +74,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 | Orden | Qué hace |
 |---|---|
-| `repo add [<owner/nombre>] [--short <corto>]` | da de alta el Repo (sin argumento, el que actúa); `--short` por defecto **(por defecto)** el nombre sin el prefijo `galivelop-` (`galivelop-grun` → `grun`), en minúsculas y ajustado al esquema (lo no admitido pasa a `-`, `foo.js` → `foo-js`; hasta 40; si no queda uno válido, `usage` pide `--short`). Ya dado de alta con el mismo corto: no escribe nada y lo dice; con otro corto, lo cambia. Corto usado por otro Repo: `duplicate` |
+| `repo add [<owner/nombre>] [--short <corto>]` | da de alta el Repo (sin argumento, el que actúa; un argumento vacío, o argumento y `--repo` a la vez, `usage`); `--short` por defecto **(por defecto)** el nombre sin el prefijo `galivelop-` (`galivelop-grun` → `grun`), en minúsculas y ajustado al esquema (lo no admitido pasa a `-`, `foo.js` → `foo-js`; hasta 40; si no queda uno válido, `usage` pide `--short`). Ya dado de alta con el mismo corto: no escribe nada y lo dice; con otro corto, lo cambia. Corto usado por otro Repo: `duplicate` |
 | `repo list` | los Repos dados de alta: `repo`, `short`, `added`, `subscriptions` |
 | `subscribe <repo>` / `subscribe --remove <repo>` | añade o quita una Suscripción del Repo que actúa a los Anuncios de `<repo>` (dado de alta) |
 
@@ -116,11 +116,13 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve
   el Buzón ya con los estados nuevos. Es lo que llamará el gancho de inicio del flujo (H4). **(por defecto)**
+  `stale` es el de lo que usó la escritura (que trae el remoto); sin nada que escribir, el de la lectura previa, con
+  su aviso en stderr.
 
 ### Entrega (por defecto)
 
 Se comprueba en el repo de la carpeta actual, que tiene que ser el Destino (su `origin` casa con el Repo que actúa;
-si no, `not_in_repo`):
+si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
 
 - `--commit <sha>`: `git fetch origin` y `git branch -r --contains <sha>` no vacío; se guarda el sha entero
   (`git rev-parse`). Sin rama remota que lo contenga, o con el fetch fallido: `not_pushed` (la regla P2 del DDD); un
