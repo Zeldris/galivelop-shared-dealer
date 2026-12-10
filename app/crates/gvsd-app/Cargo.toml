@@ -28,14 +28,25 @@ freya-testing = { version = "=0.5.4" }
 # cargo-packager 0.11.8 (docs/design/h6-instalador.md, «Publicar»; release.yml). Paths are relative to this file.
 # `version` is explicit and must match [workspace.package] of app/Cargo.toml: tools/version.py checks it.
 # The CLI goes as the resource `python`: usr/lib/gvsd-app/python in the AppImage and the .deb, next to the exe with
-# NSIS: the places gvsd_setup::resources_dir looks in. The .ico is the NSIS one; the PNGs, the Linux ones.
+# NSIS: the places gvsd_setup::resources_dir looks in. The PNGs of `icons` are the Linux ones (hicolor); the NSIS
+# installer takes its icon and images from its own table. docs/marca.md, «Recursos para los generadores».
 [package.metadata.packager]
 product-name = "GVSDealer"
 version = "0.1.0-alpha.2"
 description = "Galivelop Shared Dealer"
 formats = ["appimage", "deb", "nsis"]
-icons = ["assets/icono-256.png", "assets/icono-512.png", "assets/icono.ico"]
+icons = [
+  "assets/icono-32.png",
+  "assets/icono-64.png",
+  "assets/icono-128.png",
+  "assets/icono-256.png",
+  "assets/icono-512.png",
+  "assets/icono.ico",
+]
 resources = [{ src = "../../dist/python", target = "python" }]
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"
+installer-icon = "assets/icono.ico"
+header-image = "assets/instalador-cabecera.bmp"
+sidebar-image = "assets/instalador-lateral.bmp"
