@@ -113,7 +113,8 @@ jobs:
           smoke() {
             echo "== $1"
             test -x "$1/usr/bin/gvsd-app"
-            PYTHONPATH="$1/usr/lib/gvsd-app/python" python3 -m gvsd --version
+            # `python -m` puts the cwd first in sys.path: from the checkout it would import its gvsd/, not the package's.
+            (cd "$work" && PYTHONPATH="$1/usr/lib/gvsd-app/python" python3 -m gvsd --version)
           }
           work=$(mktemp -d)
           appimage=$(ls app/target/release/*.AppImage)
@@ -137,8 +138,11 @@ jobs:
             if (-not (Test-Path (Join-Path $dir $file))) { throw "missing $file in $dir" }
           }
           $env:PYTHONPATH = Join-Path $dir 'python'
+          # Run from the install folder: from the checkout, `python -m` would import its gvsd/.
+          Push-Location $env:RUNNER_TEMP
           python -m gvsd --version
           if ($LASTEXITCODE -ne 0) { throw "gvsd --version failed" }
+          Pop-Location
           Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait
           # The uninstaller copies itself to a temporary folder and returns at once: wait for the files to go.
           for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $dir 'gvsd-app.exe')); $i++) { Start-Sleep -Seconds 1 }

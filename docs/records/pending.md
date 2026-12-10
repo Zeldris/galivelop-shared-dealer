@@ -74,3 +74,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 paso 4 (observación): un pánico en `job.run()` dentro de `unblock` deja `setup` en `Loading` para siempre (`catch_unwind` → informe con ✗); un fallo de `current_exe()` sale como `NoResources`; `app()` y `Client::Missing` ya solo los usan los tests de H5.
 - H6 paso 5 (leve): `[package.metadata.packager]` sin `identifier`: cargo-packager pone `com.gvsd-app-author.gvsd-app` (no hay `authors`). Arreglo: fijar un identificador de la casa cuando se decida (lo usa NSIS en el registro y el `.desktop`).
 - H6 paso 5 (leve): la ventana de la app sigue sin icono; el provisional de `tools/icono.py` solo va en los paquetes. Arreglo: con R2, usarlo también en la ventana.
+- H6 bloque 2 (leve): `tools/shot.sh` `close_app`, `xdotool windowclose` dentro de `while read` sin `</dev/null`.
+- H6 bloque 2 (observación): `release.yml` publica con `--generate-notes` y no usa `docs/releases/<etiqueta>.md`; `--notes-file` cuando exista (mientras, `gh release edit` a mano).
+- H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
+- H6 bloque 2 (observación): `setup.rs` `report(facts)` lee `PATH` del proceso; un `bin_found` en `Facts` lo dejaría puro.
+- P-d0qbrn (cerrada): tras `gart vendor`, cargar `gvsd/schemas/` con `Registry(folder, owner='gvsd')` y quitarles lo de «provisionales».
