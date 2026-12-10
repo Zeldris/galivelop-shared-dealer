@@ -32,7 +32,7 @@ freya-testing = { version = "=0.5.4" }
 # installer takes its icon and images from its own table. docs/marca.md, «Recursos para los generadores».
 [package.metadata.packager]
 product-name = "GVSDealer"
-version = "0.1.0-alpha.2"
+version = "0.1.0"
 description = "Galivelop Shared Dealer"
 formats = ["appimage", "deb", "nsis"]
 icons = [

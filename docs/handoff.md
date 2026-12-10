@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/h6-instalador` (sesión en local del 2026-12-08), sale de `claude/h5-app` (`c6313ed`) con `origin/version/0.1.0` fusionada (`4257db7`, PR #7; `8d93511`, PR #8). Camino a `main`: rama de trabajo → PR a `version/0.1.0` → PR a `main` al cerrar la v0.1 |
-| **Fase / tarea** | v0.1, **H6 (primer arranque e instalador) fusionado** en `version/0.1.0` (PR #9, `8981e93`). Para cerrar H6 falta solo que la persona pruebe Windows (`docs/design/ddd.md` §Roadmap; la AppImage ya funciona en la Deck). Diseño en `docs/design/h6-instalador.md`. Petición abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: volver a copiar `gart/` cuando `gart` entregue `P-1xkevx` y entregar con `gvsd deliver`. Presupuesto de compactaciones: 2 |
-| **Último punto estable** | `version/0.1.0` en `8981e93` (PR #9). CI en verde sobre `9879df3` (Check, App binary y Release con `--check-child-env` por `AppRun`) y sobre `e1aaf2c`. Retro `docs/records/retro-2026-12-10-h6-instalador.md` aplicada |
-| **Siguiente paso** | La persona prueba el instalador NSIS en Windows (artefacto del run `48589595393` de `release.yml`, 30 días desde 2026-12-10). Después, cerrar la v0.1: PR `version/0.1.0` → `main` con las tres fases. Pendientes v0.2: `MARCA-1`, `MARCA-2`, `APP-1`, `APP-2` |
+| **Rama** | `claude/cierre-v0.1.0` (sesión en local del 2026-12-10), sale de `origin/version/0.1.0` (`8981e93`) con `claude/h6-instalador` fusionada. Camino: PR a `version/0.1.0` → PR a `main` → etiqueta `v0.1.0` en `main` |
+| **Fase / tarea** | **Cierre de la v0.1** (H1 a H6 hechos). La persona confirmó el 2026-12-10 que las pruebas en Windows y en la Deck pasaron (H6 cerrado; sus entradas, fuera de pendientes). Versión subida a `0.1.0` (`gvsd/__init__.py`, `app/Cargo.toml`, `gvsd-app/Cargo.toml`, `Cargo.lock`) y notas en `docs/releases/v0.1.0.md`. Después: plan hasta la 1.0.0 (fin de la beta), preguntas en `docs/questions.md`. Petición abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: volver a copiar `gart/` cuando `gart` entregue `P-1xkevx`. Presupuesto de compactaciones: 1 |
+| **Último punto estable** | `version/0.1.0` en `8981e93` (PR #9, H6). Fase 1 del cierre: sin código desde la última revisión de bloque (`9879df3`); retro y `gw-opt-tokens` de H6, del 2026-12-10 |
+| **Siguiente paso** | Check, marca de revisión y PR de `claude/cierre-v0.1.0` a `version/0.1.0`; luego PR `version/0.1.0` → `main` y etiqueta `v0.1.0` (confirmado por la persona el 2026-12-10: «cerramos ya esta versión»). Después, decidir el plan hasta la 1.0.0 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
