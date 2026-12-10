@@ -582,6 +582,12 @@ def _run_inbox_ack(call: _Call) -> Output:
         head = [f"gvsd: {unchanged.message}: nothing written"]
     if stale:  # sin escritura, el Buzón es el de la lectura que no pudo refrescar
         _warn_stale(call, snapshot)
+    elif snapshot.stale:  # la escritura trajo el remoto y la lectura previa no: los Anuncios salen del clon al día
+        try:
+            snapshot = call.repo.read(refresh=False)
+            result = core.compute(snapshot.events, found(snapshot))
+        except GvsdError as exc:  # lo escrito, escrito está: no es un error de la orden
+            call.warn(f"the announcements shown may be old: {exc.message}")
     document = views.with_stale(dict(build), stale, snapshot.synced)
     document["ack"] = {"action": "acked" if acked else "unchanged", "messages": acked, **_written(written)}
     return document, head + views.inbox_lines(build, _news(result, snapshot, build["repo"], build["at"]))

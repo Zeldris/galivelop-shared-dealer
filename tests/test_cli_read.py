@@ -147,6 +147,19 @@ class InboxTest(ReadTestCase):
         self.assertNotIn("synced", document)
         self.assertNotIn("could not refresh", err)
         self.assertGreaterEqual(len(calls), 2)
+        # un Anuncio que solo tiene el remoto (escrito desde otro clon) sale en el texto
+        self.succeeds("subscribe", "grun", "--repo", "gart")
+        self.pushed += 1
+        self.send(title="Again")
+        with mock.patch.dict(self.env, {"GVSD_HOME": str(self.root / "other-home")}):
+            self.hand(ULID_A, "created", "acme/galivelop-grun",
+                      {"channel": "announcement", "title": "Only remote", "version": "0.4"})
+        calls.clear()
+        with mock.patch.object(datarepo.DataRepo, "_sync", flaky):
+            code, out, err = self.run_cli("inbox", "--ack", cwd=self.gart)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Only remote", out)
+        self.assertNotIn("could not refresh", err)
 
     def test_ack_with_nothing_pending_in_a_stale_copy_warns(self):
         self.succeeds("inbox", "--json", cwd=self.gart)

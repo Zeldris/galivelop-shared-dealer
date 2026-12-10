@@ -87,7 +87,7 @@ class ResolveRepoTest(Failing):
     def test_a_git_suffix_is_dropped_like_in_the_origin(self):
         self.assertEqual(context.parse_repo("Acme/Gart.GIT"), "acme/gart")
         self.assertEqual(context.resolve_repo("acme/gart.git", {}), "acme/gart")
-        self.fails("usage", context.parse_repo, "acme/.git")
+        self.assertIn("not a repo name", self.fails("usage", context.parse_repo, "acme/.git"))
 
     def test_short_name_of_a_registered_repo(self):
         self.assertEqual(context.resolve_repo("grun", REPOS), "acme/galivelop-grun")
