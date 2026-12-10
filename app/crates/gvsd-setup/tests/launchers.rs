@@ -392,3 +392,19 @@ fn desktop_file_only_for_an_appimage() {
         .collect();
     assert_eq!(names, ["gvsd-app.desktop"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn relative_path_entries_are_skipped() {
+    let dir = temp("relative");
+    fs::write(dir.join("gvsd"), "").unwrap();
+    // The same folder, named from the working folder of the tests.
+    let up = "../".repeat(std::env::current_dir().unwrap().components().count());
+    let dotted = PathBuf::from(format!("{up}{}", dir.strip_prefix("/").unwrap().display()));
+    assert!(dotted.join("gvsd").is_file(), "{dotted:?}");
+    assert_eq!(find_on_path(&path_env(&[&dotted]), Os::Linux, None), None);
+    assert_eq!(
+        find_on_path(&path_env(&[&dotted, &dir]), Os::Linux, None),
+        Some(dir.join("gvsd"))
+    );
+}

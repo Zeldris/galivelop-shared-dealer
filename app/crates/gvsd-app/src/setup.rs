@@ -93,7 +93,24 @@ pub fn client(choice: &Choice) -> Launcher {
     match choice {
         Choice::Bin(program) => Launcher::new(program),
         Choice::Copy { python, cli } => gvsd_setup::python_launcher(python, cli),
-        Choice::Path => Launcher::new("gvsd"),
+        Choice::Path => Launcher::new("gvsd").with_env(
+            "PATH",
+            absolute_entries(&std::env::var_os("PATH").unwrap_or_default()),
+        ),
+    }
+}
+
+/// `path_var` without its relative and empty entries: the child runs from the temporary folder, where they would
+/// find the `gvsd` of anyone. Never empty, which would mean that folder too.
+pub fn absolute_entries(path_var: &OsStr) -> OsString {
+    let entries = std::env::split_paths(path_var).filter(|entry| entry.is_absolute());
+    match std::env::join_paths(entries) {
+        Ok(joined) if !joined.is_empty() => joined,
+        _ => OsString::from(if cfg!(windows) {
+            r"C:\Windows\System32"
+        } else {
+            "/usr/bin"
+        }),
     }
 }
 
@@ -202,7 +219,7 @@ pub fn report(facts: &Facts) -> Report {
         (None, CliFact::Copied { dir, warnings })
             if matches!(facts.python, PythonCheck::Found { .. }) =>
         {
-            let left = (!warnings.is_empty()).then(|| warnings.join("\n"));
+            let left = (!warnings.is_empty()).then(|| strings::cli_leftovers(warnings));
             row(
                 strings::CHECK_CLI,
                 if left.is_some() { Mark::Warn } else { Mark::Ok },
@@ -346,11 +363,12 @@ impl System {
             }
             _ => PathFact::NoCopy,
         };
-        let on_path = usable(gvsd_setup::find_on_path(
+        let found = gvsd_setup::find_on_path(
             &env("PATH").unwrap_or_default(),
             os,
             env("PATHEXT").as_deref(),
-        ));
+        );
+        let on_path = usable(found, os);
         let choice = choose(bin.as_deref(), &python, &cli);
         let facts = Facts {
             os,
@@ -368,16 +386,30 @@ impl System {
     }
 }
 
-/// `found`, unless it is a launcher of ours that no longer answers (its Python or its copy are gone): the app must
-/// not offer it as the `gvsd` it uses.
-pub fn usable(found: Option<PathBuf>) -> Option<PathBuf> {
+/// `found`, unless it is a launcher of ours that is broken (its Python or its copy are gone): the app must not offer
+/// it as the `gvsd` it uses. Linux asks it for its version; Windows only looks for what it names.
+pub fn usable(found: Option<PathBuf>, os: Os) -> Option<PathBuf> {
     found.filter(|path| {
         !gvsd_setup::is_ours(path)
-            || Launcher::new(path)
-                .with_timeout(PROBE_TIMEOUT)
-                .version()
-                .is_ok()
+            || match os {
+                Os::Linux => version_of(path, os).is_some(),
+                Os::Windows => gvsd_setup::launcher_targets_exist(path, &env),
+            }
     })
+}
+
+/// `<program> --version`, or `None` if it does not answer; on Windows a `.cmd` or `.bat` is never launched.
+pub fn version_of(program: &Path, os: Os) -> Option<String> {
+    let batch = program
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if os == Os::Windows && batch {
+        return None;
+    }
+    Launcher::new(program)
+        .with_timeout(PROBE_TIMEOUT)
+        .version()
+        .ok()
 }
 
 /// Writes or checks the launchers; on Windows, adds their folder to the user PATH when it is not there.
@@ -386,10 +418,7 @@ fn launchers(python: &Path, cli: &Path, os: Os) -> PathFact {
     match gvsd_setup::install_launchers(python, cli, &dir, os, &env) {
         Ok(outcome) => {
             let foreign_version = match &outcome.state {
-                LauncherState::Foreign(found) => Launcher::new(found)
-                    .with_timeout(PROBE_TIMEOUT)
-                    .version()
-                    .ok(),
+                LauncherState::Foreign(found) => version_of(found, os),
                 _ => None,
             };
             let user_path = match &outcome.state {

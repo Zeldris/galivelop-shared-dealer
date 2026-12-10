@@ -1,12 +1,14 @@
 //! Edge cases of the report of the start:
 //! - a copy whose cleanup left something behind: the CLI row warns and names it; clean: ✓.
 //! - GVSD_BIN as a bare name: looked up in the PATH of the facts, not in the one of the process.
-//! - a launcher of ours that no longer answers is not offered; one that answers is, and so is a foreign `gvsd`.
+//! - Linux: a launcher of ours that no longer answers is not offered; one that answers is, and so is a foreign `gvsd`.
+//! - Windows: our launchers are never run, only their targets looked for; no `.cmd` is asked its version.
+//! - `gvsd` of the PATH: its child gets no relative or empty PATH entry.
 
 use std::fs;
 use std::path::PathBuf;
 
-use gvsd_app::setup::{CliFact, Facts, Mark, PathFact, report};
+use gvsd_app::setup::{Choice, CliFact, Facts, Mark, PathFact, absolute_entries, client, report};
 use gvsd_setup::{GitCheck, Os, PythonCheck};
 
 fn temp(name: &str) -> PathBuf {
@@ -50,7 +52,10 @@ fn what_the_cleanup_left_is_shown() {
     };
     let row = &report(&facts).rows[2];
     assert_eq!(row.mark, Mark::Warn);
-    assert_eq!(row.how.as_deref(), Some("/h/cli/0: busy\n/h/cli/x: denied"));
+    assert_eq!(
+        row.how.as_deref(),
+        Some("no se pudieron borrar restos de otras versiones:\n/h/cli/0: busy\n/h/cli/x: denied")
+    );
     assert!(!report(&facts).missing());
 }
 
@@ -82,7 +87,71 @@ fn a_broken_launcher_of_ours_is_not_offered() {
     let broken = script("broken", format!("# {LAUNCHER_MARK}\nexit 127"));
     let working = script("working", format!("# {LAUNCHER_MARK}\necho 'gvsd 1.0'"));
     let foreign = script("foreign", "exit 1".into());
-    assert_eq!(usable(Some(broken)), None);
-    assert_eq!(usable(Some(working.clone())), Some(working));
-    assert_eq!(usable(Some(foreign.clone())), Some(foreign));
+    assert_eq!(usable(Some(broken), Os::Linux), None);
+    assert_eq!(usable(Some(working.clone()), Os::Linux), Some(working));
+    assert_eq!(usable(Some(foreign.clone()), Os::Linux), Some(foreign));
+}
+
+#[cfg(unix)]
+#[test]
+fn windows_looks_for_the_targets_of_our_launchers_without_running_them() {
+    use gvsd_app::setup::{usable, version_of};
+    use gvsd_setup::{cmd_launcher, sh_launcher};
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp("targets").join("a 'b");
+    let cli = dir.join("cli");
+    fs::create_dir_all(cli.join("gvsd")).unwrap();
+    fs::write(cli.join("gvsd/__init__.py"), "").unwrap();
+    let python = dir.join("python.exe");
+    fs::write(&python, "").unwrap();
+    let none = |_: &str| None;
+    let write = |name: &str, text: String| {
+        let path = dir.join(name);
+        fs::write(&path, text).unwrap();
+        path
+    };
+    for (name, text) in [
+        ("gvsd.cmd", cmd_launcher(&python, &cli, &none)),
+        ("gvsd", sh_launcher(&python, &cli, Os::Windows)),
+    ] {
+        let path = write(name, text);
+        assert_eq!(
+            usable(Some(path.clone()), Os::Windows),
+            Some(path),
+            "{name}"
+        );
+    }
+    let gone = dir.join("gone");
+    for (python, cli) in [(&gone, &cli), (&python, &gone)] {
+        let cmd = write("gvsd.cmd", cmd_launcher(python, cli, &none));
+        assert_eq!(usable(Some(cmd), Os::Windows), None);
+        let sh = write("gvsd", sh_launcher(python, cli, Os::Windows));
+        assert_eq!(usable(Some(sh), Os::Windows), None);
+    }
+    // It would answer if it were run.
+    let batch = write("other.cmd", "#!/bin/sh\necho 'gvsd 1.0'\n".into());
+    fs::set_permissions(&batch, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(version_of(&batch, Os::Windows), None);
+}
+
+#[test]
+fn the_gvsd_of_the_path_gets_no_relative_entry() {
+    let absolute = std::env::current_dir().unwrap();
+    let mixed = std::env::join_paths([
+        PathBuf::from("."),
+        absolute.clone(),
+        PathBuf::new(),
+        PathBuf::from("bin"),
+    ])
+    .unwrap();
+    assert_eq!(absolute_entries(&mixed), absolute.into_os_string());
+    assert!(!absolute_entries(".".as_ref()).is_empty());
+    let launcher = client(&Choice::Path);
+    let (_, path) = launcher
+        .env()
+        .iter()
+        .find(|(name, _)| name == "PATH")
+        .expect("PATH for the child");
+    assert!(std::env::split_paths(path).all(|entry| entry.is_absolute()));
 }

@@ -126,6 +126,48 @@ pub fn is_ours(path: &Path) -> bool {
     })
 }
 
+/// The word between the single quotes of [`sh_quote`] at the start of `text`.
+fn sh_unquote(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = text.strip_prefix('\'')?;
+    loop {
+        let end = rest.find('\'')?;
+        out.push_str(&rest[..end]);
+        match rest[end + 1..].strip_prefix("\\''") {
+            Some(next) => {
+                out.push('\'');
+                rest = next;
+            }
+            None => return Some(out),
+        }
+    }
+}
+
+/// Whether the Python and the copy of the CLI that one of our launchers (`.cmd` or `sh`) names are still there,
+/// without running it: on Windows the app never launches a `.cmd`. A launcher it cannot read is not healthy.
+pub fn launcher_targets_exist(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let (mut python, mut cli) = (None, None);
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("set \"PYTHONPATH=") {
+            cli = value.strip_suffix('"').map(|v| expand_windows(v, env));
+        } else if let Some(value) = line.strip_prefix("PYTHONPATH=") {
+            cli = sh_unquote(value);
+        } else if let Some(value) = line.strip_prefix("exec ") {
+            python = sh_unquote(value);
+        } else if let Some(value) = line.strip_prefix('"') {
+            python = value.split_once('"').map(|(v, _)| expand_windows(v, env));
+        }
+    }
+    python.is_some_and(|p| Path::new(&p).is_file()) && cli.is_some_and(|c| is_copy(Path::new(&c)))
+}
+
+fn is_copy(folder: &Path) -> bool {
+    folder.join("gvsd").join("__init__.py").is_file()
+}
+
 /// Writes `content` to `path` through a sibling temporary file renamed at the end; `0755` on Unix.
 pub fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<(), SetupError> {
     let fail = |path: &Path, error: io::Error| SetupError {
@@ -256,7 +298,8 @@ fn separator(os: Os) -> char {
     }
 }
 
-/// The first `gvsd` a shell finds walking `path_var`. Windows: in each folder, each `PATHEXT` extension (as `cmd`
+/// The first `gvsd` a shell finds walking `path_var`. Relative entries (`.`) are skipped: they mean another folder
+/// for each process, one of them the temporary folder the app calls from. Windows: in each folder, each `PATHEXT` extension (as `cmd`
 /// does; `.COM;.EXE;.BAT;.CMD` without it), then the extensionless one (as Git Bash does).
 pub fn find_on_path(path_var: &str, os: Os, pathext: Option<&str>) -> Option<PathBuf> {
     let extensions: Vec<String> = match os {
@@ -276,7 +319,7 @@ pub fn find_on_path(path_var: &str, os: Os, pathext: Option<&str>) -> Option<Pat
     };
     path_var
         .split(separator(os))
-        .filter(|entry| !entry.is_empty())
+        .filter(|entry| Path::new(entry).is_absolute())
         .flat_map(|entry| {
             extensions
                 .iter()
