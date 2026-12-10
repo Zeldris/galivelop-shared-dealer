@@ -18,8 +18,46 @@ fn clean_appimage_env() {
     }
 }
 
-fn main() {
+/// The smoke test of the Linux packages (release.yml): runs `python3 -c pass` with the environment every child of the
+/// app inherits and ends with its status; no window.
+#[cfg(target_os = "linux")]
+fn check_child_env() -> std::process::ExitCode {
+    use std::process::{Command, ExitCode};
+    let output = match Command::new("python3").args(["-c", "pass"]).output() {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("gvsd-app: cannot run python3: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if output.status.success() {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!(
+        "gvsd-app: a child of the app fails: python3 -c pass ({})\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // Killed by a signal there is no code.
+    let code = output
+        .status
+        .code()
+        .and_then(|code| u8::try_from(code).ok());
+    code.map_or(ExitCode::FAILURE, ExitCode::from)
+}
+
+fn main() -> std::process::ExitCode {
     #[cfg(target_os = "linux")]
-    clean_appimage_env();
+    {
+        // The cleanup goes first: the check runs with what it leaves, like any other child.
+        clean_appimage_env();
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--check-child-env")
+        {
+            return check_child_env();
+        }
+    }
     launch(LaunchConfig::new().with_window(gvsd_app::window()));
+    std::process::ExitCode::SUCCESS
 }

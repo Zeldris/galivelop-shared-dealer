@@ -15,7 +15,8 @@ on:
       - app/Cargo.lock
       - app/crates/gvsd-app/Cargo.toml
       - app/crates/gvsd-app/assets/**
-      - app/crates/gvsd-setup/src/appimage.rs
+      - app/crates/gvsd-app/src/main.rs
+      - app/crates/gvsd-setup/src/**
       - tools/version.py
       - pyproject.toml
   workflow_dispatch:
@@ -121,6 +122,9 @@ jobs:
           chmod +x "$appimage"
           (cd "$work" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
           smoke "$work/squashfs-root"
+          # A child of the app through the real AppRun, which points PYTHONHOME & co. into the image: fails if the app
+          # does not clean them. APPDIR is set by the AppImage runtime, not by AppRun. No window: there is no display.
+          (cd "$work" && APPDIR="$work/squashfs-root" timeout 60 squashfs-root/AppRun --check-child-env)
           deb=$(ls app/target/release/*.deb)
           dpkg-deb -x "$deb" "$work/deb"
           smoke "$work/deb"
