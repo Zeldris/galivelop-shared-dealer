@@ -120,6 +120,15 @@ fn copy_in_place(from: &Path, cli: &Path, target: &Path, version: &str) -> Resul
     result
 }
 
+/// Adds the failure of `result` to `warnings`, unless it is that `path` is already gone (another instance).
+fn note(warnings: &mut Vec<String>, path: &Path, result: io::Result<()>) {
+    if let Err(error) = result
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        warnings.push(fail(path, error).to_string());
+    }
+}
+
 /// Removes every entry of `cli` but `target`; returns what could not be removed.
 fn remove_others(cli: &Path, target: &Path) -> Vec<String> {
     let entries = match fs::read_dir(cli) {
@@ -143,9 +152,7 @@ fn remove_others(cli: &Path, target: &Path) -> Vec<String> {
         } else {
             fs::remove_file(&path)
         };
-        if let Err(error) = result {
-            warnings.push(fail(&path, error).to_string());
-        }
+        note(&mut warnings, &path, result);
     }
     warnings
 }
@@ -164,6 +171,17 @@ pub fn python_launcher(python: &Path, cli_dir: &Path) -> Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_already_gone_is_not_a_warning() {
+        let mut warnings = Vec::new();
+        let gone = io::Error::from(io::ErrorKind::NotFound);
+        note(&mut warnings, Path::new("/h/cli/0"), Err(gone));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        note(&mut warnings, Path::new("/h/cli/0"), Err(denied));
+        assert_eq!(warnings.len(), 1);
+    }
 
     #[test]
     fn a_rename_onto_a_complete_copy_fails_and_leaves_no_temporary_folder() {
