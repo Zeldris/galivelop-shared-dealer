@@ -14,8 +14,13 @@ datos, y `gvsd skills install` deja las dos skills en un Repo de prueba.
   con `pip install`. **(por defecto)**
 - `gvsd skills install [--target <carpeta>] [--json]` las copia a `.claude/skills/` del Repo de la carpeta actual
   (o de `--target`). Cada copia lleva en su cabecera la versión de `gvsd` que la escribió. Repetirla con la misma
-  versión no cambia nada (`unchanged`); con otra, la reescribe (`updated`). Una skill con el mismo nombre que no
-  escribió `gvsd` no se pisa: `conflict`, sin tocar nada. No toca el Repo de datos ni la red.
+  versión no cambia nada (`unchanged`); con una anterior en la marca, la reescribe (`updated`); con una posterior, la
+  deja como está (`newer`). Una skill con el mismo nombre que no escribió `gvsd` no se pisa: `conflict`, sin tocar
+  nada. No toca el Repo de datos ni la red.
+- Una skill con la marca editada a mano vuelve al texto del paquete, pero no se pierde: si el texto anterior (sin
+  contar la marca) difiere del que se escribe, queda en `SKILL.md.bak` (`.bak.1`, … si ya hay otra copia distinta) y
+  `--json` da su ruta en `backup`. También se copia cuando el cambio es solo del paquete entre dos versiones: la marca
+  no permite distinguirlo. **(por defecto)**
 - El flujo no reparte las skills: solo llama a `gvsd skills install` (lo pide la Petición al flujo).
 - **`gvsd-send`:** cuándo crear una Petición (algo que otro Repo tiene que hacer y entregar) o un Aviso (que otro
   Repo sepa algo); que se crea sin preguntar a la persona (Q-4); elegir el Tipo de petición; `gvsd send`/`notify`

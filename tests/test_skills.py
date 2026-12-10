@@ -38,6 +38,10 @@ class PackagedTest(unittest.TestCase):
         self.assertEqual(lines[3], "---")
         self.assertEqual(lines[4], "<!-- gvsd-skill: version=9.9.9 -->")
 
+    def test_mark_goes_after_an_empty_frontmatter(self):
+        text = skills.stamped("---\n---\nbody\n---\n", "9.9.9")
+        self.assertEqual(text, "---\n---\n<!-- gvsd-skill: version=9.9.9 -->\nbody\n---\n")
+
 
 class InstallTest(SkillsTestCase):
     def test_installed_then_unchanged(self):
@@ -60,6 +64,57 @@ class InstallTest(SkillsTestCase):
         self.assertEqual(results, {"gvsd-inbox": "updated", "gvsd-send": "updated"})
         self.assertIn(MARK, send.read_text())
         self.assertNotIn("edited by hand", inbox.read_text())
+
+    def test_a_hand_edited_skill_is_backed_up_before_it_is_rewritten(self):
+        self.install()
+        inbox = self.path("gvsd-inbox")
+        copy = inbox.with_name("SKILL.md.bak")
+        original = inbox.read_text()
+        for number, edit in enumerate(("first edit\n", "second edit\n")):
+            inbox.write_text(original + edit)
+            item = self.install()["skills"][0]
+            kept = inbox.with_name("SKILL.md.bak.1") if number else copy
+            self.assertEqual((item["result"], item["backup"]), ("updated", str(kept)))
+            self.assertEqual(kept.read_text(), original + edit)
+            self.assertEqual(inbox.read_text(), original)
+        self.assertEqual(copy.read_text(), original + "first edit\n")
+
+    def test_a_skill_written_by_a_newer_gvsd_is_not_rewritten(self):
+        self.install()
+        send = self.path("gvsd-send")
+        later = send.read_text().replace(MARK, "<!-- gvsd-skill: version=999.0 -->") + "from the future\n"
+        send.write_text(later)
+        results = {s["name"]: s["result"] for s in self.install()["skills"]}
+        self.assertEqual(results, {"gvsd-inbox": "unchanged", "gvsd-send": "newer"})
+        self.assertEqual(send.read_text(), later)
+        self.assertFalse(send.with_name("SKILL.md.bak").exists())
+
+    def test_versions_are_compared_as_numbers(self):
+        skills.install(self.target, "0.10.0")
+        self.assertEqual({s["result"] for s in skills.install(self.target, "0.9.0")}, {"newer"})
+        later = skills.install(self.target, "0.11.0")
+        self.assertEqual({s["result"] for s in later}, {"updated"})
+        # Solo cambió la versión de la marca: no hace falta copia.
+        self.assertFalse(any("backup" in item for item in later))
+
+    def test_prereleases_are_ordered_before_their_release(self):
+        for marked, ours in (("0.3.0", "0.2.0a1"), ("0.3.0a1", "0.2.0")):
+            with self.subTest(marked=marked, ours=ours):
+                skills.install(self.target, marked)
+                self.assertEqual({s["result"] for s in skills.install(self.target, ours)}, {"newer"})
+                for name in NAMES:
+                    self.path(name).unlink()
+        order = ["0.2.0.dev1", "0.2.0a2", "0.2.0a10", "0.2.0b1", "0.2.0rc1", "0.2.0"]
+        for earlier, later in zip(order, order[1:]):
+            with self.subTest(earlier=earlier, later=later):
+                skills.install(self.target, later)
+                self.assertEqual({s["result"] for s in skills.install(self.target, earlier)}, {"newer"})
+                for name in NAMES:
+                    self.path(name).unlink()
+                skills.install(self.target, earlier)
+                self.assertEqual({s["result"] for s in skills.install(self.target, later)}, {"updated"})
+                for name in NAMES:
+                    self.path(name).unlink()
 
     def test_conflict_leaves_everything_alone(self):
         own = self.path("gvsd-send")
