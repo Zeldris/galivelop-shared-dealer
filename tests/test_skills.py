@@ -65,6 +65,14 @@ class InstallTest(SkillsTestCase):
         self.assertIn(MARK, send.read_text())
         self.assertNotIn("edited by hand", inbox.read_text())
 
+    def test_text_output_says_where_the_previous_copy_is(self):
+        self.install()
+        inbox = self.path("gvsd-inbox")
+        inbox.write_text(inbox.read_text() + "edited by hand\n")
+        code, out, err = self.run_cli("skills", "install", "--target", str(self.target))
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"; previous copy in {inbox.with_name('SKILL.md.bak')}", out + err)
+
     def test_a_hand_edited_skill_is_backed_up_before_it_is_rewritten(self):
         self.install()
         inbox = self.path("gvsd-inbox")

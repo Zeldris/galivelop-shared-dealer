@@ -317,7 +317,8 @@ def _run_skills_install(call: _Call) -> Output:
         if not target.is_dir():
             raise GvsdError("usage", f"--target is not an existing folder: {target}")
     done = skills.install(target)
-    lines = [f"gvsd: skill {item['name']}: {item['result']} ({item['path']})" for item in done]
+    lines = [f"gvsd: skill {item['name']}: {item['result']} ({item['path']})"
+             + (f"; previous copy in {item['backup']}" if "backup" in item else "") for item in done]
     return {"ok": True, "skills": done}, lines
 
 
