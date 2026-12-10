@@ -8,8 +8,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - **CLI-1 (v0.2, barrido; retro de H3, P3):** cerrar los cuatro leves de `gvsd/cli.py` y `gvsd/context.py` marcados
   abajo con «→ CLI-1» (`repo add ""` y `--repo` ignorado, `inbox --ack` y `stale`, `.git` en `parse_repo`, mensaje
   «pass --repo» de `deliver`).
-- **SKL-1 (v0.2, barrido; retro de H4, P1):** cerrar los dos leves de `gvsd/skillsinstall.py` marcados abajo con
-  «→ SKL-1» (skill editada a mano que se pisa; versión de la marca sin comparar, `newer` y frontmatter vacío).
 - H3 B1 (leve): `context.parse_repo` acepta `owner/nombre.git` como un Repo distinto de `owner/nombre` (el `origin` quita `.git`); quitar `.git` o rechazarlo. → CLI-1
 - H3 B1 (leve): `gvsd repo add ""` llega a `resolve_repo` y da `unknown_repo` en vez de `usage`; y con nombre y `--repo` a la vez, `--repo` se ignora sin aviso. → CLI-1
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
@@ -19,8 +17,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino. → CLI-1
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
 - H3 B4 (leve): `inbox --ack` (`cli._run_inbox_ack`) lee con su propio fetch y la escritura vuelve a hacerlo: si falla el primero y la escritura sale bien, el documento lleva `stale: true` y un `synced` viejo, sin aviso en stderr; tomar `stale` de lo que usó la escritura. → CLI-1
-- H4 (leve): `skillsinstall.install` da `updated` y pisa una skill con la marca de gvsd editada a mano aunque la versión sea la misma: compararla y no perder cambios locales (o decir en `h4-skills.md` que se descartan). → SKL-1
-- H4 (leve): `skillsinstall.install` no compara la versión de la marca con la de gvsd: un gvsd más viejo reescribe skills que instaló uno más nuevo; no escribir y dar `newer`. Y `_FRONTMATTER` no casa un frontmatter vacío (`---\n---\n`). → SKL-1
 - H5 (leve): la caché de Rust del CI (`rust-cache` en `.github/workflows/check.yml`) se calcula con el rustc del runner: falta un paso con la toolchain fijada antes de ella. Archivo del flujo: se pide a la persona o al flujo, no se toca aquí.
 - H5 (leve): las fixtures de `gvsd-client` no tienen las respuestas de `accept`, `reject --reason`, `close` ni `withdraw`, e `InboxAck` no tiene uso ni fixture.
 - H5 (leve): `blocking` está declarado en `gvsd-app` sin uso (lo usa el paso 3 de `h5-app.md`).
@@ -36,6 +32,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - **MARCA-1 (v0.2):** tema claro de `gvsd-app` con los neutros claros del Portal (`docs/marca.md` §Temas); seguir el tema del sistema y, sin él, oscuro.
 - **MARCA-2 (v0.2):** JetBrains Mono y Literata dentro del binario (OFL), en vez de pedirlas por nombre (`docs/marca.md` §Tipografía).
 - **APP-1 (v0.2, barrido; revisión del bloque H5 marca):** cerrar los leves marcados abajo con «→ APP-1».
+- APP-2 (resto): el cliente inicial de `window()` (`app/crates/gvsd-app/src/lib.rs`, `Launcher::from_env()`) busca `gvsd` con el `PATH` sin filtrar las entradas relativas hasta que acaba la preparación. → APP-1
+- APP-2 (Windows): sin probar en Windows real los lanzadores `.cmd`/`sh` ni la comprobación de sus destinos (rutas con `%LOCALAPPDATA%` y `ñ`). Lo prueba la persona en un PC con Windows y el instalador NSIS.
 - H5 marca (leve): `tools/start.sh` escribe el envoltorio `#!/bin/sh` con `printf %q`, que con rutas no ASCII da `$'…'` y en dash no se expande; usar `#!/usr/bin/env bash` o comillas simples. → APP-1
 - H5 marca (leve): `tools/start.sh` sin test (envoltorio con ruta con espacio y `ñ`; mensaje sin ejecuciones en verde); deja `$tmp` si falla la descarga (falta `trap`); con HEAD separado o rama sin ejecuciones no prueba `main`. → APP-1
 - H5 marca (leve): `repo_short` de `views.rs` copia a medias `default_short` de `gvsd/ops.py` (sin minúsculas ni saneado; dos Repos sin alta con el mismo nombre se ven iguales); nombre completo sin alta, o `short` en `from`/`to` desde la CLI. → APP-1
@@ -77,5 +75,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 cierre (observación): `gvsd-app --check-child-env` solo prueba el entorno heredado (`python3 -c pass`), no el hijo real con su `PYTHONPATH` y `gvsd`; podría lanzar `python3 -m gvsd --version` con `resources_dir`.
 - H6 cierre (observación): `release.yml` `paths` incluye `gvsd-app/src/main.rs`, pero no el resto de `gvsd-app/src/**` ni `gvsd-client/src/**`.
 - H6 cierre (observación): `AppRun` hace `chdir` a `$APPDIR/usr` y la limpieza no lo deshace (un `GVSD_HOME` relativo caería en solo lectura); volver a `OWD`.
-- **APP-2 (v0.2, barrido; retro del cierre de H6, Q-68):** leves de `gvsd-setup` y `setup.rs`: la sonda de Python en `temp_dir()` sin carpeta personal; `InstallOutcome.warnings` descartados en `CliFact::Copied`; `on_path` ofrece nuestro lanzador roto; `report(facts)` lee `PATH` del proceso; las rutas temporales predecibles de `tests/setup.rs` y `tests/launchers.rs`.
 - H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.
