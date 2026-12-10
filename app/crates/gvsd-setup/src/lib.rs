@@ -22,5 +22,6 @@ pub use launcher::{
     write_atomic,
 };
 pub use python::{
-    Candidate, GitCheck, PythonCheck, find_git, find_python, python_candidates, run_probe,
+    Candidate, GitCheck, PythonCheck, find_git, find_python, probe_dir, python_candidates,
+    run_probe,
 };
