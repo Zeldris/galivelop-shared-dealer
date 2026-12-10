@@ -5,18 +5,11 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 ## Pendiente
 
 - H6 (inestable): `test_an_announcement_releases_a_waiting_request` falló una vez en el pre-push de `eae02a8` con OSError «Directory not empty» al limpiar su carpeta temporal; pasó en las demás ejecuciones. Mirar si limpia antes de que acabe un hijo.
-- **CLI-1 (v0.2, barrido; retro de H3, P3):** cerrar los cuatro leves de `gvsd/cli.py` y `gvsd/context.py` marcados
-  abajo con «→ CLI-1» (`repo add ""` y `--repo` ignorado, `inbox --ack` y `stale`, `.git` en `parse_repo`, mensaje
-  «pass --repo» de `deliver`).
-- H3 B1 (leve): `context.parse_repo` acepta `owner/nombre.git` como un Repo distinto de `owner/nombre` (el `origin` quita `.git`); quitar `.git` o rechazarlo. → CLI-1
-- H3 B1 (leve): `gvsd repo add ""` llega a `resolve_repo` y da `unknown_repo` en vez de `usage`; y con nombre y `--repo` a la vez, `--repo` se ignora sin aviso. → CLI-1
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
 - H3 B1 (leve): `datarepo._clear_locks` hace `unlink()` sin `missing_ok`: un candado de git que desaparece entre el glob y el borrado aborta la orden con `git`.
 - H3 B1 (leve, privacidad): un `url.<x>.pushInsteadOf` puede mandar el push del Repo de datos a otro owner sin que lo vea la comprobación (`git ls-remote --get-url` no lo aplica); resolver la URL de push del `origin` del clon (`git remote get-url --push`).
 - H3 B2+B3 (leve): `deliver --file` ignora el fallo de `git remote set-head origin --auto` (acaba en `not_pushed` aunque el archivo esté subido), no refresca un `origin/HEAD` viejo (rama por defecto renombrada) y `cat-file -e` acepta un directorio; resolver la rama con `ls-remote --symref origin HEAD` y exigir `blob`.
-- H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino. → CLI-1
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
-- H3 B4 (leve): `inbox --ack` (`cli._run_inbox_ack`) lee con su propio fetch y la escritura vuelve a hacerlo: si falla el primero y la escritura sale bien, el documento lleva `stale: true` y un `synced` viejo, sin aviso en stderr; tomar `stale` de lo que usó la escritura. → CLI-1
 - H5 (leve): la caché de Rust del CI (`rust-cache` en `.github/workflows/check.yml`) se calcula con el rustc del runner: falta un paso con la toolchain fijada antes de ella. Archivo del flujo: se pide a la persona o al flujo, no se toca aquí.
 - H5 (leve): las fixtures de `gvsd-client` no tienen las respuestas de `accept`, `reject --reason`, `close` ni `withdraw`, e `InboxAck` no tiene uso ni fixture.
 - H5 (leve): `blocking` está declarado en `gvsd-app` sin uso (lo usa el paso 3 de `h5-app.md`).
@@ -31,6 +24,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H5 B4 (leve): las escrituras (ack, accept, reject, close, withdraw, reply) solo se prueban contra el `Gvsd` falso y el script falso del lanzador; ningún test de Rust corre el `gvsd` real (`app/crates/gvsd-app/tests/views.rs:589`, REVIEW.md «Tests»). Propuesta: una prueba de humo de `Launcher` contra `python3 -m gvsd` sobre un Repo de datos temporal con una escritura (`ack`), que se omite en local sin la CLI y falla en el CI.
 - **MARCA-1 (v0.2):** tema claro de `gvsd-app` con los neutros claros del Portal (`docs/marca.md` §Temas); seguir el tema del sistema y, sin él, oscuro.
 - **MARCA-2 (v0.2):** JetBrains Mono y Literata dentro del binario (OFL), en vez de pedirlas por nombre (`docs/marca.md` §Tipografía).
+- CLI-1 (leve): `context.parse_repo` quita `.git`, pero el patrón `repo` de los esquemas (`gvsd.repo/1`, `gvsd.event/1`…) lo admite: un alta `owner/x.git` escrita antes solo se puede nombrar por su corto. Excluir `.git` en los patrones, tras comprobar que el Repo de datos no tiene ninguno, o documentar que se admite al leer.
+- CLI-1 (observación): `deliver --commit` o `--file` sin `--repo` y fuera de un checkout sigue diciendo «pass --repo» (`acting_reference` en `gvsd/cli.py`).
 - **APP-1 (v0.2, barrido; revisión del bloque H5 marca):** cerrar los leves marcados abajo con «→ APP-1».
 - APP-2 (resto): el cliente inicial de `window()` (`app/crates/gvsd-app/src/lib.rs`, `Launcher::from_env()`) busca `gvsd` con el `PATH` sin filtrar las entradas relativas hasta que acaba la preparación. → APP-1
 - APP-2 (Windows): sin probar en Windows real los lanzadores `.cmd`/`sh` ni la comprobación de sus destinos (rutas con `%LOCALAPPDATA%` y `ñ`). Lo prueba la persona en un PC con Windows y el instalador NSIS.
