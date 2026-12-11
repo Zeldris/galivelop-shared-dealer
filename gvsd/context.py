@@ -25,6 +25,8 @@ _LETTERS = {"P": "request", "A": "notice", "N": "announcement"}
 _SUFFIX = re.compile(r"[0-9A-Za-z]{6}")
 _SHORT_ID = re.compile(r"(?P<letter>[PAN])-(?P<suffix>[0-9A-Za-z]{6})", re.IGNORECASE)
 _ULID = re.compile(ids.ULID_PATTERN, re.ASCII)
+NO_ORIGIN = ("cannot tell which repo is acting: the current folder has no git origin that names an owner/name repo; "
+             "pass --repo owner/name (or its short name)")
 
 
 # --- el Repo que actúa ---
@@ -41,8 +43,7 @@ def repo_of_origin(origin: Optional[str]) -> str:
         name = name[:-4] if name.endswith(".git") else name
         if REPO.fullmatch(f"{owner}/{name}"):
             return f"{owner}/{name}"
-    raise GvsdError("not_in_repo", "cannot tell which repo is acting: the current folder has no git origin that "
-                                   "names an owner/name repo; pass --repo owner/name (or its short name)")
+    raise GvsdError("not_in_repo", NO_ORIGIN)
 
 
 def _path_of(origin: str) -> Optional[str]:
@@ -69,8 +70,9 @@ def acting_reference(option: Optional[str], cwd: str | os.PathLike) -> str:
 
 
 def parse_repo(text: str) -> str:
-    """`owner/nombre` en minúsculas (Q-28); otra cosa, `usage`."""
+    """`owner/nombre` en minúsculas (Q-28), sin `.git` (como el del `origin`); otra cosa, `usage`."""
     name = text.strip().lower()
+    name = name[:-4] if name.endswith(".git") else name
     if not REPO.fullmatch(name):
         raise GvsdError("usage", f"not a repo name (expected owner/name): {text!r}")
     return name

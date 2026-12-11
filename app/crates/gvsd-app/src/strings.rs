@@ -218,6 +218,12 @@ pub fn bin_missing(bin: &str) -> String {
 pub fn cli_copied(dir: &str) -> String {
     format!("en {dir}")
 }
+pub fn cli_leftovers(warnings: &[String]) -> String {
+    format!(
+        "no se pudieron borrar restos de otras versiones:\n{}",
+        warnings.join("\n")
+    )
+}
 pub const NO_BUNDLED_CLI: &str = "este binario no lleva la CLI";
 pub fn cli_failed(error: &str) -> String {
     format!("no se pudo copiar: {error}")

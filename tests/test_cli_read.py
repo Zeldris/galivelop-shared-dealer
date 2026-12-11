@@ -1,5 +1,7 @@
 import json
+import os
 import unittest
+from unittest import mock
 
 from gvsd import datarepo, ids
 from tests.test_cli_messages import SHORT, MessagesTestCase
@@ -124,6 +126,51 @@ class InboxTest(ReadTestCase):
         self.assertEqual(document["ack"]["action"], "unchanged")
         self.assertEqual(document["items"], [])
         self.assert_no_commit()
+
+    def test_ack_is_not_stale_when_only_the_first_fetch_fails(self):
+        self.send()
+        sync = datarepo.DataRepo._sync
+        calls = []
+
+        def flaky(repo, *args, **kwargs):
+            calls.append(repo)
+            if len(calls) == 1:
+                raise datarepo._FetchFailed("down")
+            return sync(repo, *args, **kwargs)
+
+        with mock.patch.object(datarepo.DataRepo, "_sync", flaky):
+            code, out, err = self.run_cli("inbox", "--ack", "--json", cwd=self.gart)
+        self.assertEqual(code, 0, err)
+        document = json.loads(out)
+        self.assertEqual(document["ack"]["action"], "acked")
+        self.assertNotIn("stale", document)
+        self.assertNotIn("synced", document)
+        self.assertNotIn("could not refresh", err)
+        self.assertGreaterEqual(len(calls), 2)
+        # un Anuncio que solo tiene el remoto (escrito desde otro clon) sale en el texto
+        self.succeeds("subscribe", "grun", "--repo", "gart")
+        self.pushed += 1
+        self.send(title="Again")
+        with mock.patch.dict(self.env, {"GVSD_HOME": str(self.root / "other-home")}):
+            self.hand(ULID_A, "created", "acme/galivelop-grun",
+                      {"channel": "announcement", "title": "Only remote", "version": "0.4"})
+        calls.clear()
+        with mock.patch.object(datarepo.DataRepo, "_sync", flaky):
+            code, out, err = self.run_cli("inbox", "--ack", cwd=self.gart)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Only remote", out)
+        self.assertNotIn("could not refresh", err)
+
+    def test_ack_with_nothing_pending_in_a_stale_copy_warns(self):
+        self.succeeds("inbox", "--json", cwd=self.gart)
+        os.rename(self.remote, self.remote + ".off")
+        code, out, err = self.run_cli("inbox", "--ack", "--json", cwd=self.gart)
+        os.rename(self.remote + ".off", self.remote)
+        self.assertEqual(code, 0, err)
+        document = json.loads(out)
+        self.assertIs(document["stale"], True)
+        self.assertEqual(document["ack"]["action"], "unchanged")
+        self.assertIn("gvsd: warning: could not refresh", err)
 
     def test_ack_needs_a_known_repo_and_refreshing(self):
         self.send()

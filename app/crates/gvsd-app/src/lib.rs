@@ -1,12 +1,15 @@
 //! GVSDealer desktop app: views over the `gvsd` CLI, which holds all the logic.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use freya::prelude::*;
 use gvsd_client::Launcher;
 
 pub mod layout;
 pub mod model;
+#[cfg(target_os = "linux")]
+pub mod portal;
 pub mod setup;
 pub mod state;
 pub mod strings;
@@ -26,14 +29,20 @@ pub enum Client {
 impl Client {
     /// The `gvsd` of `GVSD_BIN` or of the PATH, if it is there.
     pub fn from_env() -> Self {
-        let launcher = Launcher::from_env();
-        let found = find_program(launcher.program(), std::env::var_os("PATH").as_deref());
+        let launcher = initial_from_env();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let found = find_program(launcher.program(), Some(&setup::absolute_entries(&path)));
         if found {
             Self::Ready(Arc::new(launcher))
         } else {
             Self::Missing(launcher.program().display().to_string())
         }
     }
+}
+
+/// [`setup::initial_client`] of the `GVSD_BIN` of this process.
+fn initial_from_env() -> Launcher {
+    setup::initial_client(std::env::var_os("GVSD_BIN").as_deref())
 }
 
 /// Whether `program` can be found: a path as it is, a bare name in one of the folders of `path`; on Windows,
@@ -49,7 +58,16 @@ pub fn search(
     path: Option<&std::ffi::OsStr>,
     windows: Option<Option<&std::ffi::OsStr>>,
 ) -> bool {
-    let mut names = vec![program.to_path_buf()];
+    locate(program, path, windows).is_some()
+}
+
+/// The file [`search`] finds; on Windows, each extension before the bare name (as `cmd` does).
+pub fn locate(
+    program: &Path,
+    path: Option<&std::ffi::OsStr>,
+    windows: Option<Option<&std::ffi::OsStr>>,
+) -> Option<PathBuf> {
+    let mut names = Vec::new();
     if let Some(pathext) = windows {
         let exts = pathext
             .and_then(std::ffi::OsStr::to_str)
@@ -57,31 +75,59 @@ pub fn search(
         for ext in exts.split(';').filter(|ext| !ext.is_empty()) {
             let mut name = program.as_os_str().to_owned();
             name.push(ext);
-            names.push(name.into());
+            names.push(PathBuf::from(name));
         }
     }
+    names.push(program.to_path_buf());
     if program.components().count() > 1 || program.is_absolute() {
-        return names.iter().any(|name| name.is_file());
+        return names.into_iter().find(|name| name.is_file());
     }
     path.into_iter()
         .flat_map(std::env::split_paths)
-        .any(|dir| names.iter().any(|name| dir.join(name).is_file()))
+        .find_map(|dir| {
+            names
+                .iter()
+                .map(|name| dir.join(name))
+                .find(|file| file.is_file())
+        })
 }
 
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
+    // Whether the system gives a theme. On Linux winit gives none and the portal does (dark until it answers);
+    // elsewhere winit is asked once the window exists.
+    let system_theme = Arc::new(AtomicBool::new(cfg!(target_os = "linux")));
     let app = prepared_app(
         Arc::new(setup::System),
-        Arc::new(Launcher::from_env()),
+        Arc::new(initial_from_env()),
         StateFile::default_location(),
     );
+    #[cfg(target_os = "linux")]
+    let app = portal::followed(portal::Portal::watch(), app);
+    let app = themed(system_theme.clone(), app);
     let (width, height) = layout::WINDOW_SIZE;
     let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
     WindowConfig::new(app)
         .with_title(strings::APP_NAME)
         .with_size(width, height)
         .with_min_size(min_width, min_height)
-        .with_background(tokens::FONDO.color())
+        .with_background(tokens::DARK.fondo.color())
+        .with_window_handle(move |window| {
+            if !cfg!(target_os = "linux") {
+                system_theme.store(window.theme().is_some(), Ordering::Relaxed);
+            }
+        })
+}
+
+/// `app` in the theme of the system; `given` says whether there is one (see [`tokens::SystemTheme`]).
+pub fn themed<E: IntoElement>(
+    given: Arc<AtomicBool>,
+    app: impl Fn() -> E + 'static,
+) -> impl Fn() -> Element + 'static {
+    move || {
+        use_provide_context(|| tokens::SystemTheme(given.load(Ordering::Relaxed)));
+        app().into_element()
+    }
 }
 
 /// Runs the queued calls off the UI thread; their answers come back to the model.
@@ -139,8 +185,8 @@ fn root(model: State<Model>) -> Element {
     };
     let root = rect()
         .expanded()
-        .background(tokens::FONDO.color())
-        .color(tokens::TINTA.color());
+        .background(tokens::palette().fondo.color())
+        .color(tokens::palette().tinta.color());
     tokens::fonts(root, tokens::FUENTE_DATOS)
         .child(views::Bar)
         .child(

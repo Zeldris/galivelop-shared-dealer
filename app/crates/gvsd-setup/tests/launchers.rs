@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gvsd-launchers-{}-{name}", std::process::id()));
+    // In the target folder, not the shared temporary one: another user could guess the name there.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("gvsd-launchers-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -389,4 +391,20 @@ fn desktop_file_only_for_an_appimage() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(names, ["gvsd-app.desktop"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn relative_path_entries_are_skipped() {
+    let dir = temp("relative");
+    fs::write(dir.join("gvsd"), "").unwrap();
+    // The same folder, named from the working folder of the tests.
+    let up = "../".repeat(std::env::current_dir().unwrap().components().count());
+    let dotted = PathBuf::from(format!("{up}{}", dir.strip_prefix("/").unwrap().display()));
+    assert!(dotted.join("gvsd").is_file(), "{dotted:?}");
+    assert_eq!(find_on_path(&path_env(&[&dotted]), Os::Linux, None), None);
+    assert_eq!(
+        find_on_path(&path_env(&[&dotted, &dir]), Os::Linux, None),
+        Some(dir.join("gvsd"))
+    );
 }

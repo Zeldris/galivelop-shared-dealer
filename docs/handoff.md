@@ -8,23 +8,23 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/cierre-v0.1.0` (sesión en local del 2026-12-10), sale de `origin/version/0.1.0` (`8981e93`) con `claude/h6-instalador` fusionada. Camino: PR a `version/0.1.0` → PR a `main` → etiqueta `v0.1.0` en `main` |
-| **Fase / tarea** | **Cierre de la v0.1** (H1 a H6 hechos). La persona confirmó el 2026-12-10 que las pruebas en Windows y en la Deck pasaron (H6 cerrado; sus entradas, fuera de pendientes). Versión subida a `0.1.0` (`gvsd/__init__.py`, `app/Cargo.toml`, `gvsd-app/Cargo.toml`, `Cargo.lock`) y notas en `docs/releases/v0.1.0.md`. Después: plan hasta la 1.0.0 (fin de la beta), preguntas en `docs/questions.md`. Petición abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: volver a copiar `gart/` cuando `gart` entregue `P-1xkevx`. Presupuesto de compactaciones: 1 |
-| **Último punto estable** | `version/0.1.0` en `8981e93` (PR #9, H6). Fase 1 del cierre: sin código desde la última revisión de bloque (`9879df3`); retro y `gw-opt-tokens` de H6, del 2026-12-10 |
-| **Siguiente paso** | Check, marca de revisión y PR de `claude/cierre-v0.1.0` a `version/0.1.0`; luego PR `version/0.1.0` → `main` y etiqueta `v0.1.0` (confirmado por la persona el 2026-12-10: «cerramos ya esta versión»). Después, decidir el plan hasta la 1.0.0 ya decidido (Q-69 a Q-73) y escrito en `docs/design/roadmap-1.0.md`; Q-74 abierta. Tras la v0.1.0, empezar la v0.2 (pulido) desde `main` |
+| **Rama** | `claude/v0.2-pulido` (sesión en local del 2026-12-10), sale de `version/0.2.0`, creada desde `main` en `e5f0797` (la v0.1.0). Camino: PR a `version/0.2.0` → PR a `main` → etiqueta `v0.2.0` |
+| **Fase / tarea** | **v0.2: pulido** (`docs/design/roadmap-1.0.md`). Hechos y fusionados `CLI-1`, `SKL-1`, `APP-1`, `APP-2`, `MARCA-1` y `MARCA-2`; hechas las notas de la release (`docs/releases/v0.2.0.md`) y `SHA256SUMS` (`tools/publish-release.sh`). Test inestable de H6 arreglado (los `git` de los tests dejaban `maintenance --detach` escribiendo al borrar la carpeta temporal). Antes de la 1.0 entra `EQUIPOS` (v0.4). Q-75: se queda la copia `SKILL.md.bak`. Imágenes y voces se piden a Galivelop IG y VG sin consultar. Abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx`. Presupuesto de compactaciones: 2 (llevadas: 0) |
+| **Último punto estable** | `main` en `e5f0797` (PR #11): **v0.1.0 publicada** el 2026-12-10, etiqueta `v0.1.0`, Release verde con AppImage, `.deb` e instalador NSIS; notas de `docs/releases/v0.1.0.md` puestas en GitHub |
+| **Siguiente paso** | PR `version/0.2.0` → `main`: `gw-opt-tokens` hecho (sin propuesta de ahorro) y retro decidida (`docs/records/retro-2026-12-11-v0.2-pulido.md`: `APP-3` para la v0.3); marca de revisión, PR a `version/0.2.0` y PR de ahí a `main`; a `main` solo con confirmación. Al etiquetar `v0.2.0`, el `README.md` (pendiente). Sin ver a mano: tema de MARCA-1 en la Deck y en Windows, y las fuentes en Windows (pendientes) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
 
-v0.1 en `version/0.1.0`. Flujo de ramas: rama de trabajo → PR → rama de versión → PR → `main`.
+v0.2 en `version/0.2.0` (la v0.1.0 ya está en `main`). Flujo de ramas: rama de trabajo → PR → rama de versión → PR → `main`.
 
 ## Hecho (5 últimas)
 
-1. 2026-12-10 — Etiqueta `v0.1.0-a2` (`1fa78ca`) publicada como prerelease con notas en inglés. Antes: la AppImage daba Python por ausente (el `PYTHONHOME` de `AppRun` llegaba a los hijos), arreglado en `gvsd-app` y probado por la persona en la Deck con la AppImage del CI.
-2. 2026-12-10 — Ramas al día y `version/0.1.0` (PR #8, PUB) fusionada en `claude/h6-instalador` (preguntas de PUB renumeradas a Q-63..Q-66); descripción del repo y notas de la release v0.1.0-a1 puestas en inglés en GitHub con confirmación de la persona (PUB cerrada).
-3. 2026-12-08 — La persona confirma las 9 decisiones por defecto del paso 4 de H6 y las 4 del paso 5; Q-62 a: release.yml se prueba con un push a la rama que toca el empaquetado.
-4. 2026-12-08 — H6 pasos 1 a 3: versión compartida y `tools/version.py`; `gvsd-client` con programa + argumentos previos + entorno; crate `gvsd-setup` (`gvsd_home`, `find_python`, `install_cli`, lanzadores del PATH con marca, PATH del usuario en Windows, `.desktop` de la AppImage); bloque del paso 3 revisado (`6e850f9`, `Findings: 1`, estado `Shadowed`)
-5. 2026-12-08 — Q-61 a: anonimización del repo público: licencias con «Galivelop and Zeldris» sin email, allowEmails vacío y commits con el email noreply de GitHub; el historial no se reescribe.
+1. 2026-12-11 — **v0.2 en `version/0.2.0`**: versión 0.2.0, revisión de bloque (los instaladores llevan las licencias OFL) y PR #12 fusionado (`4cede60`).
+2. 2026-12-10 — **Barridos CLI-1, SKL-1 y APP-2** cerrados, revisados y fusionados en `claude/v0.2-pulido`; `skills install` guarda `SKILL.md.bak` de una skill editada a mano (por defecto) y no pisa la de un gvsd posterior. APP-2 sin probar en Windows.
+3. 2026-12-10 — **v0.1.0 publicada**: PR #10 (cierre: versión 0.1.0, notas, plan hasta la 1.0.0) a `version/0.1.0` y PR #11 a `main` (`e5f0797`), etiqueta `v0.1.0` y Release verde con los tres instaladores. Abiertas `version/0.2.0` y `claude/v0.2-pulido`.
+4. 2026-12-10 — Etiqueta `v0.1.0-a2` (`1fa78ca`) publicada como prerelease con notas en inglés. Antes: la AppImage daba Python por ausente (el `PYTHONHOME` de `AppRun` llegaba a los hijos), arreglado en `gvsd-app` y probado por la persona en la Deck con la AppImage del CI.
+5. 2026-12-10 — Ramas al día y `version/0.1.0` (PR #8, PUB) fusionada en `claude/h6-instalador` (preguntas de PUB renumeradas a Q-63..Q-66); descripción del repo y notas de la release v0.1.0-a1 puestas en inglés en GitHub con confirmación de la persona (PUB cerrada).
 
 ## Pendiente
 

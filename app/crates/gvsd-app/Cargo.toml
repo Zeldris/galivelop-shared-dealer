@@ -22,6 +22,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gvsd-setup = { path = "../gvsd-setup" }
 
+# Linux only: winit gives no theme there; mundy reads it from the XDG desktop portal (src/portal.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+mundy = { version = "0.2.3", default-features = false, features = ["async-io", "callback", "color-scheme"] }
+
 [dev-dependencies]
 freya-testing = { version = "=0.5.4" }
 
@@ -32,7 +36,7 @@ freya-testing = { version = "=0.5.4" }
 # installer takes its icon and images from its own table. docs/marca.md, «Recursos para los generadores».
 [package.metadata.packager]
 product-name = "GVSDealer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Galivelop Shared Dealer"
 formats = ["appimage", "deb", "nsis"]
 icons = [
@@ -43,7 +47,12 @@ icons = [
   "assets/icono-512.png",
   "assets/icono.ico",
 ]
-resources = [{ src = "../../dist/python", target = "python" }]
+resources = [
+  { src = "../../dist/python", target = "python" },
+  # OFL 1.1: the fonts inside the binary travel with their licence.
+  { src = "assets/fonts/JetBrainsMono-OFL.txt", target = "licenses/JetBrainsMono-OFL.txt" },
+  { src = "assets/fonts/Literata-OFL.txt", target = "licenses/Literata-OFL.txt" },
+]
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"

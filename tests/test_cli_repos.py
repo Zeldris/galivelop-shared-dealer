@@ -69,7 +69,18 @@ class RepoAddTest(ReposTestCase):
         self.assertEqual((document["repo"], document["short"]), ("acme/galivelop-grun", "rn"))
         self.assertEqual(self.succeeds("repo", "add", "acme/other")["short"], "other")
         self.assertEqual(self.succeeds("repo", "add", "--repo", "acme/third")["short"], "third")
-        self.assertEqual(self.succeeds("repo", "add", "x/argument", "--repo", "acme/ignored")["repo"], "x/argument")
+
+    def test_an_empty_name_is_a_usage_error(self):
+        for index, name in enumerate(("", "  ")):
+            with self.subTest(name=name):
+                err = self.error("usage", "repo", "add", name, cwd=self.work(f"e{index}", GART))
+                self.assertIn("the repo to register is empty", err)
+        self.assert_no_commit()
+
+    def test_a_name_and_repo_together_is_a_usage_error(self):
+        err = self.error("usage", "repo", "add", "x/argument", "--repo", "acme/other")
+        self.assertIn("not both", err)
+        self.assert_no_commit()
 
     def test_repeated_registration_writes_nothing(self):
         self.succeeds("repo", "add", "acme/galivelop-grun")

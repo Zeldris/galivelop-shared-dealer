@@ -9,6 +9,7 @@ from unittest import mock
 
 from gvsd import git
 from gvsd.errors import GvsdError
+from tests import FOREGROUND_MAINTENANCE
 
 
 class GitTestCase(unittest.TestCase):
@@ -23,6 +24,7 @@ class GitTestCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, clean, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
+        (self.root / ".gitconfig").write_text(FOREGROUND_MAINTENANCE)
         self.repo = self.root / "repo"
         self.repo.mkdir()
         git.run("init", "-q", cwd=self.repo)

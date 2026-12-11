@@ -106,6 +106,14 @@ fn parse(text: &str) -> Option<(bool, String, PathBuf)> {
         .then(|| (ok, version.to_string(), executable))
 }
 
+/// The folder the Python probe runs from: the user's home; without one, the folder of the app (`exe`), else the
+/// root. Never the temporary folder, where anyone can leave a file.
+pub fn probe_dir(home: Option<PathBuf>, exe: Option<&Path>) -> PathBuf {
+    home.filter(|dir| dir.is_absolute())
+        .or_else(|| exe.and_then(Path::parent).map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
 /// Accepts the first candidate that answers True within `timeout`. Each one runs from `working_dir`, a folder of the
 /// user (their home), never a shared one: `-c` puts the working folder first in `sys.path`. It prints in UTF-8
 /// (`PYTHONIOENCODING`): on Windows, Python 3.10 and 3.11 write a pipe in the ANSI code page, and a path with `é`

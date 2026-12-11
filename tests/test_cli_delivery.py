@@ -139,6 +139,15 @@ class DeliverTest(DeliveryTestCase):
         self.error("not_in_repo", *self.deliver_args(message, "--file", "x"), cwd=self.root)
         self.assert_no_commit()
 
+    def test_with_repo_outside_a_checkout_it_says_to_run_from_the_destination(self):
+        message = self.accepted()
+        for what in (("--commit", self.pushed_sha), ("--file", "x")):
+            with self.subTest(what=what[0]):
+                said = self.error("not_in_repo", *self.deliver_args(message, *what), cwd=self.root)
+                self.assertIn("run `deliver` from a checkout of the destination", said)
+                self.assertNotIn("pass --repo", said)
+        self.assert_no_commit()
+
     def test_usage_errors(self):
         message = self.accepted()
         cases = [(), ("--commit", "abcdef1", "--version", "1"), ("--commit", "HEAD"), ("--commit", "--all"),

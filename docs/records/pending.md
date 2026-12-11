@@ -4,23 +4,11 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 
 ## Pendiente
 
-- H6 (inestable): `test_an_announcement_releases_a_waiting_request` falló una vez en el pre-push de `eae02a8` con OSError «Directory not empty» al limpiar su carpeta temporal; pasó en las demás ejecuciones. Mirar si limpia antes de que acabe un hijo.
-- **CLI-1 (v0.2, barrido; retro de H3, P3):** cerrar los cuatro leves de `gvsd/cli.py` y `gvsd/context.py` marcados
-  abajo con «→ CLI-1» (`repo add ""` y `--repo` ignorado, `inbox --ack` y `stale`, `.git` en `parse_repo`, mensaje
-  «pass --repo» de `deliver`).
-- **SKL-1 (v0.2, barrido; retro de H4, P1):** cerrar los dos leves de `gvsd/skillsinstall.py` marcados abajo con
-  «→ SKL-1» (skill editada a mano que se pisa; versión de la marca sin comparar, `newer` y frontmatter vacío).
-- H3 B1 (leve): `context.parse_repo` acepta `owner/nombre.git` como un Repo distinto de `owner/nombre` (el `origin` quita `.git`); quitar `.git` o rechazarlo. → CLI-1
-- H3 B1 (leve): `gvsd repo add ""` llega a `resolve_repo` y da `unknown_repo` en vez de `usage`; y con nombre y `--repo` a la vez, `--repo` se ignora sin aviso. → CLI-1
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
 - H3 B1 (leve): `datarepo._clear_locks` hace `unlink()` sin `missing_ok`: un candado de git que desaparece entre el glob y el borrado aborta la orden con `git`.
 - H3 B1 (leve, privacidad): un `url.<x>.pushInsteadOf` puede mandar el push del Repo de datos a otro owner sin que lo vea la comprobación (`git ls-remote --get-url` no lo aplica); resolver la URL de push del `origin` del clon (`git remote get-url --push`).
 - H3 B2+B3 (leve): `deliver --file` ignora el fallo de `git remote set-head origin --auto` (acaba en `not_pushed` aunque el archivo esté subido), no refresca un `origin/HEAD` viejo (rama por defecto renombrada) y `cat-file -e` acepta un directorio; resolver la rama con `ls-remote --symref origin HEAD` y exigir `blob`.
-- H3 B2+B3 (leve): `deliver --repo o/r` fuera de un checkout dice «pass --repo»; decir que se ejecute desde un checkout del Destino. → CLI-1
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
-- H3 B4 (leve): `inbox --ack` (`cli._run_inbox_ack`) lee con su propio fetch y la escritura vuelve a hacerlo: si falla el primero y la escritura sale bien, el documento lleva `stale: true` y un `synced` viejo, sin aviso en stderr; tomar `stale` de lo que usó la escritura. → CLI-1
-- H4 (leve): `skillsinstall.install` da `updated` y pisa una skill con la marca de gvsd editada a mano aunque la versión sea la misma: compararla y no perder cambios locales (o decir en `h4-skills.md` que se descartan). → SKL-1
-- H4 (leve): `skillsinstall.install` no compara la versión de la marca con la de gvsd: un gvsd más viejo reescribe skills que instaló uno más nuevo; no escribir y dar `newer`. Y `_FRONTMATTER` no casa un frontmatter vacío (`---\n---\n`). → SKL-1
 - H5 (leve): la caché de Rust del CI (`rust-cache` en `.github/workflows/check.yml`) se calcula con el rustc del runner: falta un paso con la toolchain fijada antes de ella. Archivo del flujo: se pide a la persona o al flujo, no se toca aquí.
 - H5 (leve): las fixtures de `gvsd-client` no tienen las respuestas de `accept`, `reject --reason`, `close` ni `withdraw`, e `InboxAck` no tiene uso ni fixture.
 - H5 (leve): `blocking` está declarado en `gvsd-app` sin uso (lo usa el paso 3 de `h5-app.md`).
@@ -33,13 +21,14 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H5 B4 (leve): el aviso de la acción en el Detalle va fuera del scroll y `content_height` no resta su alto; con un error largo, el final del detalle queda fuera de la ventana (`views.rs` `DetailView`).
 - H5 B4 (leve): faltan tests de UI de Responder desactivado con texto vacío o solo espacios, de la retirada desde `open` o `waiting` y de la retirada de un Aviso (`tests/views.rs`).
 - H5 B4 (leve): las escrituras (ack, accept, reject, close, withdraw, reply) solo se prueban contra el `Gvsd` falso y el script falso del lanzador; ningún test de Rust corre el `gvsd` real (`app/crates/gvsd-app/tests/views.rs:589`, REVIEW.md «Tests»). Propuesta: una prueba de humo de `Launcher` contra `python3 -m gvsd` sobre un Repo de datos temporal con una escritura (`ack`), que se omite en local sin la CLI y falla en el CI.
-- **MARCA-1 (v0.2):** tema claro de `gvsd-app` con los neutros claros del Portal (`docs/marca.md` §Temas); seguir el tema del sistema y, sin él, oscuro.
-- **MARCA-2 (v0.2):** JetBrains Mono y Literata dentro del binario (OFL), en vez de pedirlas por nombre (`docs/marca.md` §Tipografía).
-- **APP-1 (v0.2, barrido; revisión del bloque H5 marca):** cerrar los leves marcados abajo con «→ APP-1».
-- H5 marca (leve): `tools/start.sh` escribe el envoltorio `#!/bin/sh` con `printf %q`, que con rutas no ASCII da `$'…'` y en dash no se expande; usar `#!/usr/bin/env bash` o comillas simples. → APP-1
-- H5 marca (leve): `tools/start.sh` sin test (envoltorio con ruta con espacio y `ñ`; mensaje sin ejecuciones en verde); deja `$tmp` si falla la descarga (falta `trap`); con HEAD separado o rama sin ejecuciones no prueba `main`. → APP-1
-- H5 marca (leve): `repo_short` de `views.rs` copia a medias `default_short` de `gvsd/ops.py` (sin minúsculas ni saneado; dos Repos sin alta con el mismo nombre se ven iguales); nombre completo sin alta, o `short` en `from`/`to` desde la CLI. → APP-1
-- H5 marca (leve): `app-binary.yml`, comentario de las glibc (26.04 pide 2.43, 24.04 pide 2.39) sin fecha ni fuente; añadir 2026-12-07 y `ldd --version`. → APP-1
+- **MARCA-1, ver en máquina (la persona):** el tema claro y oscuro en la Deck (KDE) y en Windows: al arrancar y cambiando el tema con la app abierta. Sin comprobar: GNOME en claro podría dar «sin preferencia» y la app saldría oscura.
+- **MARCA-1 (leve):** la prueba contra el portal real (`app/crates/gvsd-app/tests/views.rs`, `mod portal_theme`) pasa también sin portal (`NoPreference`): una lectura rota quedaría en verde.
+- **MARCA-1 (leve):** `window()` (`app/crates/gvsd-app/src/lib.rs`) no tiene test del cableado del tema.
+- **EQUIPOS (v0.4, falta el diseño; la persona, 2026-12-11):** colaboración en remoto sobre un Repo de datos central, privado, compartido solo con personas de confianza (miembros de la organización y externos invitados). Permisos por correo: de qué Repos recibe cada persona y a cuáles envía desde cuáles; los miembros, todo en los Repos de la organización. Los aplican `gvsd` y los paneles de GVSDealer; **no son seguridad** (quien tiene el repo puede leerlo entero, y la persona lo acepta). Faltan además aviso sin abrir la sesión y la persona que actúa en cada evento. Sesión de diseño antes de hacer nada.
+- CLI-1 (leve): `context.parse_repo` quita `.git`, pero el patrón `repo` de los esquemas (`gvsd.repo/1`, `gvsd.event/1`…) lo admite: un alta `owner/x.git` escrita antes solo se puede nombrar por su corto. Excluir `.git` en los patrones, tras comprobar que el Repo de datos no tiene ninguno, o documentar que se admite al leer.
+- CLI-1 (observación): `deliver --commit` o `--file` sin `--repo` y fuera de un checkout sigue diciendo «pass --repo» (`acting_reference` en `gvsd/cli.py`).
+- APP-2 (Windows): sin probar en Windows real los lanzadores `.cmd`/`sh` ni la comprobación de sus destinos (rutas con `%LOCALAPPDATA%` y `ñ`). Lo prueba la persona en un PC con Windows y el instalador NSIS. Igual la ruta completa de `gvsd` que da `setup::from_path` (APP-1): en Linux solo se prueba la función pura.
+- APP-1 (leve, ya estaba): `tools/start.sh --update` toma la última ejecución en verde aunque su artefacto haya caducado (30 días); `gh run download` falla y no prueba otra.
 - H6 bloque 1 (leve): `gvsd_home` de `home.rs` sin HOME/USERPROFILE (o vacío) da `.local/share/gvsd` relativo (y `~` = cwd) mientras Python cae a `expanduser("~")` y `abspath`; mismo respaldo y resultado siempre absoluto contra `cwd` (también la rama de `LOCALAPPDATA`).
 - H6 bloque 1 (leve): `home.rs` expande `~\x` también en Linux, donde `expanduser` de POSIX no lo hace, y no normaliza `..` como `abspath`; aceptar `~\` solo con `Os::Windows`.
 - H6 bloque 1 (leve): `temp()` de `gvsd-setup/tests/setup.rs` usa `/tmp/gvsd-setup-<pid>-<name>` predecible, con `remove_dir_all` y scripts ejecutables dentro; `CARGO_TARGET_TMPDIR` o carpeta única 700.
@@ -49,15 +38,14 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 paso 4 (leve): `tools/shot.sh` captura Mensajes y Detalle a los 3 s del clic, con la lista aún en «Cargando…» (Detalle hace clic en una fila que no existe): esperar a que acabe la carga (sondear con `xdotool`/captura, o un `sleep` mayor tras abrir Mensajes).
 - H6 bloque 1 (leve): `tools/shot.sh` y `tools/sheet.sh` sin test; `tests/test_sheet.py` sin pantalla (ffmpeg con 1, 2 y 3 imágenes, `SHEET_SCALE`, error de uso), omitido a la vista sin ffmpeg.
 - H6 bloque 1 (observación): `home.rs` deja ganar siempre un `APPDIR` heredado (un .deb abierto desde una terminal de una AppImage se cree binario suelto; probar también `/usr/lib/<exe>`); `copy_tree` de `cli.rs` sigue enlaces sin guarda (un bucle desborda la pila); misma versión = no se copia (en desarrollo la Deck sigue con la CLI vieja; marca de contenido o borrar a mano); `Command::new("python")` no encuentra shims `.bat` (pyenv-win), que la Preparación debería decir; `shot.sh` cierra cualquier ventana «GVSDealer», `spectacle -a` captura la ventana activa y los clics no escalan con HiDPI.
-- H5 marca (observación): `tokens::chamfer` crea un `RenderCallback` por render (Freya compara por puntero: repinta los botones); `tests/brand.rs` no ve `Color::WHITE`/`BLACK`/`TRANSPARENT`; el test de columnas usa 700 px y la ventana mínima es 960; `app-binary.yml` compila también con tags; el filete bajo la barra de `docs/marca.md` §Acento no está dibujado. → APP-1
-- H6 paso 3 (leve): `launcher_dir` (launcher.rs:26-36) da una ruta relativa sin `HOME` (Linux) o sin `LOCALAPPDATA` ni `USERPROFILE` (Windows) y escribe en `./.local/bin`; arreglo: devolver `Option`/`Result` y negarse (misma raíz que el pendiente de `home.rs`).
-- H6 paso 3 (leve): un lanzador con el contenido bueno pero sin bit de ejecución se salta y se da por `Ok` (launcher.rs:202); arreglo: comparar también el modo o llamar siempre a `set_mode`.
-- H6 paso 3 (leve): `find_on_path` (launcher.rs) acepta en Unix un archivo sin bit de ejecución (sale `Foreign` cuando el shell lo salta); arreglo: exigir `mode & 0o111`.
-- H6 paso 3 (leve): en Windows, `find_on_path` mezcla la búsqueda con `PATHEXT` (cmd, PowerShell) y la búsqueda sin extensión (Git Bash); arreglo: hacerlas por separado e informar del conflicto de cada una.
+- APP-3 (v0.3), H6 paso 3 (leve): `launcher_dir` (launcher.rs:26-36) da una ruta relativa sin `HOME` (Linux) o sin `LOCALAPPDATA` ni `USERPROFILE` (Windows) y escribe en `./.local/bin`; arreglo: devolver `Option`/`Result` y negarse (misma raíz que el pendiente de `home.rs`).
+- APP-3 (v0.3), H6 paso 3 (leve): un lanzador con el contenido bueno pero sin bit de ejecución se salta y se da por `Ok` (launcher.rs:202); arreglo: comparar también el modo o llamar siempre a `set_mode`.
+- APP-3 (v0.3), H6 paso 3 (leve): `find_on_path` (launcher.rs) acepta en Unix un archivo sin bit de ejecución (sale `Foreign` cuando el shell lo salta); arreglo: exigir `mode & 0o111`.
+- APP-3 (v0.3), H6 paso 3 (leve): en Windows, `find_on_path` mezcla la búsqueda con `PATHEXT` (cmd, PowerShell) y la búsqueda sin extensión (Git Bash); arreglo: hacerlas por separado e informar del conflicto de cada una.
 - H6 paso 3 (leve): `tools/cargo.sh:28,40`: con cargo pero sin `cc` ni la caja, el mensaje dice «cargo is missing» y se niega a correr `fmt`; arreglo: nombrar el enlazador `cc`.
 - H6 paso 3 (leve): `tests/launchers.rs:22-27`: `temp()` usa una ruta predecible en `/tmp` (mismo defecto que el pendiente de `setup.rs`); arreglo: `CARGO_TARGET_TMPDIR` o carpeta única con permisos 700.
 - H6 paso 3 (leve): `desktop.rs:53-58,70-73`: un carácter de control en el icono se achaca a la ruta de la AppImage; arreglo: validar el icono aparte.
-- H6 paso 3 (leve): `write_atomic` (launcher.rs:141): el temporal solo lleva el pid, así que dos hilos chocan; arreglo: contador por llamada o `create_new`.
+- APP-3 (v0.3), H6 paso 3 (leve): `write_atomic` (launcher.rs:141): el temporal solo lleva el pid, así que dos hilos chocan; arreglo: contador por llamada o `create_new`.
 - H6 paso 3 (observación): `desktop.rs` ignora `XDG_DATA_HOME`; `NotOnPath` usa el PATH del proceso de la app (una AppImage abierta desde el menú puede no ver `~/.local/bin`); `write_atomic` no hace `fsync` y sustituye un symlink; el matcher `^mcp__.*github.*__` de `settings.json` y `__pycache__/` repetido en `.gitignore` vienen del flujo v0.10.2 (propuesta al flujo).
 - H6 paso 4 (leve): `setup::System` (`facts`, `prepare`) sin prueba de humo contra el real: todos los tests usan un `Prepare` falso. Arreglo: `System.facts()` con `GVSD_HOME`/`PATH` temporales.
 - H6 paso 4 (leve): `setup.rs` ~296: sin carpeta personal, la sonda de Python corre en `temp_dir()` (/tmp va primera en `sys.path`). Arreglo: dar Python por no encontrado o usar una carpeta 700 propia.
@@ -69,7 +57,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 recursos (observación): la plantilla NSIS no define `MUI_HEADERIMAGE_RIGHT`: la cabecera sale a la izquierda; mirarlo al probar en Windows.
 - H6 recursos (Portal): `docs/marca/gvsd.svg` trae `aria-label` «Share Dealer» y `width`/`height` 512; corregir en el Portal.
 - H6 bloque 2 (leve): `tools/shot.sh` `close_app`, `xdotool windowclose` dentro de `while read` sin `</dev/null`.
-- H6 bloque 2 (observación): `release.yml` publica con `--generate-notes` y no usa `docs/releases/<etiqueta>.md`; `--notes-file` cuando exista (mientras, `gh release edit` a mano).
 - H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
 - H6 bloque 2 (observación): `setup.rs` `report(facts)` lee `PATH` del proceso; un `bin_found` en `Facts` lo dejaría puro.
 - P-d0qbrn (cerrada): tras `gart vendor`, cargar `gvsd/schemas/` con `Registry(folder, owner='gvsd')` y quitarles lo de «provisionales».
@@ -77,5 +64,10 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 cierre (observación): `gvsd-app --check-child-env` solo prueba el entorno heredado (`python3 -c pass`), no el hijo real con su `PYTHONPATH` y `gvsd`; podría lanzar `python3 -m gvsd --version` con `resources_dir`.
 - H6 cierre (observación): `release.yml` `paths` incluye `gvsd-app/src/main.rs`, pero no el resto de `gvsd-app/src/**` ni `gvsd-client/src/**`.
 - H6 cierre (observación): `AppRun` hace `chdir` a `$APPDIR/usr` y la limpieza no lo deshace (un `GVSD_HOME` relativo caería en solo lectura); volver a `OWD`.
-- **APP-2 (v0.2, barrido; retro del cierre de H6, Q-68):** leves de `gvsd-setup` y `setup.rs`: la sonda de Python en `temp_dir()` sin carpeta personal; `InstallOutcome.warnings` descartados en `CliFact::Copied`; `on_path` ofrece nuestro lanzador roto; `report(facts)` lee `PATH` del proceso; las rutas temporales predecibles de `tests/setup.rs` y `tests/launchers.rs`.
 - H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.
+- **MARCA-2 en Windows:** las fuentes embebidas solo están vistas en la Deck; las comprueba la persona en Windows, junto con el tema de MARCA-1.
+- `tools/shot.sh` espera 3 s tras cada clic y el detalle de un Mensaje tarda más: la captura sale en «Cargando…».
+- v0.2: `README.md` dice «v0.1 pre-release» y fija `@v0.1.0-a1` («Install in the cloud»); ponerlo en beta 0.2 y `v0.2.0` al crear la etiqueta.
+- Revisión v0.2 (leve): `tools/publish-release.sh` usa `"${flags[@]}"` con `set -u`; en bash < 4.4 (macOS) una etiqueta final como `v0.2.0` daría «unbound variable».
+- Revisión v0.2 (leve): `tests/test_publish_release.py` sustituye `version.py` por un doble (nada prueba `--tag` y `--prerelease` reales) y no se omite donde faltan `bash` o `sha256sum`.
+- Revisión v0.2 (leve): `tests/test_datarepo.py` (mantenimiento en segundo plano) acepta un solo proceso hijo; no comprueba el lado del remoto.

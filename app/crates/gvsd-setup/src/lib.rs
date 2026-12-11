@@ -18,9 +18,10 @@ pub use home::{Os, gvsd_home, resources_dir};
 pub use launcher::add_to_user_path;
 pub use launcher::{
     LAUNCHER_MARK, LINUX_PATH_HINT, LauncherOutcome, LauncherState, cmd_launcher, find_on_path,
-    install_launchers, is_ours, launcher_dir, launchers, sh_launcher, sh_quote, user_path_with,
-    write_atomic,
+    install_launchers, is_ours, launcher_dir, launcher_targets_exist, launchers, sh_launcher,
+    sh_quote, user_path_with, write_atomic,
 };
 pub use python::{
-    Candidate, GitCheck, PythonCheck, find_git, find_python, python_candidates, run_probe,
+    Candidate, GitCheck, PythonCheck, find_git, find_python, probe_dir, python_candidates,
+    run_probe,
 };
