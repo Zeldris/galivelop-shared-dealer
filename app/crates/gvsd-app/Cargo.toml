@@ -21,6 +21,9 @@ gvsd-client = { path = "../gvsd-client" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gvsd-setup = { path = "../gvsd-setup" }
+# 4.19.0: the latest stable when VIG-1 point 3 was written. Pure-Rust zbus backend on Linux (no system libdbus),
+# no `images` feature (no image crate); Windows and macOS use their own backends with no feature.
+notify-rust = { version = "=4.19.0", default-features = false, features = ["z"] }
 
 # Linux only: winit gives no theme there; mundy reads it from the XDG desktop portal (src/portal.rs).
 [target.'cfg(target_os = "linux")'.dependencies]

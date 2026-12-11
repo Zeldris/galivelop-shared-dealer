@@ -243,6 +243,32 @@ impl Notifier for LogNotifier<'_> {
     }
 }
 
+/// The Notificación of the system (`notify-rust`: zbus on Linux, the native ones on Windows and macOS). No click
+/// action: it opens the app only where the system lets it. What depends on the machine is not tested.
+pub struct SystemNotifier;
+
+impl Notifier for SystemNotifier {
+    fn notify(&self, notification: &Notification) -> Result<(), String> {
+        notify_rust::Notification::new()
+            .appname(strings::APP_NAME)
+            .summary(&notification.title)
+            .body(&notification.body)
+            .show()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Shows through `inner` and, when it worked, writes what was shown to the log; an error is returned as it is.
+pub struct Logged<'a, N: Notifier>(pub &'a VigiaDir, pub N);
+
+impl<N: Notifier> Notifier for Logged<'_, N> {
+    fn notify(&self, notification: &Notification) -> Result<(), String> {
+        self.1.notify(notification)?;
+        LogNotifier(self.0).notify(notification)
+    }
+}
+
 /// One round: `repo list`, the Buzón of every Repo (refreshed, see [`Source::inbox`]), one Notificación for what is
 /// new; the state to keep. A Repo with an error brings nothing (it is tried again in the next round); a failed
 /// `repo list` or Notificación keeps `before`, so nothing is lost. Errors go to `log`.
@@ -464,7 +490,13 @@ pub fn main() -> ExitCode {
         std::process::id(),
         dir.minutes().unwrap_or(DEFAULT_MINUTES),
     ));
-    let stop = run(&dir, &lock, &source, &LogNotifier(&dir), &mut sleep);
+    let stop = run(
+        &dir,
+        &lock,
+        &source,
+        &Logged(&dir, SystemNotifier),
+        &mut sleep,
+    );
     dir.log(match stop {
         Stop::Off => strings::VIGIA_OFF,
         Stop::Replaced => strings::VIGIA_REPLACED,
@@ -562,6 +594,12 @@ mod tests {
         shown: RefCell<Vec<Notification>>,
     }
 
+    impl Notifier for &FakeNotifier {
+        fn notify(&self, notification: &Notification) -> Result<(), String> {
+            (**self).notify(notification)
+        }
+    }
+
     impl Notifier for FakeNotifier {
         fn notify(&self, notification: &Notification) -> Result<(), String> {
             self.shown.borrow_mut().push(notification.clone());
@@ -571,6 +609,35 @@ mod tests {
                 Ok(())
             }
         }
+    }
+
+    fn note() -> Notification {
+        Notification {
+            title: "T".into(),
+            body: "B".into(),
+        }
+    }
+
+    #[test]
+    fn logged_writes_what_was_shown() {
+        let tmp = TempDir::new("logged-ok");
+        let fake = FakeNotifier::default();
+        Logged(&tmp.0, &fake).notify(&note()).expect("shown");
+        assert_eq!(fake.shown.borrow().len(), 1);
+        let log = fs::read_to_string(tmp.0.dir.join(LOG_FILE)).expect("log");
+        assert!(log.contains(&strings::vigia_notified("T", "B")), "{log}");
+    }
+
+    #[test]
+    fn logged_returns_the_error_and_writes_nothing() {
+        let tmp = TempDir::new("logged-err");
+        let fake = FakeNotifier {
+            fail: true,
+            ..FakeNotifier::default()
+        };
+        let error = Logged(&tmp.0, &fake).notify(&note()).expect_err("fails");
+        assert_eq!(error, "no notification daemon");
+        assert!(!tmp.0.dir.join(LOG_FILE).exists());
     }
 
     fn two_repos() -> FakeSource {
