@@ -694,3 +694,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-11
 - Question: ¿Aceptas la Petición P-wffbca de galivelop-marketplace (galivelop-product.json en la raíz, dentro de una release estable)? a) sí, con la v0.3.0; b) sí, con una v0.2.1 solo para esto; c) rechazarla
 - Recommendation: a) aceptarla y entregarla con la release v0.3.0 (manifiesto propuesto, validado contra su esquema; SHA256SUMS ya se publica)
+
+## Q-78
+- Refs: APP-3
+- Status: open
+- Asked: 2026-12-11
+- Question: Nombre en el glosario: «Aviso» ya es un Canal. ¿La ventana del sistema se llama «Notificación» y el proceso en segundo plano «Vigía»? a) sí; b) otros nombres
+- Recommendation: a) «Notificación» (ventana del sistema que enseña la app) y «Vigía» (el proceso sin ventana que vigila el Buzón), al glosario; «aviso de escritorio» deja de usarse
+
+## Q-79
+- Refs: APP-3
+- Status: open
+- Asked: 2026-12-11
+- Question: ¿Quién vigila el Buzón con la app cerrada? a) solo la app abierta; b) la app sigue viva en la bandeja al cerrar la ventana; c) un Vigía sin ventana que arranca al iniciar sesión
+- Recommendation: c) un Vigía sin ventana (el mismo binario con --vigia) que arranca al iniciar sesión, sin icono en la bandeja; la ventana solo refresca su vista
+
+## Q-80
+- Refs: APP-3
+- Status: open
+- Asked: 2026-12-11
+- Question: ¿Cada cuánto mira el Vigía el remoto? (5 min por defecto, ajustable, con opción de apagarlo)
+- Recommendation: cada 5 min por defecto (ls-remote; fetch solo si cambió), ajustable de 1 a 60 o apagado en Ajustes
+
+## Q-81
+- Refs: APP-3
+- Status: open
+- Asked: 2026-12-11
+- Question: ¿Qué provoca una Notificación? (entradas y cambios de acción en el Buzón, agrupadas; sin Acuse automático)
+- Recommendation: cada entrada o cambio de acción en el Buzón de cualquier Repo del Repo de datos; varias juntas en una sola Notificación; nunca da Acuse; lo ya notificado, en un archivo local de gvsd home
+
+## Q-82
+- Refs: APP-3
+- Status: open
+- Asked: 2026-12-11
+- Question: Versión nueva: ¿de dónde se saca y qué hace la app? a) solo avisar con enlace a la Release; b) avisar y, con un botón, descargar, verificar e instalar; c) actualizarse sola
+- Recommendation: b) git ls-remote --tags del repo público una vez al día, solo etiquetas estables; Notificación y aviso en la app con botón que descarga el instalador, comprueba SHA256SUMS y lo abre (AppImage: se sustituye y reinicia)
+
+## Q-83
+- Refs: APP-3
+- Status: open
+- Asked: 2026-12-11
+- Question: ¿El Vigía viene encendido al actualizar a la 0.3? a) sí, con interruptor en Ajustes; b) apagado hasta que la persona lo active
+- Recommendation: a) encendido por defecto al abrir la 0.3 por primera vez, con interruptor en Ajustes
