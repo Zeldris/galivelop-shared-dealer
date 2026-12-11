@@ -573,3 +573,29 @@ fn launcher_has_leading_and_env() {
     assert_eq!(launcher.env(), [("PYTHONPATH".into(), "/h/cli/1".into())]);
     assert_eq!(launcher.working_dir(), Some(&PathBuf::from("/h/cli/1")));
 }
+
+#[test]
+fn home_without_user_variable_is_absolute() {
+    let env = env_of(&[]);
+    let home = gvsd_home(&env, Os::Linux, Path::new("/w"));
+    assert!(home.is_absolute(), "not absolute: {home:?}");
+    assert!(home.ends_with(".local/share/gvsd"), "{home:?}");
+    let env = env_of(&[("HOME", "")]);
+    assert!(gvsd_home(&env, Os::Linux, Path::new("/w")).is_absolute());
+    let env = env_of(&[("GVSD_HOME", "~")]);
+    assert!(gvsd_home(&env, Os::Linux, Path::new("/w")).is_absolute());
+}
+
+#[test]
+fn home_tilde_backslash_only_on_windows() {
+    let env = env_of(&[("GVSD_HOME", "~\\g"), ("HOME", "/users/u")]);
+    assert_eq!(
+        gvsd_home(&env, Os::Linux, Path::new("/work")),
+        PathBuf::from("/work/~\\g")
+    );
+    let env = env_of(&[("GVSD_HOME", "~\\g"), ("USERPROFILE", "C:\\Users\\u")]);
+    assert_eq!(
+        gvsd_home(&env, Os::Windows, Path::new("/work")),
+        PathBuf::from("C:\\Users\\u").join("g")
+    );
+}
