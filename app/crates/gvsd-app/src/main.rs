@@ -70,6 +70,8 @@ fn main() -> std::process::ExitCode {
         .fold(LaunchConfig::new(), |config, (name, data)| {
             config.with_font(name, data)
         });
+    // Registers (or unregisters) the Vigía at login; a failure only goes to its log.
+    gvsd_app::autostart::sync_from_settings();
     launch(config.with_window(gvsd_app::window()));
     std::process::ExitCode::SUCCESS
 }

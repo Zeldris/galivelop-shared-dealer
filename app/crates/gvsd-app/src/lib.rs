@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use freya::prelude::*;
 use gvsd_client::Launcher;
 
+pub mod autostart;
 pub mod layout;
 pub mod model;
 #[cfg(target_os = "linux")]

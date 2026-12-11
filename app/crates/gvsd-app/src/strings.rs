@@ -347,3 +347,8 @@ pub fn vigia_notify_failed(error: &str) -> String {
 pub fn vigia_save_failed(error: &str) -> String {
     format!("No se pudo guardar lo notificado: {error}")
 }
+
+// The registration of the Vigía at login (`autostart.rs`); only logged, never shown.
+pub fn autostart_failed(error: &str) -> String {
+    format!("No se pudo registrar el Vigía al iniciar sesión: {error}")
+}
