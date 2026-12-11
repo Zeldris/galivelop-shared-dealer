@@ -687,3 +687,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) mundy 0.2.3 como dependencia directa (ya está en Cargo.lock por Freya)
 - Answer: a
 - Answered: 2026-12-11
+
+## Q-77
+- Refs: P-wffbca
+- Status: open
+- Asked: 2026-12-11
+- Question: ¿Aceptas la Petición P-wffbca de galivelop-marketplace (galivelop-product.json en la raíz, dentro de una release estable)? a) sí, con la v0.3.0; b) sí, con una v0.2.1 solo para esto; c) rechazarla
+- Recommendation: a) aceptarla y entregarla con la release v0.3.0 (manifiesto propuesto, validado contra su esquema; SHA256SUMS ya se publica)

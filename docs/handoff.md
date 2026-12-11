@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.2-pulido`, ya cerrada: la v0.3 empieza en `version/0.3.0` (desde `main`) y su rama de trabajo. Camino: PR a la rama de versión → PR a `main` → etiqueta |
-| **Fase / tarea** | **v0.2.0 publicada**; sin tarea en curso. Siguiente versión: **v0.3, la app trabaja sola** (`docs/design/roadmap-1.0.md`), con `APP-3`. Antes de la 1.0 entra `EQUIPOS` (v0.4). Abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx` |
+| **Rama** | `claude/v0.3-sola` (desde `claude/v0.2-pulido`, al día con `main`); va por PR a `version/0.3.0` (creada desde `main` en `87f3eb5` y subida). Camino: PR a la rama de versión → PR a `main` → etiqueta |
+| **Fase / tarea** | **Diseño de la v0.3, la app trabaja sola** (`docs/design/roadmap-1.0.md`): sincronización en segundo plano, notificación de escritorio al llegar algo al Buzón, aviso de versión nueva y actualización de la CLI copiada; con los leves `APP-3`. Ojo al término: «Aviso» es un Canal del glosario, la ventana del sistema necesita otro nombre. Presupuesto de compactaciones: 1. Abiertas: **Q-77** (aceptar `P-wffbca` del marketplace), **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx` |
 | **Último punto estable** | `main` en `87f3eb5` (PR #16): **v0.2.0 publicada** el 2026-12-11, etiqueta `v0.2.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` |
-| **Siguiente paso** | Crear `version/0.3.0` desde `main` y la rama de trabajo; diseñar la v0.3 (sincronización en segundo plano, aviso de escritorio, aviso de versión nueva). Sin ver a mano, y la v0.2 lo pedía: tema claro en la Deck y en Windows, y las fuentes en Windows (pendientes) |
+| **Siguiente paso** | Diseñar la v0.3 con la persona (grilling + domain-modeling, Opus high): preguntas de diseño numeradas en `docs/questions.md`, decisiones a `docs/design/` y al glosario; luego registro de tareas y reparto. Sin ver a mano, y la v0.2 lo pedía: tema claro en la Deck y en Windows, y las fuentes en Windows (pendientes) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
