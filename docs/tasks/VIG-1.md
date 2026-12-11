@@ -1,0 +1,47 @@
+# VIG-1 · Vigía sin ventana y Notificación del Buzón
+
+## Goal
+
+Que llegue una Petición con la app cerrada y se vea una Notificación: el Vigía (`gvsd-app --vigia`, sin Freya)
+arranca al iniciar sesión, mira el Buzón de todos los Repos cada cierto tiempo y notifica lo nuevo. Diseño:
+[`docs/design/v0.3.md`](../design/v0.3.md), decisiones 1 a 4 y 7 a 9; [ADR 0005](../adr/0005-vigia-sin-ventana.md).
+
+## Scope
+
+1. **Núcleo puro de la vuelta** (testeable sin sistema): de la lista de Buzones y lo ya notificado, qué notificar
+   (entradas y cambios de acción), el texto (Origen y título, hasta 3, «y N más») y lo notificado nuevo.
+2. **Modo `--vigia`**: bucle sin ventana; `repo list`, el primer `inbox` con red y los demás con `--no-refresh`; sin red
+   o con error, no notifica y sigue; cerrojo de una sola instancia en la carpeta de gvsd; lo notificado y su registro,
+   en esa carpeta.
+3. **Notificación** con `notify-rust` (versión fijada); al pulsarla, abre la app en el Buzón donde el sistema lo deje.
+4. **Registro al iniciar sesión**: XDG autostart en Linux (con `$APPIMAGE`), `HKCU\…\Run` en Windows; se rehace en
+   cada arranque de la app y se registra la primera vez que se abre la 0.3.
+5. **Ajustes**: interruptor del Vigía (apagarlo quita el registro) y frecuencia (5 min por defecto, de 1 a 60).
+6. **Ventana abierta**: refresca el Buzón al recibir el foco y con la misma frecuencia, sin hablar con el Vigía.
+
+Fuera: bandeja del sistema; abrir el mensaje concreto desde la Notificación; versión nueva (VER-1).
+
+## Acceptance
+
+- [ ] Tests del núcleo de la vuelta: entrada nueva, cambio de acción, nada nuevo, más de 3, un Repo sin red; nunca
+      escribe ni da Acuse.
+- [ ] Tests del registro al iniciar sesión (contenido del `.desktop`, ruta de `$APPIMAGE`, quitarlo al apagar).
+- [ ] Con la app cerrada, una Petición enviada desde otro Repo enseña la Notificación en la Deck (modo Escritorio).
+- [ ] Lo mismo en Windows (la persona, apuntado como pendiente si no hay máquina).
+- [ ] El check completo en verde.
+
+## Files
+
+`app/crates/gvsd-app/src/` (modo `--vigia`, Ajustes, refresco), un módulo nuevo para la vuelta y la Notificación,
+`app/crates/gvsd-setup/src/` (registro al iniciar sesión), `app/crates/gvsd-app/Cargo.toml`, `app/Cargo.lock`.
+
+## Change log
+
+—
+
+## Verification
+
+Tests de Rust para la vuelta y el registro. Las Notificaciones reales dependen de la máquina: la persona las prueba
+en la Deck y en Windows con el binario del CI (`AGENTS.md` §Comprobar). En modo Juego no se ven (Q-84).
+
+Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.

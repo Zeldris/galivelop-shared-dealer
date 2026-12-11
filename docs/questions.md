@@ -753,35 +753,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-84
 - Refs: APP-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: Modo Juego de la Deck: las Notificaciones del escritorio no se ven ahí (lo que se comprobará en la Deck). ¿Lo aceptamos como límite de la v0.3?
 - Recommendation: sí: en modo Juego no se ven; al volver al Escritorio o abrir la app se ven las novedades; se comprueba en la Deck
+- Answer: ok
+- Answered: 2026-12-11
 
 ## Q-85
 - Refs: APP-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: ¿Qué dice la Notificación? a) Origen y título de cada mensaje (hasta 3, «y N más»); b) solo el número de novedades, sin títulos (por si se ve con la pantalla bloqueada)
 - Recommendation: a) Origen y título de cada mensaje, hasta 3, y «y N más»
+- Answer: a
+- Answered: 2026-12-11
 
 ## Q-86
 - Refs: APP-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: Con la ventana abierta: ¿se refresca sola al recibir el foco y cada vuelta, sin hablar con el Vigía, y el Vigía notifica igual?
 - Recommendation: sí: la ventana se refresca al recibir el foco y con la misma frecuencia mientras está abierta; el Vigía notifica aunque esté abierta
+- Answer: ok
+- Answered: 2026-12-11
 
 ## Q-87
 - Refs: APP-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: ¿Tareas y orden: APP-3 → VIG-1 → VER-1 → MKT-1, y las comprobaciones a mano de la v0.2 (tema claro, fuentes en Windows) antes de cerrar?
 - Recommendation: sí: APP-3 (leves de lanzadores) → VIG-1 (Vigía y Notificación) → VER-1 (versión nueva y botón) → MKT-1 (manifiesto, en el cierre), con las comprobaciones a mano pendientes de la v0.2 antes de cerrar
+- Answer: ok
+- Answered: 2026-12-11
 
 ## Q-88
 - Refs: APP-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: Dos dependencias de Rust nuevas: notify-rust (Notificaciones) y ureq con rustls (descargar la Release). ¿Las metemos? La alternativa a ureq es llamar al curl del sistema (lo traen la Deck y Windows 10+)
 - Recommendation: sí, ureq + rustls y notify-rust, con versión fijada
+- Answer: ok (notify-rust y ureq con rustls)
+- Answered: 2026-12-11
