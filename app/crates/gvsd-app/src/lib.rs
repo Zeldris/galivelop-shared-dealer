@@ -8,6 +8,8 @@ use gvsd_client::Launcher;
 
 pub mod layout;
 pub mod model;
+#[cfg(target_os = "linux")]
+pub mod portal;
 pub mod setup;
 pub mod state;
 pub mod strings;
@@ -92,16 +94,17 @@ pub fn locate(
 
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
-    // Whether winit knows the theme of the system (on Linux it does not); asked once the window exists.
-    let system_theme = Arc::new(AtomicBool::new(false));
-    let app = themed(
-        system_theme.clone(),
-        prepared_app(
-            Arc::new(setup::System),
-            Arc::new(initial_from_env()),
-            StateFile::default_location(),
-        ),
+    // Whether the system gives a theme. On Linux winit gives none and the portal does (dark until it answers);
+    // elsewhere winit is asked once the window exists.
+    let system_theme = Arc::new(AtomicBool::new(cfg!(target_os = "linux")));
+    let app = prepared_app(
+        Arc::new(setup::System),
+        Arc::new(initial_from_env()),
+        StateFile::default_location(),
     );
+    #[cfg(target_os = "linux")]
+    let app = portal::followed(portal::Portal::watch(), app);
+    let app = themed(system_theme.clone(), app);
     let (width, height) = layout::WINDOW_SIZE;
     let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
     WindowConfig::new(app)
@@ -110,11 +113,13 @@ pub fn window() -> WindowConfig {
         .with_min_size(min_width, min_height)
         .with_background(tokens::DARK.fondo.color())
         .with_window_handle(move |window| {
-            system_theme.store(window.theme().is_some(), Ordering::Relaxed);
+            if !cfg!(target_os = "linux") {
+                system_theme.store(window.theme().is_some(), Ordering::Relaxed);
+            }
         })
 }
 
-/// `app` in the theme of the system; `given` says whether the window got one (see [`tokens::SystemTheme`]).
+/// `app` in the theme of the system; `given` says whether there is one (see [`tokens::SystemTheme`]).
 pub fn themed<E: IntoElement>(
     given: Arc<AtomicBool>,
     app: impl Fn() -> E + 'static,

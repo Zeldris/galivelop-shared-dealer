@@ -31,8 +31,14 @@ más anchos de la familia no sirven: ámbar (78-116, choca con «esperando»), m
 
 - La app sigue el tema del sistema; **si el sistema no da ninguno, oscuro** (como el ADE, contra la regla 1 del
   Portal: herramienta de ratos largos, en la Deck). El cambio de tema con la app abierta se aplica al momento.
-- El sistema solo da tema donde winit lo conoce (Windows; macOS). En Linux, la Deck incluida, no lo da y la app sale
-  en oscuro.
+- De dónde sale el tema (comprobado el 2026-12-11 en el código de `~/.cargo/registry`, versiones de `app/Cargo.lock`):
+  - Windows y macOS: winit 0.30.13 (`platform_impl/windows/window.rs` y `platform_impl/macos/window_delegate.rs`,
+    `theme()`).
+  - Linux, la Deck incluida: winit no da el del sistema (`platform_impl/linux/x11/window.rs`, `theme()` es `None`;
+    `linux/wayland/window/state.rs`, solo el que ponga la propia app, y no hay `ThemeChanged`). La app lee
+    `org.freedesktop.appearance color-scheme` del portal XDG con mundy 0.2.3 (`src/freedesktop/mod.rs`: `1` oscuro,
+    `2` claro, otro valor sin preferencia; escucha `SettingChanged`), al arrancar sin esperar la respuesta y mientras
+    corre. Sin preferencia, sin portal, sin D-Bus o con error, oscuro.
 - Neutros del Portal tal cual:
 
 | Token | Oscuro | Claro |

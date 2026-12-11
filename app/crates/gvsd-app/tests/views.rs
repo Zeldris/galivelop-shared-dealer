@@ -1090,3 +1090,92 @@ fn the_screen_without_gvsd_is_light_on_a_light_system() {
     assert!(painted(&runner, tokens::LIGHT.fondo) > 0);
     assert_eq!(painted(&runner, tokens::DARK.fondo), 0);
 }
+
+#[cfg(target_os = "linux")]
+mod portal_theme {
+    use gvsd_app::portal::{Portal, followed, portal_theme};
+    use mundy::ColorScheme;
+
+    use super::*;
+
+    #[test]
+    fn each_value_of_the_portal_gives_its_theme() {
+        assert_eq!(
+            portal_theme(ColorScheme::Light),
+            Some(PreferredTheme::Light)
+        );
+        assert_eq!(portal_theme(ColorScheme::Dark), Some(PreferredTheme::Dark));
+        assert_eq!(portal_theme(ColorScheme::NoPreference), None);
+    }
+
+    /// The window of `client` on Linux, over what `portal` says.
+    fn start_over(portal: Portal, client: Client, place: &Place) -> TestingRunner {
+        let app = gvsd_app::themed(
+            Arc::new(AtomicBool::new(true)),
+            followed(portal, gvsd_app::app(client, Some(place.state()))),
+        );
+        let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+        runner.sync_and_update();
+        runner.sync_and_update();
+        runner
+    }
+
+    /// The portal answers from its own thread, as the real one does.
+    fn answer(runner: &mut TestingRunner, portal: &Portal, scheme: ColorScheme) {
+        let portal = portal.clone();
+        std::thread::spawn(move || portal.set(scheme))
+            .join()
+            .expect("portal thread");
+        runner.sync_and_update();
+        runner.sync_and_update();
+    }
+
+    fn is_dark(runner: &TestingRunner) -> bool {
+        painted(runner, tokens::DARK.fondo) > 0 && painted(runner, tokens::LIGHT.fondo) == 0
+    }
+
+    fn is_light(runner: &TestingRunner) -> bool {
+        painted(runner, tokens::LIGHT.fondo) > 0 && painted(runner, tokens::DARK.fondo) == 0
+    }
+
+    #[test]
+    fn the_window_is_dark_until_the_portal_answers_and_then_follows_it() {
+        let place = Place::new("theme-portal");
+        let client = Client::Ready(Arc::new(Fake::default()));
+        let portal = Portal::default();
+        let mut runner = start_over(portal.clone(), client, &place);
+        assert!(is_dark(&runner));
+        answer(&mut runner, &portal, ColorScheme::Light);
+        assert!(is_light(&runner));
+        answer(&mut runner, &portal, ColorScheme::Dark);
+        assert!(is_dark(&runner));
+        answer(&mut runner, &portal, ColorScheme::Light);
+        answer(&mut runner, &portal, ColorScheme::NoPreference);
+        assert!(is_dark(&runner));
+    }
+
+    #[test]
+    fn an_answer_that_came_before_the_window_is_not_lost() {
+        let place = Place::new("theme-portal-early");
+        let portal = Portal::default();
+        portal.set(ColorScheme::Light);
+        let mut runner = start_over(portal.clone(), Client::Missing("gvsd".into()), &place);
+        runner.sync_and_update();
+        assert!(is_light(&runner));
+        answer(&mut runner, &portal, ColorScheme::Dark);
+        assert!(is_dark(&runner));
+    }
+
+    /// Smoke test against the real portal: it answers at least once, also with no portal or D-Bus.
+    #[test]
+    fn the_real_portal_answers_without_blocking() {
+        let started = Instant::now();
+        let portal = Portal::watch();
+        assert!(started.elapsed() < Duration::from_secs(1));
+        while portal.latest().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(30), "no answer");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        println!("portal: {:?}", portal.latest());
+    }
+}

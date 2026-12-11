@@ -1709,6 +1709,7 @@ dependencies = [
  "freya-testing",
  "gvsd-client",
  "gvsd-setup",
+ "mundy",
  "serde",
  "serde_json",
 ]
@@ -2181,6 +2182,7 @@ dependencies = [
  "async-io",
  "beul",
  "cfg-if",
+ "dispatch",
  "futures-channel",
  "futures-lite",
  "jni",

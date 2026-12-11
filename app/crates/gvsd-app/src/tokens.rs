@@ -141,8 +141,8 @@ pub static LIGHT: Palette = Palette {
     peligro: PELIGRO_CLARO,
 };
 
-/// Whether the window got a theme from the system. Freya says «light» when it got none, so its preference alone
-/// cannot be believed.
+/// Whether the theme of the window comes from the system (winit, or the portal on Linux: `portal`). Freya says
+/// «light» when winit gives none, so its preference alone cannot be believed.
 #[derive(Debug, Clone, Copy)]
 pub struct SystemTheme(pub bool);
 
