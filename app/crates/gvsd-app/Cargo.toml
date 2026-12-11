@@ -47,7 +47,12 @@ icons = [
   "assets/icono-512.png",
   "assets/icono.ico",
 ]
-resources = [{ src = "../../dist/python", target = "python" }]
+resources = [
+  { src = "../../dist/python", target = "python" },
+  # OFL 1.1: the fonts inside the binary travel with their licence.
+  { src = "assets/fonts/JetBrainsMono-OFL.txt", target = "licenses/JetBrainsMono-OFL.txt" },
+  { src = "assets/fonts/Literata-OFL.txt", target = "licenses/Literata-OFL.txt" },
+]
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"
