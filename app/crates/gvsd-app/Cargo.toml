@@ -24,6 +24,9 @@ gvsd-setup = { path = "../gvsd-setup" }
 # 4.19.0: the latest stable when VIG-1 point 3 was written. Pure-Rust zbus backend on Linux (no system libdbus),
 # no `images` feature (no image crate); Windows and macOS use their own backends with no feature.
 notify-rust = { version = "=4.19.0", default-features = false, features = ["z"] }
+# VER-1 (update.rs): ureq 3.6.0 and sha2 0.10.9, the latest stable when written. rustls only (no native-tls), no gzip.
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
+sha2 = "=0.10.9"
 
 # Linux only: winit gives no theme there; mundy reads it from the XDG desktop portal (src/portal.rs).
 [target.'cfg(target_os = "linux")'.dependencies]

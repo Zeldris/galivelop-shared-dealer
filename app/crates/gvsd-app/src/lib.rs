@@ -15,6 +15,7 @@ pub mod setup;
 pub mod state;
 pub mod strings;
 pub mod tokens;
+pub mod update;
 pub mod views;
 pub mod vigia;
 pub mod vigia_run;
