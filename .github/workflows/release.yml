@@ -58,6 +58,8 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             python3 tools/version.py --tag "$GITHUB_REF_NAME"
+            # publish needs the notes: fail here, not after building the packages.
+            test -f "docs/releases/$GITHUB_REF_NAME.md" || { echo "missing docs/releases/$GITHUB_REF_NAME.md"; exit 1; }
           else
             python3 tools/version.py
           fi
@@ -175,10 +177,4 @@ jobs:
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          flags=()
-          if [ "$(python3 tools/version.py --tag "$GITHUB_REF_NAME" --prerelease)" = true ]; then
-            flags+=(--prerelease)
-          fi
-          gh release create "$GITHUB_REF_NAME" packages/* --title "$GITHUB_REF_NAME" --generate-notes "${flags[@]}"
+        run: bash tools/publish-release.sh "$GITHUB_REF_NAME" packages

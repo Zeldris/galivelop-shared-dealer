@@ -57,7 +57,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 recursos (observación): la plantilla NSIS no define `MUI_HEADERIMAGE_RIGHT`: la cabecera sale a la izquierda; mirarlo al probar en Windows.
 - H6 recursos (Portal): `docs/marca/gvsd.svg` trae `aria-label` «Share Dealer» y `width`/`height` 512; corregir en el Portal.
 - H6 bloque 2 (leve): `tools/shot.sh` `close_app`, `xdotool windowclose` dentro de `while read` sin `</dev/null`.
-- H6 bloque 2 (observación): `release.yml` publica con `--generate-notes` y no usa `docs/releases/<etiqueta>.md`; `--notes-file` cuando exista (mientras, `gh release edit` a mano).
 - H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
 - H6 bloque 2 (observación): `setup.rs` `report(facts)` lee `PATH` del proceso; un `bin_found` en `Facts` lo dejaría puro.
 - P-d0qbrn (cerrada): tras `gart vendor`, cargar `gvsd/schemas/` con `Registry(folder, owner='gvsd')` y quitarles lo de «provisionales».
@@ -68,3 +67,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.
 - **MARCA-2 en Windows:** las fuentes embebidas solo están vistas en la Deck; las comprueba la persona en Windows, junto con el tema de MARCA-1.
 - `tools/shot.sh` espera 3 s tras cada clic y el detalle de un Mensaje tarda más: la captura sale en «Cargando…».
+- v0.2: `README.md` («Install in the cloud») fija `@v0.1.0-a1`; ponerlo en `v0.2.0` al crear la etiqueta.

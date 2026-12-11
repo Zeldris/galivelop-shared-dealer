@@ -112,7 +112,8 @@ arreglarla:
   corre `python3 -m gvsd --version` sobre sus recursos; Windows instala el NSIS en silencio (`/S`), comprueba los
   archivos y lo desinstala.
 - **Con etiqueta:** un trabajo final sube los paquetes a una GitHub Release, marcada prerelease si la versión lleva
-  `a`, `b` o `rc`.
+  `a`, `b` o `rc`. Lo hace `tools/publish-release.sh`: las notas son `docs/releases/<etiqueta>.md` (sin ese archivo,
+  el flujo falla antes de compilar) y con los paquetes va su `SHA256SUMS`.
 - Windows **sin firmar**: SmartScreen avisa; `docs/build.md` dice cómo seguir.
 - Las acciones van fijadas por sha, como en `check.yml`.
 
