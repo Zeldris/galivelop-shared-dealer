@@ -79,3 +79,10 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - VER-1 (leve): sin `git` en el PATH el Vigía apunta el mismo error en cada vuelta (~288 al día); limitarlo a uno por comprobación.
 - VER-1 (leve): `updater.rs` sale con `process::exit(0)` desde el hilo del trabajo tras lanzar el instalador; `Installed::Restarting` solo se alcanza con un instalador inyectado. El Vigía en marcha no se detiene en Windows. El `.deb` descargado no se borra de `temp_dir()`.
 - VER-1 (leve): `update.json` guarda `newest` hasta la siguiente comprobación aunque ya se haya instalado; la app compara con la versión instalada.
+- Revisión VER-1 (leve): el hijo lanzado (AppImage nueva o instalador) hereda el entorno de la imagen vieja (`APPDIR`, `LD_LIBRARY_PATH`…); en Windows no se para el Vigía antes del instalador NSIS ("archivo en uso") y los `spawn` no se esperan.
+- Revisión VER-1 (leve): `exit(0)` del actualizador no comprueba trabajos en curso (`accept`, `reply`, `close`): bloquear Actualizar con una escritura en vuelo.
+- Revisión VER-1 (leve): `UpdateState::Done(_, Opened)` es terminal: si se cancela el instalador del sistema no hay reintento hasta reiniciar.
+- Revisión VER-1 (leve): `pick_package` toma la primera línea con el sufijo, sin comprobar arquitectura ni prefijo del producto.
+- Revisión VER-1 (leve): `production_functions_refuse_plain_http` solo comprueba `is_err()`; los `SHA256SUMS` de los tests son inventados, no una salida real de `tools/publish-release.sh`.
+- Revisión VER-1 (leve): `UpdateNotice` pinta con `acento` y sin icono salvo en `Failed` (`docs/marca.md`: estados con icono y texto).
+- Revisión VER-1 (nota): `SHA256SUMS` y el paquete salen de la misma Release, el hash no protege de una Release comprometida (no hay firma): dejarlo escrito en el diseño. Comprobar que `ureq` con `aws-lc-rs` no exige `cmake`/NASM en Windows.
