@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import FOREGROUND_MAINTENANCE
+
 SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "start.sh"
 BASH = shutil.which("bash")
 
@@ -64,10 +66,12 @@ class StartScript(unittest.TestCase):
             (fake / tool).symlink_to(shutil.which(tool))
         (fake / "python3").symlink_to(sys.executable)
         # No GIT_*: the check also runs inside git hooks.
+        config = root / "gitconfig"
+        config.write_text(FOREGROUND_MAINTENANCE)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "GVSD_BIN"}
         # LC_ALL=C: bash then quotes the `ñ` as $'...', which /bin/sh may not expand.
         self.env.update(PATH=str(fake), HOME=str(self.home), TMPDIR=str(self.tmpdir),
-                        GH_LOG=str(self.log), LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+                        GH_LOG=str(self.log), LC_ALL="C", GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM="1")
         self.git("init", "-q")
         self.git("checkout", "-q", "-b", "work")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")

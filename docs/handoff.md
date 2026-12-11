@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/v0.2-pulido` (sesión en local del 2026-12-10), sale de `version/0.2.0`, creada desde `main` en `e5f0797` (la v0.1.0). Camino: PR a `version/0.2.0` → PR a `main` → etiqueta `v0.2.0` |
-| **Fase / tarea** | **v0.2: pulido** (`docs/design/roadmap-1.0.md`). Hechos y fusionados `CLI-1`, `SKL-1`, `APP-1`, `APP-2`, `MARCA-1` y `MARCA-2`; quedan el test inestable de H6 y las notas de la release con `SHA256SUMS`. Antes de la 1.0 entra `EQUIPOS` (v0.4). Q-75: se queda la copia `SKILL.md.bak`. Imágenes y voces se piden a Galivelop IG y VG sin consultar. Abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx`. Presupuesto de compactaciones: 2 (llevadas: 0) |
+| **Fase / tarea** | **v0.2: pulido** (`docs/design/roadmap-1.0.md`). Hechos y fusionados `CLI-1`, `SKL-1`, `APP-1`, `APP-2`, `MARCA-1` y `MARCA-2`; queda lo de las notas de la release con `SHA256SUMS`. Test inestable de H6 arreglado (los `git` de los tests dejaban `maintenance --detach` escribiendo al borrar la carpeta temporal). Antes de la 1.0 entra `EQUIPOS` (v0.4). Q-75: se queda la copia `SKILL.md.bak`. Imágenes y voces se piden a Galivelop IG y VG sin consultar. Abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx`. Presupuesto de compactaciones: 2 (llevadas: 0) |
 | **Último punto estable** | `main` en `e5f0797` (PR #11): **v0.1.0 publicada** el 2026-12-10, etiqueta `v0.1.0`, Release verde con AppImage, `.deb` e instalador NSIS; notas de `docs/releases/v0.1.0.md` puestas en GitHub |
-| **Siguiente paso** | El test inestable de H6 (`docs/records/pending.md`), con `diagnosing-bugs`. `MARCA-2` vista en la Deck con el binario del CI de `7f49722`. La persona tiene que ver el tema de MARCA-1 en la Deck y en Windows, y las fuentes en Windows (pendientes) |
+| **Siguiente paso** | Las notas de la release v0.2.0 con `SHA256SUMS` (`docs/design/roadmap-1.0.md`). `MARCA-2` vista en la Deck con el binario del CI de `7f49722`. La persona tiene que ver el tema de MARCA-1 en la Deck y en Windows, y las fuentes en Windows (pendientes) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
