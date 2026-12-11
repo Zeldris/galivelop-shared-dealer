@@ -4,6 +4,8 @@ name: App binary
 
 on:
   push:
+    # Branches only: GitHub ignores the path filter on tag pushes, and release.yml already packages a tag.
+    branches: ["**"]
     paths:
       - "app/**"
       - ".github/workflows/app-binary.yml"
@@ -15,7 +17,8 @@ permissions:
 jobs:
   build:
     # Pinned, not ubuntu-latest: the binary needs the runner's glibc or older on the Deck, and ubuntu-latest (26.04)
-    # asks for GLIBC_2.43, the same as SteamOS today, with no margin. 24.04 asks for 2.39.
+    # asks for GLIBC_2.43, the same as SteamOS today, with no margin. 24.04 asks for 2.39
+    # (2026-12-07, `ldd --version`).
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
