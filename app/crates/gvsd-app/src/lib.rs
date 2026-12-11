@@ -185,6 +185,7 @@ fn root(model: State<Model>) -> Element {
         Screen::Inbox => views::InboxView.into_element(),
         Screen::Messages => views::MessagesView.into_element(),
         Screen::Detail => views::DetailView.into_element(),
+        Screen::Settings => views::SettingsView.into_element(),
     };
     let root = rect()
         .expanded()

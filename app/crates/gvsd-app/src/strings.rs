@@ -352,3 +352,25 @@ pub fn vigia_save_failed(error: &str) -> String {
 pub fn autostart_failed(error: &str) -> String {
     format!("No se pudo registrar el Vigía al iniciar sesión: {error}")
 }
+
+// Ajustes: the Vigía.
+pub const TAB_SETTINGS: &str = "Ajustes";
+pub const VIGIA_TITLE: &str = "Vigía";
+pub const VIGIA_HELP: &str =
+    "Mira tus Buzones en segundo plano y avisa con una Notificación del sistema.";
+pub const VIGIA_ON_LABEL: &str = "Vigía: activado";
+pub const VIGIA_OFF_LABEL: &str = "Vigía: apagado";
+pub const VIGIA_EVERY: &str = "Cada";
+pub const VIGIA_LESS: &str = "−";
+pub const VIGIA_MORE: &str = "+";
+pub const VIGIA_LESS_ALT: &str = "Mirar con menos frecuencia";
+pub const VIGIA_MORE_ALT: &str = "Mirar con más frecuencia";
+pub fn vigia_minutes(minutes: u32) -> String {
+    format!("{minutes} min")
+}
+pub fn vigia_settings_failed(error: &str) -> String {
+    format!("No se pudieron guardar los ajustes del Vigía: {error}")
+}
+pub fn vigia_register_failed(error: &str) -> String {
+    format!("Guardado, pero no se pudo cambiar el inicio con la sesión: {error}")
+}

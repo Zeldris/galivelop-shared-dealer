@@ -12,6 +12,8 @@ use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Rep
 
 use crate::setup::{Preparation, Report, SharedPrepare};
 use crate::state::{AppState, StateFile};
+use crate::strings;
+use crate::vigia_run::{Settings, VigiaDir, clamp_minutes};
 
 /// The client the app talks to; a fake one in the tests.
 pub type SharedGvsd = Arc<dyn Gvsd + Send + Sync>;
@@ -48,6 +50,8 @@ pub enum Screen {
     Inbox,
     Messages,
     Detail,
+    /// Ajustes: the Vigía.
+    Settings,
 }
 
 /// An action of the person on a message, without its arguments.
@@ -288,6 +292,15 @@ pub struct Model {
     init: Load<Init>,
     /// What «Añadir al menú» gave: the file written or the error.
     menu: Option<Result<std::path::PathBuf, String>>,
+    /// Where `vigia.json` lives (next to the state file) and the registration at login it follows.
+    vigia_dir: Option<VigiaDir>,
+    vigia: Settings,
+    autostart: fn(bool) -> Result<(), String>,
+    vigia_error: Option<String>,
+}
+
+fn no_autostart(_: bool) -> Result<(), String> {
+    Ok(())
 }
 
 impl Model {
@@ -312,6 +325,13 @@ impl Model {
         preparer: Option<SharedPrepare>,
     ) -> Self {
         let remembered = state_file.as_ref().map(StateFile::load).unwrap_or_default();
+        let vigia_dir = state_file
+            .as_ref()
+            .and_then(|file| file.path().parent())
+            .map(VigiaDir::new);
+        // Only the app with the real configuration folder registers itself at login; the tests never do.
+        let real = state_file.as_ref().map(StateFile::path)
+            == StateFile::default_location().as_ref().map(StateFile::path);
         let mut model = Self {
             client,
             state_file,
@@ -341,6 +361,17 @@ impl Model {
             init_create: false,
             init: Load::Idle,
             menu: None,
+            vigia: vigia_dir
+                .as_ref()
+                .map(VigiaDir::load_settings)
+                .unwrap_or_default(),
+            vigia_dir,
+            autostart: if real {
+                crate::autostart::sync
+            } else {
+                no_autostart
+            },
+            vigia_error: None,
         };
         if model.preparer.is_some() {
             model.screen = Screen::Prep;
@@ -568,6 +599,7 @@ impl Model {
             Screen::Inbox => matches!(self.inbox, Load::Idle),
             Screen::Messages => matches!(self.list, Load::Idle),
             Screen::Detail => matches!(self.detail, Load::Idle),
+            Screen::Settings => false,
         };
         if idle {
             self.reload();
@@ -590,6 +622,7 @@ impl Model {
             Screen::Inbox => self.repo.clone().map(Request::Inbox),
             Screen::Messages => Some(Request::List(self.filters.clone())),
             Screen::Detail => self.detail_id.clone().map(Request::Show),
+            Screen::Settings => None,
         };
         if let Some(request) = request {
             self.ask(request);
@@ -604,6 +637,49 @@ impl Model {
             Screen::Inbox => self.inbox.is_loading(),
             Screen::Messages => self.list.is_loading(),
             Screen::Detail => self.detail.is_loading(),
+            Screen::Settings => false,
+        }
+    }
+
+    /// The settings of the Vigía.
+    pub fn vigia(&self) -> Settings {
+        self.vigia
+    }
+
+    /// Why the last change of Ajustes was not saved or not registered.
+    pub fn vigia_error(&self) -> Option<&str> {
+        self.vigia_error.as_deref()
+    }
+
+    /// Turns the Vigía on or off.
+    pub fn set_vigia_enabled(&mut self, enabled: bool) {
+        self.change_vigia(Settings {
+            enabled,
+            ..self.vigia
+        });
+    }
+
+    /// Sets the frequency, from 1 to 60 minutes (anything else is cut to them).
+    pub fn set_vigia_minutes(&mut self, minutes: i64) {
+        self.change_vigia(Settings {
+            minutes: clamp_minutes(minutes),
+            ..self.vigia
+        });
+    }
+
+    /// Saves `settings` in `vigia.json` and follows them at login; the Vigía running reads the file again.
+    fn change_vigia(&mut self, settings: Settings) {
+        self.vigia = settings;
+        self.vigia_error = None;
+        let Some(dir) = &self.vigia_dir else {
+            return;
+        };
+        if let Err(error) = dir.save_settings(settings) {
+            self.vigia_error = Some(strings::vigia_settings_failed(&error));
+            return;
+        }
+        if let Err(error) = (self.autostart)(settings.enabled) {
+            self.vigia_error = Some(strings::vigia_register_failed(&error));
         }
     }
 
@@ -1399,5 +1475,33 @@ mod tests {
                 create: true
             }]
         );
+    }
+
+    #[test]
+    fn ajustes_save_the_vigia_and_follow_it_at_login() {
+        use std::sync::atomic::{AtomicI32, Ordering};
+        static LAST: AtomicI32 = AtomicI32::new(-1);
+        fn record(enabled: bool) -> Result<(), String> {
+            LAST.store(i32::from(enabled), Ordering::SeqCst);
+            Ok(())
+        }
+        let dir = std::env::temp_dir().join(format!("gvsd-app-ajustes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut model = Model::load(
+            Arc::new(Fake::default()),
+            Some(StateFile::new(dir.join("state.json"))),
+        );
+        model.autostart = record;
+        model.set_vigia_minutes(500);
+        assert_eq!(model.vigia().minutes, 60);
+        assert_eq!(LAST.load(Ordering::SeqCst), 1);
+        model.set_vigia_enabled(false);
+        assert_eq!(LAST.load(Ordering::SeqCst), 0);
+        model.set_vigia_minutes(-4);
+        assert_eq!(model.vigia().minutes, 1);
+        let text = std::fs::read_to_string(dir.join("vigia.json")).expect("saved");
+        assert_eq!(text, "{\"enabled\": false, \"minutes\": 1}\n");
+        assert!(model.vigia_error().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

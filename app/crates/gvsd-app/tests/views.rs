@@ -1179,3 +1179,20 @@ mod portal_theme {
         println!("portal: {:?}", portal.latest());
     }
 }
+
+#[test]
+fn ajustes_turns_the_vigia_off_and_sets_its_frequency() {
+    let place = Place::new("ajustes");
+    let mut runner = start(Arc::new(Fake::default()), &place);
+    wait_for(&mut runner, "acme/gart");
+    click(&mut runner, strings::TAB_SETTINGS);
+    assert!(shows(&runner, strings::VIGIA_ON_LABEL));
+    assert!(shows(&runner, &strings::vigia_minutes(5)));
+    click(&mut runner, strings::VIGIA_MORE_ALT);
+    assert!(shows(&runner, &strings::vigia_minutes(6)));
+    click(&mut runner, strings::VIGIA_ON_LABEL);
+    assert!(shows(&runner, strings::VIGIA_OFF_LABEL));
+    let saved =
+        std::fs::read_to_string(place.0.join("gvsd-app").join("vigia.json")).expect("saved");
+    assert_eq!(saved, "{\"enabled\": false, \"minutes\": 6}\n");
+}

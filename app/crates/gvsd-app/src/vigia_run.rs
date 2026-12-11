@@ -66,6 +66,21 @@ impl VigiaDir {
         minutes(fs::read_to_string(self.path(SETTINGS_FILE)).ok().as_deref())
     }
 
+    /// The settings as saved (the defaults without a file).
+    pub fn load_settings(&self) -> Settings {
+        Settings::from_text(fs::read_to_string(self.path(SETTINGS_FILE)).ok().as_deref())
+    }
+
+    /// Saves the settings atomically; the Vigía running reads them again by itself every [`TICK`].
+    pub fn save_settings(&self, settings: Settings) -> Result<(), String> {
+        gvsd_setup::write_atomic(
+            &self.path(SETTINGS_FILE),
+            settings.to_json().as_bytes(),
+            false,
+        )
+        .map_err(|error| error.to_string())
+    }
+
     /// What was notified; a missing or unreadable file is the empty state.
     pub fn load_notified(&self) -> Notified {
         fs::read_to_string(self.path(NOTIFIED_FILE))
@@ -119,6 +134,51 @@ pub fn minutes(text: Option<&str>) -> Option<u32> {
         ),
         None => Some(DEFAULT_MINUTES),
     }
+}
+
+/// The settings of the Vigía as Ajustes shows and saves them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub enabled: bool,
+    pub minutes: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            minutes: DEFAULT_MINUTES,
+        }
+    }
+}
+
+impl Settings {
+    /// The settings of the content of the file: the same reading as [`minutes`], keeping the frequency while off.
+    pub fn from_text(text: Option<&str>) -> Self {
+        let stored = text
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+            .and_then(|value| value.get("minutes").and_then(serde_json::Value::as_u64))
+            .filter(|n| *n > 0)
+            .map(|n| clamp_minutes(i64::try_from(n).unwrap_or(i64::MAX)));
+        Self {
+            enabled: minutes(text).is_some(),
+            minutes: stored.unwrap_or(DEFAULT_MINUTES),
+        }
+    }
+
+    pub fn to_json(self) -> String {
+        format!(
+            "{{\"enabled\": {}, \"minutes\": {}}}\n",
+            self.enabled,
+            clamp_minutes(i64::from(self.minutes))
+        )
+    }
+}
+
+/// `value` as a frequency: from [`MIN_MINUTES`] to [`MAX_MINUTES`].
+pub fn clamp_minutes(value: i64) -> u32 {
+    u32::try_from(value.clamp(i64::from(MIN_MINUTES), i64::from(MAX_MINUTES)))
+        .unwrap_or(DEFAULT_MINUTES)
 }
 
 /// `at` as UTC, `YYYY-MM-DDThh:mm:ssZ`.
@@ -962,5 +1022,47 @@ mod tests {
         assert_eq!(at(0), "1970-01-01T00:00:00Z");
         assert_eq!(at(951_868_799), "2000-02-29T23:59:59Z");
         assert_eq!(at(1_796_994_309), "2026-12-11T13:05:09Z");
+    }
+
+    #[test]
+    fn settings_read_clamp_and_write() {
+        assert_eq!(Settings::from_text(None), Settings::default());
+        let off = Settings::from_text(Some(r#"{"enabled": false, "minutes": 15}"#));
+        assert_eq!((off.enabled, off.minutes), (false, 15));
+        assert_eq!(Settings::from_text(Some(r#"{"minutes": 900}"#)).minutes, 60);
+        assert!(!Settings::from_text(Some(r#"{"minutes": 0}"#)).enabled);
+        assert_eq!(clamp_minutes(-3), 1);
+        assert_eq!(clamp_minutes(0), 1);
+        assert_eq!(clamp_minutes(61), 60);
+        let saved = Settings {
+            enabled: false,
+            minutes: 99,
+        };
+        assert_eq!(
+            Settings::from_text(Some(&saved.to_json())),
+            Settings {
+                enabled: false,
+                minutes: 60
+            }
+        );
+    }
+
+    #[test]
+    fn saved_settings_are_what_the_loop_reads() {
+        let temp = TempDir::new("save-settings");
+        let dir = &temp.0;
+        dir.save_settings(Settings {
+            enabled: true,
+            minutes: 20,
+        })
+        .unwrap();
+        assert_eq!(dir.minutes(), Some(20));
+        dir.save_settings(Settings {
+            enabled: false,
+            minutes: 20,
+        })
+        .unwrap();
+        assert_eq!(dir.minutes(), None);
+        assert_eq!(dir.load_settings().minutes, 20);
     }
 }

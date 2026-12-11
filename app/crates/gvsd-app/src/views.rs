@@ -121,6 +121,7 @@ impl Component for Bar {
             .child(tab(strings::TAB_REPOS, Screen::Repos))
             .child(tab(strings::TAB_INBOX, Screen::Inbox))
             .child(tab(strings::TAB_MESSAGES, Screen::Messages))
+            .child(tab(strings::TAB_SETTINGS, Screen::Settings))
             .child(button(strings::RELOAD, false, move || {
                 model.write().reload()
             }))
@@ -274,6 +275,63 @@ impl Component for ReposView {
                 )
             }))
             .child(scroll(layout::content_height(height, 0.), content))
+    }
+}
+
+/// Ajustes: the Vigía, on or off and how often it looks.
+#[derive(PartialEq)]
+pub struct SettingsView;
+
+impl Component for SettingsView {
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let read = model.read();
+        let settings = read.vigia();
+        let (mut on, mut less, mut more) = (model, model, model);
+        let switch = button(
+            if settings.enabled {
+                strings::VIGIA_ON_LABEL
+            } else {
+                strings::VIGIA_OFF_LABEL
+            },
+            settings.enabled,
+            move || on.write().set_vigia_enabled(!settings.enabled),
+        );
+        let minutes = i64::from(settings.minutes);
+        let every = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(SPACING)
+            .child(line(strings::VIGIA_EVERY, TEXT, palette().tinta))
+            .child(
+                button(strings::VIGIA_LESS, false, move || {
+                    less.write().set_vigia_minutes(minutes - 1)
+                })
+                .a11y_alt(strings::VIGIA_LESS_ALT),
+            )
+            .child(line(
+                strings::vigia_minutes(settings.minutes),
+                TEXT,
+                palette().tinta,
+            ))
+            .child(
+                button(strings::VIGIA_MORE, false, move || {
+                    more.write().set_vigia_minutes(minutes + 1)
+                })
+                .a11y_alt(strings::VIGIA_MORE_ALT),
+            );
+        rect()
+            .width(Size::fill())
+            .spacing(SPACING)
+            .child(heading(strings::TAB_SETTINGS.to_owned(), false, false))
+            .child(line(strings::VIGIA_TITLE, TEXT_TITLE, palette().tinta))
+            .child(para(strings::VIGIA_HELP, TEXT, palette().tinta_2))
+            .child(switch)
+            .child(every)
+            .maybe_child(
+                read.vigia_error()
+                    .map(|error| para(marked(MARK_ERROR, error), TEXT, palette().peligro)),
+            )
     }
 }
 
