@@ -442,7 +442,10 @@ pub fn version_of(program: &Path, os: Os) -> Option<String> {
 
 /// Writes or checks the launchers; on Windows, adds their folder to the user PATH when it is not there.
 fn launchers(python: &Path, cli: &Path, os: Os) -> PathFact {
-    let dir = gvsd_setup::launcher_dir(&env, os);
+    let dir = match gvsd_setup::launcher_dir(&env, os) {
+        Ok(dir) => dir,
+        Err(error) => return PathFact::Failed(error.to_string()),
+    };
     match gvsd_setup::install_launchers(python, cli, &dir, os, &env) {
         Ok(outcome) => {
             let foreign_version = match &outcome.state {
