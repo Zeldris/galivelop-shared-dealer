@@ -678,3 +678,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: sí, guardar copia SKILL.md.bak
 - Answer: ok
 - Answered: 2026-12-11
+
+## Q-76
+- Refs: MARCA-1
+- Status: open
+- Asked: 2026-12-11
+- Question: En Linux winit no da el tema del sistema, así que la app sale oscura en la Deck. ¿Cómo lo leemos? a) activar mundy como dependencia directa (lee el portal XDG); b) llamar al portal con busctl o gdbus; c) dejar Linux en oscuro
+- Recommendation: a) mundy 0.2.3 como dependencia directa (ya está en Cargo.lock por Freya)
