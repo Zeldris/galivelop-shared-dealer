@@ -1,5 +1,6 @@
 //! The views and the actions of the person, headless, over a fake client that answers with the fixtures of `gvsd-client`.
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -1023,4 +1024,69 @@ fn at_the_minimum_width_long_repo_names_stay_apart() {
     wait_for(&mut runner, "Gart 0.4");
     assert!(shows(&runner, "zeldr\u{2026}op-ade"));
     assert!(shows(&runner, "zeldr\u{2026}ifacts"));
+}
+
+/// How many boxes have `colour` as their background.
+fn painted(runner: &TestingRunner, colour: tokens::Rgb) -> usize {
+    let fill = Fill::from(colour.color());
+    runner
+        .find_many(|_, element| {
+            Rect::try_downcast(element)
+                .filter(|rect| rect.style.background == fill)
+                .map(|_| ())
+        })
+        .len()
+}
+
+/// The window of `client` where the system gives a theme or not; Freya says «light» in the tests.
+fn start_themed(client: Client, place: &Place, given: bool) -> TestingRunner {
+    let app = gvsd_app::themed(
+        Arc::new(AtomicBool::new(given)),
+        gvsd_app::app(client, Some(place.state())),
+    );
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+fn set_theme(runner: &mut TestingRunner, theme: PreferredTheme) {
+    runner.run_in(|| {
+        Platform::get()
+            .current_window()
+            .preferred_theme
+            .clone()
+            .set(theme)
+    });
+    runner.sync_and_update();
+    runner.sync_and_update();
+}
+
+#[test]
+fn the_window_follows_the_theme_of_the_system_while_it_runs() {
+    let place = Place::new("theme-system");
+    let client = Client::Ready(Arc::new(Fake::default()));
+    let mut runner = start_themed(client, &place, true);
+    assert!(painted(&runner, tokens::LIGHT.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::DARK.fondo), 0);
+    set_theme(&mut runner, PreferredTheme::Dark);
+    assert!(painted(&runner, tokens::DARK.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::LIGHT.fondo), 0);
+}
+
+#[test]
+fn without_a_theme_from_the_system_it_stays_dark() {
+    let place = Place::new("theme-none");
+    let client = Client::Ready(Arc::new(Fake::default()));
+    let runner = start_themed(client, &place, false);
+    assert!(painted(&runner, tokens::DARK.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::LIGHT.fondo), 0);
+}
+
+#[test]
+fn the_screen_without_gvsd_is_light_on_a_light_system() {
+    let place = Place::new("theme-missing");
+    let runner = start_themed(Client::Missing("gvsd".into()), &place, true);
+    assert!(painted(&runner, tokens::LIGHT.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::DARK.fondo), 0);
 }

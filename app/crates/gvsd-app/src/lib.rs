@@ -1,6 +1,7 @@
 //! GVSDealer desktop app: views over the `gvsd` CLI, which holds all the logic.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use freya::prelude::*;
 use gvsd_client::Launcher;
@@ -91,10 +92,15 @@ pub fn locate(
 
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
-    let app = prepared_app(
-        Arc::new(setup::System),
-        Arc::new(initial_from_env()),
-        StateFile::default_location(),
+    // Whether winit knows the theme of the system (on Linux it does not); asked once the window exists.
+    let system_theme = Arc::new(AtomicBool::new(false));
+    let app = themed(
+        system_theme.clone(),
+        prepared_app(
+            Arc::new(setup::System),
+            Arc::new(initial_from_env()),
+            StateFile::default_location(),
+        ),
     );
     let (width, height) = layout::WINDOW_SIZE;
     let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
@@ -102,7 +108,21 @@ pub fn window() -> WindowConfig {
         .with_title(strings::APP_NAME)
         .with_size(width, height)
         .with_min_size(min_width, min_height)
-        .with_background(tokens::FONDO.color())
+        .with_background(tokens::DARK.fondo.color())
+        .with_window_handle(move |window| {
+            system_theme.store(window.theme().is_some(), Ordering::Relaxed);
+        })
+}
+
+/// `app` in the theme of the system; `given` says whether the window got one (see [`tokens::SystemTheme`]).
+pub fn themed<E: IntoElement>(
+    given: Arc<AtomicBool>,
+    app: impl Fn() -> E + 'static,
+) -> impl Fn() -> Element + 'static {
+    move || {
+        use_provide_context(|| tokens::SystemTheme(given.load(Ordering::Relaxed)));
+        app().into_element()
+    }
 }
 
 /// Runs the queued calls off the UI thread; their answers come back to the model.
@@ -160,8 +180,8 @@ fn root(model: State<Model>) -> Element {
     };
     let root = rect()
         .expanded()
-        .background(tokens::FONDO.color())
-        .color(tokens::TINTA.color());
+        .background(tokens::palette().fondo.color())
+        .color(tokens::palette().tinta.color());
     tokens::fonts(root, tokens::FUENTE_DATOS)
         .child(views::Bar)
         .child(

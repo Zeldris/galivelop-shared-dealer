@@ -9,9 +9,7 @@ use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
 use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen};
 use crate::setup::{Mark, Row};
 use crate::strings;
-use crate::tokens::{
-    self, ACENTO, AMBAR, CELESTE, OK, PELIGRO, Rgb, SUPERFICIE, TEXTO_3, TINTA, TINTA_2,
-};
+use crate::tokens::{self, Palette, Rgb, palette};
 
 /// The icon of «sin actualizar» (in amber).
 pub const MARK_STALE: &str = "▲";
@@ -25,24 +23,24 @@ pub fn marked(mark: &str, text: &str) -> String {
 
 /// The icon and the colour of a status (docs/marca.md §Estados): never the colour alone, the text goes with it.
 /// A status of a newer CLI shows as it came, with a neutral icon.
-pub fn status_mark(status: &Status) -> (&'static str, Rgb) {
+pub fn status_mark(status: &Status, colours: &Palette) -> (&'static str, Rgb) {
     match status {
-        Status::Open => ("○", TINTA_2),
-        Status::Seen => ("◐", TINTA_2),
-        Status::Waiting => ("▲", AMBAR),
-        Status::Accepted => ("●", CELESTE),
-        Status::Delivered => ("✓", OK),
-        Status::Closed => ("✓", TEXTO_3),
-        Status::Rejected => ("✗", PELIGRO),
-        Status::Withdrawn => ("–", TEXTO_3),
-        Status::Published => ("◆", TINTA_2),
-        Status::Other(_) => ("·", TINTA_2),
+        Status::Open => ("○", colours.tinta_2),
+        Status::Seen => ("◐", colours.tinta_2),
+        Status::Waiting => ("▲", colours.ambar),
+        Status::Accepted => ("●", colours.celeste),
+        Status::Delivered => ("✓", colours.ok),
+        Status::Closed => ("✓", colours.texto_3),
+        Status::Rejected => ("✗", colours.peligro),
+        Status::Withdrawn => ("–", colours.texto_3),
+        Status::Published => ("◆", colours.tinta_2),
+        Status::Other(_) => ("·", colours.tinta_2),
     }
 }
 
 /// A status as it shows: its icon and the value of the CLI, and its colour.
-pub fn status_text(status: &Status) -> (String, Rgb) {
-    let (mark, ink) = status_mark(status);
+pub fn status_text(status: &Status, colours: &Palette) -> (String, Rgb) {
+    let (mark, ink) = status_mark(status, colours);
     (marked(mark, status.as_str()), ink)
 }
 
@@ -86,9 +84,9 @@ fn button(text: impl Into<String>, on: bool, on_press: impl FnMut() + 'static) -
         .padding((0., 12.))
         .center();
     button
-        .background(tokens::chamfer(on))
+        .background(tokens::chamfer(palette(), on))
         .on_press(move |_| on_press())
-        .child(line(text, TEXT, TINTA))
+        .child(line(text, TEXT, palette().tinta))
 }
 
 fn window_size() -> (f32, f32) {
@@ -126,12 +124,12 @@ impl Component for Bar {
             .child(button(strings::RELOAD, false, move || {
                 model.write().reload()
             }))
-            .child(line(acting, TEXT_SMALL, TINTA_2));
+            .child(line(acting, TEXT_SMALL, palette().tinta_2));
         // The accent fillet under the bar (docs/marca.md §Acento), inside its height.
         let fillet = rect()
             .width(Size::fill())
             .height(Size::px(tokens::BORDER))
-            .background(ACENTO.color());
+            .background(palette().marcador.color());
         rect().width(Size::fill()).child(tabs).child(fillet)
     }
 }
@@ -144,9 +142,9 @@ fn heading(title: String, stale: bool, loading: bool) -> Rect {
         .horizontal()
         .cross_align(Alignment::Center)
         .spacing(SPACING * 2.)
-        .child(line(title, TEXT_TITLE, ACENTO))
-        .maybe_child(stale.then(|| line(marked(MARK_STALE, strings::STALE), TEXT, AMBAR)))
-        .maybe_child(loading.then(|| line(strings::LOADING, TEXT, TINTA_2)))
+        .child(line(title, TEXT_TITLE, palette().acento))
+        .maybe_child(stale.then(|| line(marked(MARK_STALE, strings::STALE), TEXT, palette().ambar)))
+        .maybe_child(loading.then(|| line(strings::LOADING, TEXT, palette().tinta_2)))
 }
 
 /// A failed call: its code, its message and, if any, its reason (or the end of stderr).
@@ -165,15 +163,17 @@ fn error_box(error: &CallError) -> Rect {
         .child(line(
             marked(MARK_ERROR, &strings::error_code(error.code())),
             TEXT,
-            PELIGRO,
+            palette().peligro,
         ))
-        .child(para(message, TEXT, TINTA))
-        .maybe_child(reason.map(|reason| para(strings::error_reason(&reason), TEXT, TINTA)))
+        .child(para(message, TEXT, palette().tinta))
+        .maybe_child(
+            reason.map(|reason| para(strings::error_reason(&reason), TEXT, palette().tinta)),
+        )
         .maybe_child(
             error
                 .stderr()
                 .filter(|text| !text.trim().is_empty())
-                .map(|text| para(strings::error_stderr(text), TEXT_SMALL, TINTA_2)),
+                .map(|text| para(strings::error_stderr(text), TEXT_SMALL, palette().tinta_2)),
         )
 }
 
@@ -206,7 +206,7 @@ fn row(cells: Vec<(String, f32, Rgb)>, name: String, on_press: impl FnMut() + 's
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(SPACING)
-            .background(SUPERFICIE.color())
+            .background(palette().superficie.color())
             .on_press(move |_| on_press()),
         |row, (text, width, ink)| row.child(line(text, TEXT, ink).width(Size::px(width))),
     )
@@ -220,7 +220,9 @@ fn header_row(cells: Vec<(&'static str, f32)>) -> Rect {
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(SPACING),
-        |row, (text, width)| row.child(line(text, TEXT_SMALL, TEXTO_3).width(Size::px(width))),
+        |row, (text, width)| {
+            row.child(line(text, TEXT_SMALL, palette().texto_3).width(Size::px(width)))
+        },
     )
 }
 
@@ -239,7 +241,7 @@ impl Component for ReposView {
         let content = body(load, |repos: &Repos| {
             let mut list = rect().width(Size::fill()).spacing(4.);
             if repos.repos.is_empty() {
-                list = list.child(line(strings::EMPTY, TEXT, TINTA_2));
+                list = list.child(line(strings::EMPTY, TEXT, palette().tinta_2));
             }
             for repo in &repos.repos {
                 let name = repo.repo.clone();
@@ -252,7 +254,7 @@ impl Component for ReposView {
                 list = list.child(line(
                     strings::subscriptions(&repo.subscriptions),
                     TEXT_SMALL,
-                    TINTA_2,
+                    palette().tinta_2,
                 ));
             }
             list
@@ -268,7 +270,7 @@ impl Component for ReposView {
                 para(
                     marked(MARK_ERROR, &strings::not_remembered(error)),
                     TEXT,
-                    PELIGRO,
+                    palette().peligro,
                 )
             }))
             .child(scroll(layout::content_height(height, 0.), content))
@@ -305,24 +307,24 @@ impl Component for InboxView {
                     (strings::COL_ACTION, action),
                 ]));
             if inbox.items.is_empty() {
-                list = list.child(line(strings::EMPTY, TEXT, TINTA_2));
+                list = list.child(line(strings::EMPTY, TEXT, palette().tinta_2));
             }
             for item in &inbox.items {
                 let id = item.id.clone();
                 let mut model = model;
-                let (status_shown, status_ink) = status_text(&item.status);
+                let (status_shown, status_ink) = status_text(&item.status, palette());
                 list = list.child(row(
                     vec![
-                        (item.short.clone(), short, TINTA),
-                        (item.channel.as_str().to_owned(), channel, TINTA),
+                        (item.short.clone(), short, palette().tinta),
+                        (item.channel.as_str().to_owned(), channel, palette().tinta),
                         (
                             layout::elide_middle(&repo_short(&item.from, repos), from),
                             from,
-                            TINTA,
+                            palette().tinta,
                         ),
-                        (item.title.clone(), title, TINTA),
+                        (item.title.clone(), title, palette().tinta),
                         (status_shown, status, status_ink),
-                        (item.action.as_str().to_owned(), action, TINTA),
+                        (item.action.as_str().to_owned(), action, palette().tinta),
                     ],
                     strings::open_message(&item.short),
                     move || model.write().open(&id),
@@ -455,12 +457,12 @@ impl Component for MessagesView {
                     (strings::COL_STATUS, status),
                 ]));
             if list.items.is_empty() {
-                lines = lines.child(line(strings::EMPTY, TEXT, TINTA_2));
+                lines = lines.child(line(strings::EMPTY, TEXT, palette().tinta_2));
             }
             for item in &list.items {
                 let id = item.id.clone();
                 let mut model = model;
-                let (status_shown, status_ink) = status_text(&item.status);
+                let (status_shown, status_ink) = status_text(&item.status, palette());
                 let to_shown = item
                     .to
                     .as_deref()
@@ -468,15 +470,15 @@ impl Component for MessagesView {
                     .unwrap_or_default();
                 lines = lines.child(row(
                     vec![
-                        (item.short.clone(), short, TINTA),
-                        (item.channel.as_str().to_owned(), channel, TINTA),
+                        (item.short.clone(), short, palette().tinta),
+                        (item.channel.as_str().to_owned(), channel, palette().tinta),
                         (
                             layout::elide_middle(&repo_short(&item.from, loaded), from),
                             from,
-                            TINTA,
+                            palette().tinta,
                         ),
-                        (to_shown, to, TINTA),
-                        (item.title.clone(), title, TINTA),
+                        (to_shown, to, palette().tinta),
+                        (item.title.clone(), title, palette().tinta),
                         (status_shown, status, status_ink),
                     ],
                     strings::open_message(&item.short),
@@ -501,7 +503,7 @@ impl Component for MessagesView {
 }
 
 fn section(title: &'static str) -> Label {
-    line(title, TEXT_TITLE, ACENTO)
+    line(title, TEXT_TITLE, palette().acento)
 }
 
 fn event_line(event: &EventEntry) -> Rect {
@@ -525,17 +527,21 @@ fn event_line(event: &EventEntry) -> Rect {
     };
     rect()
         .width(Size::fill())
-        .child(line(words.join(" · "), TEXT, TINTA))
+        .child(line(words.join(" · "), TEXT, palette().tinta))
         .child(line(
             outcome,
             TEXT_SMALL,
-            if event.applied { TINTA_2 } else { AMBAR },
+            if event.applied {
+                palette().tinta_2
+            } else {
+                palette().ambar
+            },
         ))
         .maybe_child(
             event
                 .text
                 .as_ref()
-                .map(|text| para(text.clone(), TEXT_SMALL, TINTA_2)),
+                .map(|text| para(text.clone(), TEXT_SMALL, palette().tinta_2)),
         )
 }
 
@@ -544,36 +550,36 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
     let mut header = rect().width(Size::fill()).spacing(4.).child(line(
         format!("{} · {}", message.short, message.title),
         TEXT_TITLE,
-        ACENTO,
+        palette().acento,
     ));
     let mut kinds = vec![message.channel.as_str().to_owned()];
     if let Some(kind) = &message.request_type {
         kinds.push(kind.as_str().to_owned());
     }
-    let (status_shown, status_ink) = status_text(&message.status);
+    let (status_shown, status_ink) = status_text(&message.status, palette());
     header = header
         .child(
             rect()
                 .horizontal()
                 .spacing(SPACING)
-                .child(line(kinds.join(" · "), TEXT, TINTA))
+                .child(line(kinds.join(" · "), TEXT, palette().tinta))
                 .child(line(status_shown, TEXT, status_ink)),
         )
         .child(line(
             strings::route(&message.from, message.to.as_deref()),
             TEXT,
-            TINTA,
+            palette().tinta,
         ))
         .child(line(
             strings::dates(&message.created, &message.updated),
             TEXT_SMALL,
-            TINTA_2,
+            palette().tinta_2,
         ))
         .maybe_child(
             message
                 .version
                 .as_ref()
-                .map(|version| line(strings::version(version), TEXT, TINTA)),
+                .map(|version| line(strings::version(version), TEXT, palette().tinta)),
         );
     let mut content = rect()
         .width(Size::fill())
@@ -591,7 +597,7 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
                     .clone()
                     .unwrap_or_else(|| strings::NO_BODY.to_owned()),
                 TEXT,
-                TINTA,
+                palette().tinta,
             ),
             tokens::FUENTE_TEXTO,
         ));
@@ -603,19 +609,19 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
                 delivery.file.as_deref(),
             ),
             TEXT,
-            TINTA,
+            palette().tinta,
         ));
     }
     if let Some(wait) = &message.wait {
         content = content.child(section(strings::WAIT)).child(line(
             strings::wait(&wait.repo, &wait.version, wait.met),
             TEXT,
-            TINTA,
+            palette().tinta,
         ));
     }
     content = content.child(section(strings::THREAD));
     if message.replies.is_empty() {
-        content = content.child(line(strings::NO_THREAD, TEXT, TINTA_2));
+        content = content.child(line(strings::NO_THREAD, TEXT, palette().tinta_2));
     }
     for reply in &message.replies {
         content = content.child(
@@ -624,9 +630,9 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
                 .child(line(
                     format!("{} · {} · {}", reply.repo, reply.actor.as_str(), reply.at),
                     TEXT_SMALL,
-                    TINTA_2,
+                    palette().tinta_2,
                 ))
-                .child(para(reply.text.clone(), TEXT, TINTA)),
+                .child(para(reply.text.clone(), TEXT, palette().tinta)),
         );
     }
     content = content.child(section(strings::EVENTS));
@@ -761,7 +767,7 @@ impl Component for Actions {
                 model
                     .read()
                     .acting_here()
-                    .then(|| line(strings::ACTING, TEXT, TINTA_2)),
+                    .then(|| line(strings::ACTING, TEXT, palette().tinta_2)),
             )
     }
 }
@@ -772,7 +778,7 @@ fn action_answer(model: &Model) -> Option<Rect> {
         Load::Ready(answer) => Some(rect().child(line(
             strings::action_done(answer.event.as_str(), answer.status.as_str()),
             TEXT,
-            TINTA,
+            palette().tinta,
         ))),
         Load::Failed(error) => Some(error_box(error)),
         Load::Idle | Load::Loading => None,
@@ -821,10 +827,10 @@ pub const MARK_OK: &str = "✓";
 /// The icon and the colour of a check of Preparación: ✓, ✗ or ▲ as the states of docs/marca.md.
 pub fn check_mark(mark: Mark) -> (&'static str, Rgb) {
     match mark {
-        Mark::Ok => (MARK_OK, OK),
-        Mark::Fail => (MARK_ERROR, PELIGRO),
-        Mark::Warn => (MARK_STALE, AMBAR),
-        Mark::Pending => ("·", TINTA_2),
+        Mark::Ok => (MARK_OK, palette().ok),
+        Mark::Fail => (MARK_ERROR, palette().peligro),
+        Mark::Warn => (MARK_STALE, palette().ambar),
+        Mark::Pending => ("·", palette().tinta_2),
     }
 }
 
@@ -843,7 +849,7 @@ fn check_row(row: &Row) -> Rect {
             row.how
                 .as_deref()
                 .filter(|_| row.mark != Mark::Ok)
-                .map(|how| para(strings::how(how), TEXT_SMALL, TINTA_2)),
+                .map(|how| para(strings::how(how), TEXT_SMALL, palette().tinta_2)),
         )
 }
 
@@ -869,7 +875,7 @@ impl Component for PrepView {
             }
             Load::Idle => {}
             Load::Loading | Load::Failed(_) => {
-                list = list.child(line(strings::CHECKING, TEXT, TINTA_2));
+                list = list.child(line(strings::CHECKING, TEXT, palette().tinta_2));
             }
         }
         let data = match read.repos() {
@@ -898,7 +904,7 @@ impl Component for PrepView {
         }
         if read.program_missing() {
             // Without the program, `init` cannot run either: how to install it instead of the form.
-            list = list.child(para(strings::MISSING_HOW, TEXT, TINTA));
+            list = list.child(para(strings::MISSING_HOW, TEXT, palette().tinta));
         } else if matches!(read.repos(), Load::Failed(_)) || !matches!(read.init(), Load::Idle) {
             let value = WritableSetter::new(remote, move |text: String| {
                 remote.set(text.clone());
@@ -934,7 +940,9 @@ impl Component for PrepView {
             );
         }
         match read.init() {
-            Load::Loading => list = list.child(line(strings::INITIALIZING, TEXT, TINTA_2)),
+            Load::Loading => {
+                list = list.child(line(strings::INITIALIZING, TEXT, palette().tinta_2))
+            }
             Load::Ready(init) => {
                 list = list
                     .child(para(
@@ -943,12 +951,12 @@ impl Component for PrepView {
                             &strings::init_done(&init.data, &init.clone, &init.branch),
                         ),
                         TEXT,
-                        OK,
+                        palette().ok,
                     ))
                     .child(line(
                         strings::init_flags(init.created, init.stored, init.private),
                         TEXT_SMALL,
-                        TINTA_2,
+                        palette().tinta_2,
                     ))
             }
             Load::Failed(error) => list = list.child(error_box(error)),
@@ -964,9 +972,9 @@ impl Component for PrepView {
             Ok(file) => para(
                 strings::menu_added(&file.display().to_string()),
                 TEXT_SMALL,
-                OK,
+                palette().ok,
             ),
-            Err(error) => para(strings::menu_failed(error), TEXT_SMALL, PELIGRO),
+            Err(error) => para(strings::menu_failed(error), TEXT_SMALL, palette().peligro),
         }));
         let checking = read.setup().is_loading() || read.repos().is_loading();
         rect()
@@ -988,16 +996,20 @@ pub fn missing(program: &str) -> Rect {
         .expanded()
         .padding(layout::PADDING * 2.)
         .spacing(SPACING * 2.)
-        .background(tokens::FONDO.color())
-        .color(TINTA.color());
+        .background(palette().fondo.color())
+        .color(palette().tinta.color());
     tokens::fonts(screen, tokens::FUENTE_DATOS)
         .child(line(
             marked(MARK_ERROR, strings::MISSING_TITLE),
             TEXT_TITLE,
-            PELIGRO,
+            palette().peligro,
         ))
-        .child(para(strings::missing_program(program), TEXT, TINTA))
-        .child(para(strings::MISSING_HOW, TEXT, TINTA))
+        .child(para(
+            strings::missing_program(program),
+            TEXT,
+            palette().tinta,
+        ))
+        .child(para(strings::MISSING_HOW, TEXT, palette().tinta))
 }
 
 #[cfg(test)]
@@ -1005,6 +1017,7 @@ mod tests {
     use gvsd_client::contract::Repo;
 
     use super::*;
+    use crate::tokens::{AMBAR, CELESTE, DARK, OK, PELIGRO, TEXTO_3, TINTA_2};
 
     #[test]
     fn every_status_has_its_icon_and_colour() {
@@ -1023,10 +1036,10 @@ mod tests {
         // Every variant of the contract is covered: a new one fails to build the match of `status_mark`.
         assert_eq!(status_values().len(), cases.len() - 1);
         for (status, mark, ink) in cases {
-            assert_eq!(status_mark(&status), (mark, ink), "{status}");
+            assert_eq!(status_mark(&status, &DARK), (mark, ink), "{status}");
             // The text is the value of the CLI as it is (Q-43), after the icon.
             assert_eq!(
-                status_text(&status).0,
+                status_text(&status, &DARK).0,
                 format!("{mark} {}", status.as_str())
             );
         }
