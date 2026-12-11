@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opens gvsd-app on this machine (the Steam Deck) with the CLI of this checkout.
 #   bash tools/start.sh            uses ~/.local/bin/gvsd-app, downloading it first if it is missing
-#   bash tools/start.sh --update   downloads the newest binary of the CI for the current branch first
+#   bash tools/start.sh --update   downloads the newest binary of the CI for the current branch (else main) first
 # The binary comes from the CI (.github/workflows/app-binary.yml): the box's binaries do not start on SteamOS.
 # Needs `gh` logged in to download. Extra arguments go to the app.
 set -euo pipefail
@@ -16,18 +16,33 @@ if [ "${1:-}" = --update ]; then
     shift
 fi
 
+tmp=""
+trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
+
+# The id of the newest green run of app-binary.yml on a branch; empty if there is none.
+green_run() {
+    gh run list -R Zeldris/galivelop-shared-dealer --workflow app-binary.yml --branch "$1" \
+        --status success --limit 1 --json databaseId -q '.[0].databaseId'
+}
+
 download() {
-    local branch run
+    local branch run="" tried=""
     branch=$(git -C "$repo" rev-parse --abbrev-ref HEAD)
-    run=$(gh run list -R Zeldris/galivelop-shared-dealer --workflow app-binary.yml --branch "$branch" \
-        --status success --limit 1 --json databaseId -q '.[0].databaseId')
+    # A detached HEAD has no branch to ask for: only main.
+    if [ "$branch" != HEAD ] && [ "$branch" != main ]; then
+        run=$(green_run "$branch")
+        tried="$branch nor "
+        [ -n "$run" ] || branch=main
+    else
+        branch=main
+    fi
+    [ -n "$run" ] || run=$(green_run "$branch")
     if [ -z "$run" ]; then
-        echo "start: no green run of app-binary.yml on $branch; push a change under app/ or run it by hand" >&2
+        echo "start: no green run of app-binary.yml on ${tried}main; push a change under app/ or run it by hand" >&2
         exit 1
     fi
     echo "start: downloading gvsd-app from run $run ($branch)"
     mkdir -p "$bin_dir"
-    local tmp
     tmp=$(mktemp -d)
     gh run download "$run" -R Zeldris/galivelop-shared-dealer -n gvsd-app-linux-x86_64 -D "$tmp"
     install -m 755 "$tmp/gvsd-app" "$app"
@@ -42,7 +57,8 @@ fi
 if [ -z "${GVSD_BIN:-}" ] && ! command -v gvsd >/dev/null 2>&1; then
     wrapper="$HOME/.cache/gvsd/gvsd"
     mkdir -p "$(dirname "$wrapper")"
-    printf '#!/bin/sh\nPYTHONPATH=%q exec python3 -m gvsd "$@"\n' "$repo" >"$wrapper"
+    # bash, not sh: %q writes $'...' for some paths and dash does not expand it.
+    printf '#!/usr/bin/env bash\nPYTHONPATH=%q exec python3 -m gvsd "$@"\n' "$repo" >"$wrapper"
     chmod +x "$wrapper"
     export GVSD_BIN="$wrapper"
 fi
