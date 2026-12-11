@@ -663,14 +663,18 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-74
 - Refs: PLAN-1.0
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Plan 1.0: ¿falta algo que la persona quiera ver antes de la 1.0 (búsqueda, más usuarios, otra cosa)?
 - Recommendation: ninguna recomendación: lo dice la persona
+- Answer: listo
+- Answered: 2026-12-11
 
 ## Q-75
 - Refs: SKL-1
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Si una skill de gvsd instalada se ha editado a mano, ¿gvsd la actualiza guardando tu versión como SKILL.md.bak (hecho por defecto), o no la toca y da un estado propio?
 - Recommendation: sí, guardar copia SKILL.md.bak
+- Answer: ok
+- Answered: 2026-12-11

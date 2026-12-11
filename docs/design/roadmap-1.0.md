@@ -1,7 +1,7 @@
 # Plan hasta la 1.0.0
 
 **Estado:** decidido por la persona el 2026-12-10 (Q-69 a Q-73). La 1.0.0 cierra la beta: desde ella, ningún
-Repo de datos se rompe al actualizar. Q-74 (algo más antes de la 1.0) sigue abierta.
+Repo de datos se rompe al actualizar. Q-74: la persona no pide nada más antes de la 1.0 (2026-12-11).
 
 Cada versión sigue el camino de siempre: ramas de trabajo → `version/<x.y.z>` → `main`, con las tres fases antes de
 `main` (`AGENTS.md`). El alcance de una versión se puede mover a la siguiente; lo que no se mueve son los criterios
