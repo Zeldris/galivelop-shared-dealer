@@ -37,7 +37,7 @@ Fuera: bandeja del sistema; abrir el mensaje concreto desde la Notificación; ve
 
 ## Change log
 
-—
+- 2026-12-11: punto 1 hecho, `app/crates/gvsd-app/src/vigia.rs` (`round`, `Notified`, textos en `strings.rs`); la primera vuelta con estado vacío notifica todo en una sola Notificación. El commit `8683f66` quedó atribuido a APP-3 por la marca de tarea; los archivos son de VIG-1.
 
 ## Verification
 
