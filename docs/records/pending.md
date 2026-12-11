@@ -67,7 +67,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.
 - **MARCA-2 en Windows:** las fuentes embebidas solo están vistas en la Deck; las comprueba la persona en Windows, junto con el tema de MARCA-1.
 - `tools/shot.sh` espera 3 s tras cada clic y el detalle de un Mensaje tarda más: la captura sale en «Cargando…».
-- v0.2: `README.md` dice «v0.1 pre-release» y fija `@v0.1.0-a1` («Install in the cloud»); ponerlo en beta 0.2 y `v0.2.0` al crear la etiqueta.
 - Revisión v0.2 (leve): `tools/publish-release.sh` usa `"${flags[@]}"` con `set -u`; en bash < 4.4 (macOS) una etiqueta final como `v0.2.0` daría «unbound variable».
 - Revisión v0.2 (leve): `tests/test_publish_release.py` sustituye `version.py` por un doble (nada prueba `--tag` y `--prerelease` reales) y no se omite donde faltan `bash` o `sha256sum`.
 - Revisión v0.2 (leve): `tests/test_datarepo.py` (mantenimiento en segundo plano) acepta un solo proceso hijo; no comprueba el lado del remoto.
