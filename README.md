@@ -4,7 +4,7 @@
 another, it asks through GVSDealer, which stores the message, delivers it to the target repo and tracks its state
 until it is closed.
 
-Status: early development (v0.1 pre-release). Design and internal documentation are written in Spanish; start with
+Status: beta (v0.2); version 1.0.0 will end it. Design and internal documentation are written in Spanish; start with
 [`docs/design/ddd.md`](docs/design/ddd.md) and the schemas and core in
 [`docs/design/h1-nucleo.md`](docs/design/h1-nucleo.md).
 
@@ -27,7 +27,7 @@ release):
 ```bash
 #!/bin/bash
 set -e
-SRC="git+https://github.com/Zeldris/galivelop-shared-dealer@v0.1.0-a1"
+SRC="git+https://github.com/Zeldris/galivelop-shared-dealer@v0.2.0"
 # an "externally managed" Python (PEP 668) refuses --user without --break-system-packages
 python3 -m pip install --quiet --user "$SRC" \
   || python3 -m pip install --quiet --user --break-system-packages "$SRC"

@@ -10,8 +10,8 @@
 |---|---|
 | **Rama** | `claude/v0.2-pulido` (sesión en local del 2026-12-10), sale de `version/0.2.0`, creada desde `main` en `e5f0797` (la v0.1.0). Camino: PR a `version/0.2.0` → PR a `main` → etiqueta `v0.2.0` |
 | **Fase / tarea** | **v0.2: pulido** (`docs/design/roadmap-1.0.md`). Hechos y fusionados `CLI-1`, `SKL-1`, `APP-1`, `APP-2`, `MARCA-1` y `MARCA-2`; hechas las notas de la release (`docs/releases/v0.2.0.md`) y `SHA256SUMS` (`tools/publish-release.sh`). Test inestable de H6 arreglado (los `git` de los tests dejaban `maintenance --detach` escribiendo al borrar la carpeta temporal). Antes de la 1.0 entra `EQUIPOS` (v0.4). Q-75: se queda la copia `SKILL.md.bak`. Imágenes y voces se piden a Galivelop IG y VG sin consultar. Abierta sin respuesta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx`. Presupuesto de compactaciones: 2 (llevadas: 0) |
-| **Último punto estable** | `main` en `e5f0797` (PR #11): **v0.1.0 publicada** el 2026-12-10, etiqueta `v0.1.0`, Release verde con AppImage, `.deb` e instalador NSIS; notas de `docs/releases/v0.1.0.md` puestas en GitHub |
-| **Siguiente paso** | PR `version/0.2.0` → `main`: `gw-opt-tokens` hecho (sin propuesta de ahorro) y retro decidida (`docs/records/retro-2026-12-11-v0.2-pulido.md`: `APP-3` para la v0.3); marca de revisión, PR a `version/0.2.0` y PR de ahí a `main`; a `main` solo con confirmación. Al etiquetar `v0.2.0`, el `README.md` (pendiente). Sin ver a mano: tema de MARCA-1 en la Deck y en Windows, y las fuentes en Windows (pendientes) |
+| **Último punto estable** | `main` en `e5431e3` (PR #14): v0.2.0 fusionada, **sin etiqueta todavía**. v0.1.0 publicada el 2026-12-10 (`e5f0797`) |
+| **Siguiente paso** | `README.md` en beta 0.2 → PR a `version/0.2.0` → PR a `main` → etiqueta `v0.2.0` (publica la release), `main` y etiqueta solo con confirmación. Después, v0.3 (`docs/design/roadmap-1.0.md`, con `APP-3`). Sin ver a mano: tema de MARCA-1 en la Deck y en Windows, y las fuentes en Windows (pendientes) |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
@@ -20,11 +20,11 @@ v0.2 en `version/0.2.0` (la v0.1.0 ya está en `main`). Flujo de ramas: rama de 
 
 ## Hecho (5 últimas)
 
-1. 2026-12-11 — **v0.2 en `version/0.2.0`**: versión 0.2.0, revisión de bloque (los instaladores llevan las licencias OFL) y PR #12 fusionado (`4cede60`).
-2. 2026-12-10 — **Barridos CLI-1, SKL-1 y APP-2** cerrados, revisados y fusionados en `claude/v0.2-pulido`; `skills install` guarda `SKILL.md.bak` de una skill editada a mano (por defecto) y no pisa la de un gvsd posterior. APP-2 sin probar en Windows.
-3. 2026-12-10 — **v0.1.0 publicada**: PR #10 (cierre: versión 0.1.0, notas, plan hasta la 1.0.0) a `version/0.1.0` y PR #11 a `main` (`e5f0797`), etiqueta `v0.1.0` y Release verde con los tres instaladores. Abiertas `version/0.2.0` y `claude/v0.2-pulido`.
-4. 2026-12-10 — Etiqueta `v0.1.0-a2` (`1fa78ca`) publicada como prerelease con notas en inglés. Antes: la AppImage daba Python por ausente (el `PYTHONHOME` de `AppRun` llegaba a los hijos), arreglado en `gvsd-app` y probado por la persona en la Deck con la AppImage del CI.
-5. 2026-12-10 — Ramas al día y `version/0.1.0` (PR #8, PUB) fusionada en `claude/h6-instalador` (preguntas de PUB renumeradas a Q-63..Q-66); descripción del repo y notas de la release v0.1.0-a1 puestas en inglés en GitHub con confirmación de la persona (PUB cerrada).
+1. 2026-12-11 — **v0.2.0 en `main`** (PR #14, `e5431e3`): retro aprobada y marca de revisión.
+2. 2026-12-11 — **v0.2 en `version/0.2.0`**: versión 0.2.0, revisión de bloque (los instaladores llevan las licencias OFL) y PR #12 fusionado (`4cede60`).
+3. 2026-12-10 — **Barridos CLI-1, SKL-1 y APP-2** cerrados, revisados y fusionados en `claude/v0.2-pulido`; `skills install` guarda `SKILL.md.bak` de una skill editada a mano (por defecto) y no pisa la de un gvsd posterior. APP-2 sin probar en Windows.
+4. 2026-12-10 — **v0.1.0 publicada**: PR #10 (cierre: versión 0.1.0, notas, plan hasta la 1.0.0) a `version/0.1.0` y PR #11 a `main` (`e5f0797`), etiqueta `v0.1.0` y Release verde con los tres instaladores. Abiertas `version/0.2.0` y `claude/v0.2-pulido`.
+5. 2026-12-10 — Etiqueta `v0.1.0-a2` (`1fa78ca`) publicada como prerelease con notas en inglés. Antes: la AppImage daba Python por ausente (el `PYTHONHOME` de `AppRun` llegaba a los hijos), arreglado en `gvsd-app` y probado por la persona en la Deck con la AppImage del CI.
 
 ## Pendiente
 
