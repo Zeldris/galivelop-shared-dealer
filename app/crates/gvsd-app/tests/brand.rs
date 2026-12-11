@@ -1,7 +1,8 @@
 //! The brand of docs/marca.md: colours only in `src/tokens.rs`, and no rounded corners, blur, gradients or shadows.
 use std::path::{Path, PathBuf};
 
-use gvsd_app::tokens::{DARK, LIGHT, chamfer};
+use freya::engine::prelude::{FontMgr, SkData};
+use gvsd_app::tokens::{DARK, FONTS, FUENTE_DATOS, FUENTE_TEXTO, LIGHT, chamfer};
 
 #[test]
 fn the_chamfer_is_the_same_fill_on_every_render() {
@@ -112,4 +113,23 @@ fn colours_live_only_in_the_tokens() {
     }
     assert!(files.len() > 5, "too few sources: {files:?}");
     assert!(found.is_empty(), "outside tokens.rs:\n{}", found.join("\n"));
+}
+
+/// Each embedded file is the font of the family the app asks for first (docs/marca.md, «Tipografía»).
+#[test]
+fn the_embedded_fonts_are_the_ones_asked_by_name() {
+    let manager = FontMgr::default();
+    let families: Vec<(&str, String)> = FONTS
+        .iter()
+        .map(|(name, data)| {
+            let typeface = manager
+                .new_from_data(SkData::new_copy(data), None)
+                .unwrap_or_else(|| panic!("{name} is not a font"));
+            (*name, typeface.family_name())
+        })
+        .collect();
+    assert_eq!(
+        families,
+        [FUENTE_DATOS[0], FUENTE_TEXTO[0]].map(|name| (name, name.to_owned()))
+    );
 }

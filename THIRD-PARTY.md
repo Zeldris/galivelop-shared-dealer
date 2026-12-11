@@ -9,4 +9,6 @@
 | Material | Source · Origen | Licence · Licencia |
 |---|---|---|
 | Galivelop-workflow v0.10.1 (`.claude/gw/`, `.claude/skills/`, `.agents/skills/`, `.githooks/`, `.claude/agents/`, `.github/workflows/check.yml`) | <https://github.com/Zeldris/Galivelop-workflow> | MIT; content under CC BY-NC-SA 4.0 · see the workflow repo's `LICENSE` |
+| JetBrains Mono (`app/crates/gvsd-app/assets/fonts/JetBrainsMono.ttf`, inside the app binary) | <https://github.com/JetBrains/JetBrainsMono> | SIL OFL 1.1 · `JetBrainsMono-OFL.txt` beside the font |
+| Literata (`app/crates/gvsd-app/assets/fonts/Literata.ttf`, inside the app binary) | <https://github.com/googlefonts/literata> | SIL OFL 1.1 · `Literata-OFL.txt` beside the font |
 | Skills by Matt Pocock (shipped with Galivelop-workflow) | <https://github.com/mattpocock/skills> | MIT · credited in each `SKILL.md` and in the workflow's `CREDITS.md` |

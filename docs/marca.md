@@ -81,8 +81,8 @@ Como el ADE y GVTerm: el fallo, el rechazo y el peligro van en magenta `--peligr
 
 Del Portal y el ADE: **JetBrains Mono** para la interfaz, ids, repos, fechas y tablas; **Literata** para el Cuerpo de un
 Mensaje; Big Shoulders no se usa (no hay titulares grandes). Escala compacta: 12 / 14 / 18 px (`TEXT_SMALL`, `TEXT`,
-`TEXT_TITLE`). En la v0.1 las fuentes no van dentro del binario: se piden por nombre con respaldo a la del sistema
-(pendiente `MARCA-2`).
+`TEXT_TITLE`). Las dos van dentro del binario (`app/crates/gvsd-app/assets/fonts/`, variables, con su licencia
+OFL), y la del sistema queda de respaldo.
 
 ## Formas y medidas
 

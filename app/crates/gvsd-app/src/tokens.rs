@@ -240,10 +240,22 @@ fn chamfer_fill(palette: &'static Palette, on: bool) -> Fill {
     ))
 }
 
-/// The interface, ids, repos, dates and tables; asked by name, with the system one as fallback (`MARCA-2`).
+/// The interface, ids, repos, dates and tables; the system one is the fallback.
 pub const FUENTE_DATOS: [&str; 2] = ["JetBrains Mono", "monospace"]; // origen: portal
 /// The Cuerpo of a Mensaje.
 pub const FUENTE_TEXTO: [&str; 2] = ["Literata", "serif"]; // origen: portal
+
+/// The fonts inside the binary (`assets/fonts/`, OFL), each under the family name the app asks for.
+pub const FONTS: [(&str, &[u8]); 2] = [
+    (
+        FUENTE_DATOS[0],
+        include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
+    ),
+    (
+        FUENTE_TEXTO[0],
+        include_bytes!("../assets/fonts/Literata.ttf"),
+    ),
+];
 
 /// `element` with the font families `families`, in order of preference.
 pub fn fonts<T: TextStyleExt>(element: T, families: [&'static str; 2]) -> T {
