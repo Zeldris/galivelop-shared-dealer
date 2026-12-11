@@ -17,6 +17,7 @@ pub mod strings;
 pub mod tokens;
 pub mod update;
 pub mod update_check;
+pub mod updater;
 pub mod views;
 pub mod vigia;
 pub mod vigia_run;
@@ -221,6 +222,7 @@ fn root(model: State<Model>) -> Element {
         .color(tokens::palette().tinta.color());
     tokens::fonts(root, tokens::FUENTE_DATOS)
         .child(views::Bar)
+        .child(views::UpdateNotice)
         .child(
             rect()
                 .width(Size::fill())

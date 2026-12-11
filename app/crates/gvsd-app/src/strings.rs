@@ -381,3 +381,20 @@ pub fn vigia_settings_failed(error: &str) -> String {
 pub fn vigia_register_failed(error: &str) -> String {
     format!("Guardado, pero no se pudo cambiar el inicio con la sesión: {error}")
 }
+
+// New version (VER-1).
+pub const UPDATE_BUTTON: &str = "Actualizar";
+pub const UPDATE_RETRY: &str = "Reintentar";
+pub const UPDATE_DOWNLOADING: &str = "Descargando y comprobando la versión nueva…";
+pub const UPDATE_RESTARTING: &str = "Actualizado: la app se reinicia.";
+pub const UPDATE_OPENED: &str = "Descargada y comprobada: sigue el instalador del sistema.";
+
+/// The notice of a new version.
+pub fn update_available(version: &str) -> String {
+    format!("Hay una versión nueva: {version}")
+}
+
+/// When the download or its check failed; nothing was changed.
+pub fn update_failed(error: &str) -> String {
+    format!("No se pudo actualizar (no se ha cambiado nada): {error}")
+}

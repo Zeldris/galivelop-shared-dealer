@@ -13,6 +13,9 @@ use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Rep
 use crate::setup::{Preparation, Report, SharedPrepare};
 use crate::state::{AppState, StateFile};
 use crate::strings;
+use crate::update::{Version, newest_after};
+use crate::update_check::read_update;
+use crate::updater::{self, Installed, Installer};
 use crate::vigia_run::{Settings, VigiaDir, clamp_minutes};
 
 /// The client the app talks to; a fake one in the tests.
@@ -179,12 +182,28 @@ pub enum Request {
         data: String,
         create: bool,
     },
+    /// Download, check and install `version`.
+    Update(Version),
+}
+
+/// The new version of the app, from the notice to the end of its install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateState {
+    /// Nothing newer than the installed version.
+    None,
+    Available(Version),
+    Downloading(Version),
+    /// It failed (hash included); nothing was changed. The button tries again.
+    Failed(Version, String),
+    /// Done: restarting, or the system installer opened.
+    Done(Version, Installed),
 }
 
 /// A call to run off the UI thread.
 pub struct Job {
     client: SharedGvsd,
     preparer: Option<SharedPrepare>,
+    installer: Arc<dyn Installer>,
     seq: u64,
     pub request: Request,
 }
@@ -212,6 +231,7 @@ impl Job {
             Request::Init { data, create } => {
                 Answer::Init(Box::new(self.client.init(data, *create)))
             }
+            Request::Update(version) => Answer::Updated(self.installer.install(*version)),
         };
         Outcome {
             seq: self.seq,
@@ -234,6 +254,7 @@ enum Answer {
     Act(Box<Result<WriteAnswer, CallError>>),
     Prepared(Box<Preparation>),
     Init(Box<Result<Init, CallError>>),
+    Updated(Result<Installed, String>),
     Nothing,
 }
 
@@ -247,6 +268,7 @@ struct Seqs {
     action: u64,
     setup: u64,
     init: u64,
+    update: u64,
 }
 
 pub struct Model {
@@ -298,6 +320,10 @@ pub struct Model {
     autostart: fn(bool) -> Result<(), String>,
     launcher: fn() -> Result<(), String>,
     vigia_error: Option<String>,
+    update: UpdateState,
+    installer: Arc<dyn Installer>,
+    /// The installed version, what the notice compares with.
+    current: String,
     /// Whether the window had the focus at the last look, and when the window last refreshed by itself.
     focused: bool,
     last_refresh: Instant,
@@ -396,9 +422,13 @@ impl Model {
                 no_launch
             },
             vigia_error: None,
+            update: UpdateState::None,
+            installer: Arc::new(updater::Real),
+            current: updater::current().to_owned(),
             focused: true,
             last_refresh: Instant::now(),
         };
+        model.refresh_update();
         if model.preparer.is_some() {
             model.screen = Screen::Prep;
             model.repo = remembered.repo;
@@ -636,6 +666,7 @@ impl Model {
     /// queue on the lock of gvsd.
     pub fn reload(&mut self) {
         self.confirming = None;
+        self.refresh_update();
         if self.view_loading() {
             return;
         }
@@ -690,6 +721,49 @@ impl Model {
             Screen::Detail => self.detail.is_loading(),
             Screen::Settings => false,
         }
+    }
+
+    /// The state of the new version (the notice and its button).
+    pub fn update(&self) -> &UpdateState {
+        &self.update
+    }
+
+    /// Reads what the Vigía found; the notice shows only for a version above the installed one (`update.json`
+    /// can be stale after an update). A download or a finished install is not disturbed; a failure stays while
+    /// the same version is still the one found.
+    pub fn refresh_update(&mut self) {
+        if matches!(
+            self.update,
+            UpdateState::Downloading(_) | UpdateState::Done(..)
+        ) {
+            return;
+        }
+        let found = self
+            .vigia_dir
+            .as_ref()
+            .and_then(read_update)
+            .and_then(|v| newest_after(&self.current, &[v]));
+        self.update = match (
+            found,
+            std::mem::replace(&mut self.update, UpdateState::None),
+        ) {
+            (Some(v), UpdateState::Failed(f, text)) if v == f => UpdateState::Failed(f, text),
+            (Some(v), _) => UpdateState::Available(v),
+            (None, _) => UpdateState::None,
+        };
+    }
+
+    /// The button «Actualizar»: downloads and installs the version offered (again after a failure).
+    pub fn start_update(&mut self) {
+        if let UpdateState::Available(v) | UpdateState::Failed(v, _) = self.update {
+            self.ask(Request::Update(v));
+        }
+    }
+
+    /// Swaps the installer and the installed version (tests: no network).
+    pub fn set_updater(&mut self, installer: Arc<dyn Installer>, current: &str) {
+        self.installer = installer;
+        self.current = current.to_owned();
     }
 
     /// The settings of the Vigía.
@@ -819,10 +893,15 @@ impl Model {
                 self.seqs.init = seq;
                 self.init = Load::Loading;
             }
+            Request::Update(version) => {
+                self.seqs.update = seq;
+                self.update = UpdateState::Downloading(*version);
+            }
         }
         self.jobs.push(Job {
             client: self.client.clone(),
             preparer: self.preparer.clone(),
+            installer: self.installer.clone(),
             seq,
             request,
         });
@@ -866,6 +945,14 @@ impl Model {
                 self.init = into(*result);
                 if done {
                     self.ask(Request::Repos);
+                }
+            }
+            Answer::Updated(result) if seq == self.seqs.update => {
+                if let UpdateState::Downloading(v) = self.update {
+                    self.update = match result {
+                        Ok(done) => UpdateState::Done(v, done),
+                        Err(text) => UpdateState::Failed(v, text),
+                    };
                 }
             }
             Answer::Inbox(result) if seq == self.seqs.inbox => self.inbox = into(result),
@@ -1626,5 +1713,82 @@ mod tests {
         assert_eq!(text, "{\"enabled\": false, \"minutes\": 1}\n");
         assert!(model.vigia_error().is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct FakeInstaller(Result<Installed, String>);
+
+    impl Installer for FakeInstaller {
+        fn install(&self, _: Version) -> Result<Installed, String> {
+            self.0.clone()
+        }
+    }
+
+    fn with_update(
+        name: &str,
+        newest: &str,
+        current: &str,
+        result: Result<Installed, String>,
+    ) -> Model {
+        let dir = std::env::temp_dir().join(format!("gvsd-upd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("update.json"),
+            format!("{{\"checked\": null, \"newest\": \"{newest}\", \"notified\": null}}"),
+        )
+        .unwrap();
+        let mut model = Model::load(
+            Arc::new(Fake::default()),
+            Some(StateFile::new(dir.join("state.json"))),
+        );
+        model.set_updater(Arc::new(FakeInstaller(result)), current);
+        model.refresh_update();
+        model
+    }
+
+    fn run_update_jobs(model: &mut Model) {
+        for job in model.take_jobs() {
+            if matches!(job.request, Request::Update(_)) {
+                let outcome = job.run();
+                model.apply(outcome);
+            }
+        }
+    }
+
+    #[test]
+    fn the_notice_shows_only_for_a_higher_version() {
+        let m = with_update("hi", "0.4.0", "0.3.0", Ok(Installed::Opened));
+        assert_eq!(m.update(), &UpdateState::Available(Version(0, 4, 0)));
+        let m = with_update("same", "0.3.0", "0.3.0", Ok(Installed::Opened));
+        assert_eq!(m.update(), &UpdateState::None);
+        let m = with_update("old", "0.2.0", "0.3.0", Ok(Installed::Opened));
+        assert_eq!(m.update(), &UpdateState::None);
+    }
+
+    #[test]
+    fn the_button_downloads_then_finishes() {
+        let mut m = with_update("ok", "0.4.0", "0.3.0", Ok(Installed::Opened));
+        m.start_update();
+        assert_eq!(m.update(), &UpdateState::Downloading(Version(0, 4, 0)));
+        m.refresh_update();
+        assert_eq!(m.update(), &UpdateState::Downloading(Version(0, 4, 0)));
+        run_update_jobs(&mut m);
+        assert_eq!(
+            m.update(),
+            &UpdateState::Done(Version(0, 4, 0), Installed::Opened)
+        );
+    }
+
+    #[test]
+    fn a_failure_is_shown_and_the_button_tries_again() {
+        let mut m = with_update("bad", "0.4.0", "0.3.0", Err("SHA-256 mismatch".into()));
+        m.start_update();
+        run_update_jobs(&mut m);
+        let failed = UpdateState::Failed(Version(0, 4, 0), "SHA-256 mismatch".into());
+        assert_eq!(m.update(), &failed);
+        m.refresh_update();
+        assert_eq!(m.update(), &failed);
+        m.start_update();
+        assert_eq!(m.update(), &UpdateState::Downloading(Version(0, 4, 0)));
     }
 }
