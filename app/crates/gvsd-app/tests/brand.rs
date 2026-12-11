@@ -1,14 +1,17 @@
 //! The brand of docs/marca.md: colours only in `src/tokens.rs`, and no rounded corners, blur, gradients or shadows.
 use std::path::{Path, PathBuf};
 
-use gvsd_app::tokens::chamfer;
+use gvsd_app::tokens::{DARK, LIGHT, chamfer};
 
 #[test]
 fn the_chamfer_is_the_same_fill_on_every_render() {
-    for on in [false, true] {
-        assert_eq!(chamfer(on), chamfer(on), "{on}");
+    for palette in [&DARK, &LIGHT] {
+        for on in [false, true] {
+            assert_eq!(chamfer(palette, on), chamfer(palette, on), "{on}");
+        }
+        assert_ne!(chamfer(palette, false), chamfer(palette, true));
     }
-    assert_ne!(chamfer(false), chamfer(true));
+    assert_ne!(chamfer(&DARK, false), chamfer(&LIGHT, false));
 }
 
 /// The patterns that are not allowed outside `tokens.rs`.

@@ -29,27 +29,47 @@ más anchos de la familia no sirven: ámbar (78-116, choca con «esperando»), m
 
 ## Temas
 
-- **Oscuro por defecto** (como el ADE, contra la regla 1 del Portal): herramienta de ratos largos, en la Deck.
-- Neutros del Portal tal cual (oscuro): `--fondo` `#0d171e`, `--superficie` `#111f29`, `--superficie-2` `#16242e`,
-  `--borde` `#2b3d49`, `--tinta` `#e6eef3`, `--tinta-2` `#9fb2bf`, `--texto-3` `#7d919e`.
-- El tema claro hereda los neutros claros del Portal; en la v0.1 la app solo trae el oscuro (pendiente `MARCA-1`).
+- La app sigue el tema del sistema; **si el sistema no da ninguno, oscuro** (como el ADE, contra la regla 1 del
+  Portal: herramienta de ratos largos, en la Deck). El cambio de tema con la app abierta se aplica al momento.
+- De dónde sale el tema (comprobado el 2026-12-11 en el código de `~/.cargo/registry`, versiones de `app/Cargo.lock`):
+  - Windows y macOS: winit 0.30.13 (`platform_impl/windows/window.rs` y `platform_impl/macos/window_delegate.rs`,
+    `theme()`).
+  - Linux, la Deck incluida: winit no da el del sistema (`platform_impl/linux/x11/window.rs`, `theme()` es `None`;
+    `linux/wayland/window/state.rs`, solo el que ponga la propia app, y no hay `ThemeChanged`). La app lee
+    `org.freedesktop.appearance color-scheme` del portal XDG con mundy 0.2.3 (`src/freedesktop/mod.rs`: `1` oscuro,
+    `2` claro, otro valor sin preferencia; escucha `SettingChanged`), al arrancar sin esperar la respuesta y mientras
+    corre. Sin preferencia, sin portal, sin D-Bus o con error, oscuro.
+- Neutros del Portal tal cual:
+
+| Token | Oscuro | Claro |
+|---|---|---|
+| `--fondo` | `#0d171e` | `#fbfcfd` |
+| `--superficie` | `#111f29` | `#ffffff` |
+| `--superficie-2` | `#16242e` | `#f1f6f9` |
+| `--borde` | `#2b3d49` | `#b9cbd6` |
+| `--tinta` | `#e6eef3` | `#13212b` |
+| `--tinta-2` | `#9fb2bf` | `#4a5c69` |
+| `--texto-3` | `#7d919e` | `#5a6d7a` |
+
+- El acento en claro: texto en `#2577bb` (nunca sobre `--superficie-2`); el marcador activo y el filete, en el vivo.
+- Los campos de texto y las barras de desplazamiento son los de Freya, con su tema por defecto en los dos casos.
 
 ## Estados de un Mensaje
 
 Siempre **icono y texto**, nunca solo color; el texto es el valor de la CLI tal cual (Q-43). Todos ≥4,5:1 sobre los tres
-fondos oscuros.
+fondos de su tema.
 
-| Estado | Icono | Color (oscuro) | Origen |
-|---|---|---|---|
-| `open` | ○ | `--tinta-2` `#9fb2bf` | propio |
-| `seen` | ◐ | `--tinta-2` | propio |
-| `waiting` | ▲ | ámbar `#e0a526` (claro `#8a5a00`) | GVTerm, vía ADE |
-| `accepted` | ● | `--celeste` `#1aa6df` (claro `--celeste-hondo`) | Portal |
-| `delivered` | ✓ | `--ok-texto` `#8fb09e` (claro `#3f5a4b`) | Portal |
-| `closed` | ✓ | `--texto-3` `#7d919e` | propio |
-| `rejected` | ✗ | `--peligro` `#f27ab0` (claro `#a3135f`) | Portal |
-| `withdrawn` | – | `--texto-3` | propio |
-| `published` | ◆ | `--tinta-2` | propio |
+| Estado | Icono | Color (oscuro) | Color (claro) | Origen |
+|---|---|---|---|---|
+| `open` | ○ | `--tinta-2` `#9fb2bf` | `#4a5c69` | propio |
+| `seen` | ◐ | `--tinta-2` | `--tinta-2` | propio |
+| `waiting` | ▲ | ámbar `#e0a526` | `#8a5a00` | GVTerm, vía ADE |
+| `accepted` | ● | `--celeste` `#1aa6df` | `--celeste-hondo` `#0072a8` | Portal |
+| `delivered` | ✓ | `--ok-texto` `#8fb09e` | `#3f5a4b` | Portal |
+| `closed` | ✓ | `--texto-3` `#7d919e` | `#5a6d7a` | propio |
+| `rejected` | ✗ | `--peligro` `#f27ab0` | `#a3135f` | Portal |
+| `withdrawn` | – | `--texto-3` | `--texto-3` | propio |
+| `published` | ◆ | `--tinta-2` | `--tinta-2` | propio |
 
 - «sin actualizar» (`stale`): ▲ en ámbar. Un error de la CLI: ✗ en `--peligro`, con su código y su motivo.
 
@@ -89,8 +109,8 @@ un estado solo por color y darle significado al acento.
 ## Dónde se aplica
 
 La ventana de `gvsd-app` y el README. Los colores viven en un solo sitio, `app/crates/gvsd-app/src/tokens.rs`, con el
-origen de cada uno en un comentario; un test comprueba los contrastes de esta hoja y otro rechaza colores escritos fuera
-de ese archivo.
+origen de cada uno en un comentario; dos tests comprueban los contrastes de cada tema y otro rechaza colores escritos
+fuera de ese archivo.
 
 ## Recursos para los generadores
 
