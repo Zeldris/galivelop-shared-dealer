@@ -250,6 +250,39 @@ fn a_remembered_repo_opens_its_inbox() {
 }
 
 #[test]
+fn the_open_window_refreshes_the_inbox_when_it_gets_the_focus() {
+    let place = Place::new("focus");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake::default());
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    let inboxes = |fake: &Fake| {
+        fake.calls()
+            .iter()
+            .filter(|call| *call == "inbox acme/gart")
+            .count()
+    };
+    assert_eq!(inboxes(&fake), 1);
+    let focus = |runner: &mut TestingRunner, focused: bool| {
+        runner.run_in(|| {
+            Platform::get()
+                .current_window()
+                .is_app_focused
+                .clone()
+                .set(focused)
+        });
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(2500) {
+            runner.poll_n(Duration::from_millis(50), 1);
+        }
+    };
+    focus(&mut runner, false);
+    assert_eq!(inboxes(&fake), 1, "losing the focus refreshes nothing");
+    focus(&mut runner, true);
+    assert_eq!(inboxes(&fake), 2, "getting it back refreshes once");
+}
+
+#[test]
 fn a_stale_answer_says_so_in_the_heading() {
     let place = Place::new("stale");
     place.remember("acme/gart");

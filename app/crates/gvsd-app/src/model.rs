@@ -297,6 +297,20 @@ pub struct Model {
     vigia: Settings,
     autostart: fn(bool) -> Result<(), String>,
     vigia_error: Option<String>,
+    /// Whether the window had the focus at the last look, and when the window last refreshed by itself.
+    focused: bool,
+    last_refresh: Instant,
+}
+
+/// Whether the open window refreshes the Buzón now: when it just got the focus or when `since_last` reaches
+/// `interval`, and never while a call is already running.
+pub fn refresh_due(
+    focus_gained: bool,
+    since_last: Duration,
+    interval: Duration,
+    loading: bool,
+) -> bool {
+    !loading && (focus_gained || since_last >= interval)
 }
 
 fn no_autostart(_: bool) -> Result<(), String> {
@@ -372,6 +386,8 @@ impl Model {
                 no_autostart
             },
             vigia_error: None,
+            focused: true,
+            last_refresh: Instant::now(),
         };
         if model.preparer.is_some() {
             model.screen = Screen::Prep;
@@ -627,6 +643,31 @@ impl Model {
         if let Some(request) = request {
             self.ask(request);
         }
+    }
+
+    /// Whether the window should refresh the Buzón now (see [`refresh_due`]); only the Buzón on screen is refreshed.
+    pub fn window_refresh_due(&self, focused: bool, now: Instant) -> bool {
+        self.screen == Screen::Inbox
+            && refresh_due(
+                focused && !self.focused,
+                now.saturating_duration_since(self.last_refresh),
+                Duration::from_secs(u64::from(self.vigia.minutes) * 60),
+                self.view_loading(),
+            )
+    }
+
+    /// Whether the focus differs from the one of the last look.
+    pub fn focus_changed(&self, focused: bool) -> bool {
+        self.focused != focused
+    }
+
+    /// The look of the window at `now`: refreshes the Buzón if it is due (same call as the manual refresh).
+    pub fn window_tick(&mut self, focused: bool, now: Instant) {
+        if self.window_refresh_due(focused, now) {
+            self.last_refresh = now;
+            self.reload();
+        }
+        self.focused = focused;
     }
 
     /// Whether the call of the view on screen is still running.
@@ -934,6 +975,52 @@ mod tests {
             Load::Failed(CallError::ExitCode { code, .. }) => *code,
             _ => None,
         }
+    }
+
+    #[test]
+    fn the_refresh_is_due_on_focus_or_interval_but_not_while_loading() {
+        let minute = Duration::from_secs(60);
+        let none = Duration::ZERO;
+        assert!(refresh_due(true, none, minute, false));
+        assert!(refresh_due(false, minute, minute, false));
+        assert!(!refresh_due(
+            false,
+            minute - Duration::from_secs(1),
+            minute,
+            false
+        ));
+        assert!(!refresh_due(true, minute, minute, true));
+    }
+
+    #[test]
+    fn the_window_refreshes_the_inbox_on_focus_and_every_interval() {
+        let mut model = model();
+        model.screen = Screen::Inbox;
+        model.repo = Some("acme/gart".into());
+        model.inbox = Load::Idle;
+        let _ = model.take_jobs();
+        let start = Instant::now();
+        model.last_refresh = start;
+        model.window_tick(true, start + Duration::from_secs(1));
+        assert!(!model.has_jobs(), "no change of focus, no interval yet");
+        model.window_tick(false, start + Duration::from_secs(2));
+        assert!(!model.has_jobs());
+        model.window_tick(true, start + Duration::from_secs(3));
+        let jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].request, Request::Inbox("acme/gart".into()));
+        // Still loading: neither the focus nor the interval asks again.
+        model.window_tick(false, start + Duration::from_secs(4));
+        model.window_tick(true, start + Duration::from_secs(5));
+        model.window_tick(true, start + Duration::from_secs(3600));
+        assert!(!model.has_jobs());
+        // Answered, the default five minutes count from the last refresh, with the Vigía off or on.
+        model.inbox = Load::Idle;
+        model.vigia.enabled = false;
+        model.window_tick(true, start + Duration::from_secs(3 + 299));
+        assert!(!model.has_jobs());
+        model.window_tick(true, start + Duration::from_secs(3 + 300));
+        assert_eq!(model.take_jobs().len(), 1);
     }
 
     #[test]
