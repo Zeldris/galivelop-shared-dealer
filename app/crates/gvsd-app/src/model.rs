@@ -296,6 +296,7 @@ pub struct Model {
     vigia_dir: Option<VigiaDir>,
     vigia: Settings,
     autostart: fn(bool) -> Result<(), String>,
+    launcher: fn() -> Result<(), String>,
     vigia_error: Option<String>,
     /// Whether the window had the focus at the last look, and when the window last refreshed by itself.
     focused: bool,
@@ -314,6 +315,10 @@ pub fn refresh_due(
 }
 
 fn no_autostart(_: bool) -> Result<(), String> {
+    Ok(())
+}
+
+fn no_launch() -> Result<(), String> {
     Ok(())
 }
 
@@ -384,6 +389,11 @@ impl Model {
                 crate::autostart::sync
             } else {
                 no_autostart
+            },
+            launcher: if real {
+                crate::autostart::launch
+            } else {
+                no_launch
             },
             vigia_error: None,
             focused: true,
@@ -710,17 +720,28 @@ impl Model {
 
     /// Saves `settings` in `vigia.json` and follows them at login; the Vigía running reads the file again.
     fn change_vigia(&mut self, settings: Settings) {
-        self.vigia = settings;
         self.vigia_error = None;
         let Some(dir) = &self.vigia_dir else {
+            self.vigia = settings;
             return;
         };
         if let Err(error) = dir.save_settings(settings) {
             self.vigia_error = Some(strings::vigia_settings_failed(&error));
             return;
         }
+        let was_enabled = self.vigia.enabled;
+        self.vigia = settings;
+        if settings.enabled == was_enabled {
+            return;
+        }
         if let Err(error) = (self.autostart)(settings.enabled) {
             self.vigia_error = Some(strings::vigia_register_failed(&error));
+        }
+        // Turning it on starts it now, so the person does not wait for the next login; a failure never blocks.
+        if settings.enabled
+            && let Err(error) = (self.launcher)()
+        {
+            dir.log(&strings::autostart_failed(&error));
         }
     }
 
@@ -1578,12 +1599,27 @@ mod tests {
             Arc::new(Fake::default()),
             Some(StateFile::new(dir.join("state.json"))),
         );
+        static LAUNCHES: AtomicI32 = AtomicI32::new(0);
+        fn launch() -> Result<(), String> {
+            LAUNCHES.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
         model.autostart = record;
+        model.launcher = launch;
+        // Already on by default: moving the frequency neither syncs nor launches.
         model.set_vigia_minutes(500);
         assert_eq!(model.vigia().minutes, 60);
-        assert_eq!(LAST.load(Ordering::SeqCst), 1);
+        assert_eq!(LAST.load(Ordering::SeqCst), -1);
+        assert_eq!(LAUNCHES.load(Ordering::SeqCst), 0);
         model.set_vigia_enabled(false);
         assert_eq!(LAST.load(Ordering::SeqCst), 0);
+        assert_eq!(LAUNCHES.load(Ordering::SeqCst), 0);
+        model.set_vigia_enabled(true);
+        assert_eq!(LAST.load(Ordering::SeqCst), 1);
+        assert_eq!(LAUNCHES.load(Ordering::SeqCst), 1);
+        model.set_vigia_minutes(7);
+        assert_eq!(LAUNCHES.load(Ordering::SeqCst), 1);
+        model.set_vigia_enabled(false);
         model.set_vigia_minutes(-4);
         assert_eq!(model.vigia().minutes, 1);
         let text = std::fs::read_to_string(dir.join("vigia.json")).expect("saved");
