@@ -1,0 +1,690 @@
+//! The `gvsd-app --vigia` mode: the loop without a window that watches the Buzón of every Repo (v0.3, decisions 1,
+//! 3 and 4; ADR 0005). It only reads: `repo list` and `inbox`, never `--ack` nor any write.
+//!
+//! Everything it keeps lives in the folder of the app (`dirs::config_dir()/gvsd-app/`, next to `state.json`):
+//! - `vigia.json`, its settings (`{"enabled": bool, "minutes": n}`), written by Ajustes; see [`minutes`].
+//! - `vigia-notified.json`, what was already notified ([`Notified`]), written atomically after each round.
+//! - `vigia.log`, its log: errors, Notificaciones, start and stop; rewritten atomically, its last [`LOG_LINES`].
+//! - `vigia.lock` and `vigia.owner`, the single-instance lock (see [`acquire`]).
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gvsd_client::contract::Inbox;
+use gvsd_client::{CallError, Gvsd, Launcher};
+
+use crate::strings;
+use crate::vigia::{Notification, Notified, round};
+
+/// The argument that starts the Vigía instead of the window.
+pub const ARGUMENT: &str = "--vigia";
+/// The settings of the Vigía.
+pub const SETTINGS_FILE: &str = "vigia.json";
+/// What was already notified.
+pub const NOTIFIED_FILE: &str = "vigia-notified.json";
+/// The log.
+pub const LOG_FILE: &str = "vigia.log";
+/// The file the running Vigía holds locked.
+pub const LOCK_FILE: &str = "vigia.lock";
+/// The token of the Vigía that should be running: the newest one started.
+pub const OWNER_FILE: &str = "vigia.owner";
+/// The frequency by default, in minutes.
+pub const DEFAULT_MINUTES: u32 = 5;
+/// The lowest and highest frequency, in minutes.
+pub const MIN_MINUTES: u32 = 1;
+pub const MAX_MINUTES: u32 = 60;
+/// How many lines the log keeps.
+pub const LOG_LINES: usize = 1000;
+/// How often a waiting Vigía looks at its settings and at whether it was replaced.
+pub const TICK: Duration = Duration::from_secs(2);
+
+/// The folder of the app, where the Vigía keeps its files; the tests give one of their own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VigiaDir {
+    dir: PathBuf,
+}
+
+impl VigiaDir {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// The folder of the person's configuration (the one of `state.json`), if the system has one.
+    pub fn default_location() -> Option<Self> {
+        dirs::config_dir().map(|dir| Self::new(dir.join("gvsd-app")))
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+
+    /// The frequency of the settings file, in minutes; `None` is off (see [`minutes`]).
+    pub fn minutes(&self) -> Option<u32> {
+        minutes(fs::read_to_string(self.path(SETTINGS_FILE)).ok().as_deref())
+    }
+
+    /// What was notified; a missing or unreadable file is the empty state.
+    pub fn load_notified(&self) -> Notified {
+        fs::read_to_string(self.path(NOTIFIED_FILE))
+            .map(|text| Notified::from_json(&text))
+            .unwrap_or_default()
+    }
+
+    pub fn save_notified(&self, notified: &Notified) -> Result<(), String> {
+        let text = notified.to_json() + "\n";
+        gvsd_setup::write_atomic(&self.path(NOTIFIED_FILE), text.as_bytes(), false)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Adds a line with the time to the log, keeping its last [`LOG_LINES`]. A log that cannot be written goes to
+    /// stderr: nothing else stops for it.
+    pub fn log(&self, text: &str) {
+        let path = self.path(LOG_FILE);
+        let old = fs::read_to_string(&path).unwrap_or_default();
+        let content = with_line(&old, &format!("{} {text}", utc_stamp(SystemTime::now())));
+        if let Err(error) = gvsd_setup::write_atomic(&path, content.as_bytes(), false) {
+            eprintln!("gvsd-app --vigia: {text} (log: {error})");
+        }
+    }
+}
+
+/// `old` with `line` at the end, without its first lines past [`LOG_LINES`].
+pub fn with_line(old: &str, line: &str) -> String {
+    let lines: Vec<&str> = old.lines().chain([line]).collect();
+    let start = lines.len().saturating_sub(LOG_LINES);
+    lines[start..].join("\n") + "\n"
+}
+
+/// The frequency of the content of the settings file, in minutes, or `None` when the Vigía is off.
+///
+/// Off: `"enabled": false` or `"minutes": 0`. Otherwise `minutes` from [`MIN_MINUTES`] to [`MAX_MINUTES`] (more is
+/// [`MAX_MINUTES`]); no file, no `minutes` or anything unreadable is [`DEFAULT_MINUTES`]: on by default (decision 2).
+pub fn minutes(text: Option<&str>) -> Option<u32> {
+    let Some(settings) = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+    else {
+        return Some(DEFAULT_MINUTES);
+    };
+    if settings.get("enabled") == Some(&serde_json::Value::Bool(false)) {
+        return None;
+    }
+    match settings.get("minutes").and_then(serde_json::Value::as_u64) {
+        Some(0) => None,
+        Some(n) => Some(
+            u32::try_from(n)
+                .unwrap_or(MAX_MINUTES)
+                .clamp(MIN_MINUTES, MAX_MINUTES),
+        ),
+        None => Some(DEFAULT_MINUTES),
+    }
+}
+
+/// `at` as UTC, `YYYY-MM-DDThh:mm:ssZ`.
+pub fn utc_stamp(at: SystemTime) -> String {
+    let secs = at
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rest = secs % 86_400;
+    // Days to a civil date (H. Hinnant, «chrono-Compatible Low-Level Date Algorithms»).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+/// The calls of a round. There is nothing to write or acknowledge with.
+pub trait Source {
+    /// The Repos of the data repo, `owner/name`.
+    fn repos(&self) -> Result<Vec<String>, String>;
+    /// The Buzón of `repo`; `refresh` false reads the local clone (`--no-refresh`).
+    fn inbox(&self, repo: &str, refresh: bool) -> Result<Inbox, String>;
+}
+
+impl Source for Launcher {
+    fn repos(&self) -> Result<Vec<String>, String> {
+        Gvsd::repo_list(self)
+            .map(|repos| repos.repos.into_iter().map(|repo| repo.repo).collect())
+            .map_err(|error| describe(&error))
+    }
+
+    fn inbox(&self, repo: &str, refresh: bool) -> Result<Inbox, String> {
+        let inbox = if refresh {
+            Gvsd::inbox(self, repo)
+        } else {
+            self.inbox_no_refresh(repo)
+        };
+        inbox.map_err(|error| describe(&error))
+    }
+}
+
+/// A failed call for the log: what failed and the last line of its stderr, if any.
+fn describe(error: &CallError) -> String {
+    match error
+        .stderr()
+        .and_then(|stderr| stderr.lines().rev().find(|line| !line.trim().is_empty()))
+    {
+        Some(line) => format!("{error} ({})", line.trim()),
+        None => error.to_string(),
+    }
+}
+
+/// Shows a Notificación.
+pub trait Notifier {
+    fn notify(&self, notification: &Notification) -> Result<(), String>;
+}
+
+/// Until the Notificaciones of the system: writes them to the log.
+pub struct LogNotifier<'a>(pub &'a VigiaDir);
+
+impl Notifier for LogNotifier<'_> {
+    fn notify(&self, notification: &Notification) -> Result<(), String> {
+        self.0.log(&strings::vigia_notified(
+            &notification.title,
+            &notification.body,
+        ));
+        Ok(())
+    }
+}
+
+/// One round: `repo list`, the Buzón of the first Repo with the network and the others with `--no-refresh`, one
+/// Notificación for what is new; the state to keep. A Repo with an error brings nothing (it is tried again in the
+/// next round); a failed `repo list` or Notificación keeps `before`, so nothing is lost. Errors go to `log`.
+pub fn one_round(
+    source: &dyn Source,
+    notifier: &dyn Notifier,
+    before: &Notified,
+    log: &mut dyn FnMut(&str),
+) -> Notified {
+    let repos = match source.repos() {
+        Ok(repos) => repos,
+        Err(error) => {
+            log(&strings::vigia_repos_failed(&error));
+            return before.clone();
+        }
+    };
+    let inboxes: Vec<(String, Result<Inbox, String>)> = repos
+        .into_iter()
+        .enumerate()
+        .map(|(index, repo)| {
+            let inbox = source.inbox(&repo, index == 0);
+            if let Err(error) = &inbox {
+                log(&strings::vigia_inbox_failed(&repo, error));
+            }
+            (repo, inbox)
+        })
+        .collect();
+    let round = round(&inboxes, before);
+    if let Some(notification) = &round.notification
+        && let Err(error) = notifier.notify(notification)
+    {
+        log(&strings::vigia_notify_failed(&error));
+        return before.clone();
+    }
+    round.notified
+}
+
+/// The token of this process for [`OWNER_FILE`]: its pid and the time it started (a pid alone can be reused).
+pub fn token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    format!("{} {nanos}", std::process::id())
+}
+
+/// The single-instance lock, held while it lives: the system releases it when the process ends, however it ends.
+#[derive(Debug)]
+pub struct Lock {
+    _file: File,
+    owner: PathBuf,
+    token: String,
+}
+
+impl Lock {
+    /// Whether a newer Vigía has asked for the place: [`OWNER_FILE`] names another token. An unreadable file says
+    /// nothing (it may be being replaced).
+    pub fn replaced(&self) -> bool {
+        replaced(&self.owner, &self.token)
+    }
+}
+
+fn replaced(owner: &Path, token: &str) -> bool {
+    fs::read_to_string(owner).is_ok_and(|text| text.trim() != token)
+}
+
+/// Takes the place of the Vigía: a new one replaces the old one (decisions «Por defecto»).
+///
+/// It writes its `token` to [`OWNER_FILE`] and waits for the lock of [`LOCK_FILE`] (`File::try_lock`: `flock` on
+/// Unix, `LockFileEx` on Windows); the old Vigía sees that the owner is another one within a [`TICK`] of its wait and
+/// ends, releasing it. A dead Vigía holds nothing: the system releases its lock. `None` when an even newer Vigía
+/// takes the owner file before this one gets the lock: that one runs and this one ends.
+pub fn acquire(
+    dir: &VigiaDir,
+    token: &str,
+    sleep: &mut dyn FnMut(Duration),
+) -> io::Result<Option<Lock>> {
+    let owner = dir.path(OWNER_FILE);
+    gvsd_setup::write_atomic(&owner, format!("{token}\n").as_bytes(), false)
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.path(LOCK_FILE))?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+        if replaced(&owner, token) {
+            return Ok(None);
+        }
+        sleep(TICK);
+    }
+    if replaced(&owner, token) {
+        return Ok(None);
+    }
+    Ok(Some(Lock {
+        _file: file,
+        owner,
+        token: token.to_string(),
+    }))
+}
+
+/// Why the loop ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// Turned off in the settings.
+    Off,
+    /// A newer Vigía took the place.
+    Replaced,
+}
+
+/// The loop: a round, then a wait of the frequency of the settings, read again every [`TICK`] (a change applies at
+/// once; off ends it), as is whether a newer Vigía took the place. `sleep` waits; the tests give one of their own.
+pub fn run(
+    dir: &VigiaDir,
+    lock: &Lock,
+    source: &dyn Source,
+    notifier: &dyn Notifier,
+    sleep: &mut dyn FnMut(Duration),
+) -> Stop {
+    let mut notified = dir.load_notified();
+    loop {
+        if lock.replaced() {
+            return Stop::Replaced;
+        }
+        if dir.minutes().is_none() {
+            return Stop::Off;
+        }
+        let after = one_round(source, notifier, &notified, &mut |text| dir.log(text));
+        if after != notified {
+            match dir.save_notified(&after) {
+                Ok(()) => notified = after,
+                // Kept in memory: the next round does not notify it again, and tries to save it again.
+                Err(error) => {
+                    dir.log(&strings::vigia_save_failed(&error));
+                    notified = after;
+                }
+            }
+        }
+        let mut waited = Duration::ZERO;
+        loop {
+            let Some(minutes) = dir.minutes() else {
+                return Stop::Off;
+            };
+            if waited >= Duration::from_secs(u64::from(minutes) * 60) {
+                break;
+            }
+            sleep(TICK);
+            waited += TICK;
+            if lock.replaced() {
+                return Stop::Replaced;
+            }
+        }
+    }
+}
+
+/// `gvsd-app --vigia`: takes the place, picks the `gvsd` of the app and runs the loop until it is turned off or
+/// replaced.
+pub fn main() -> ExitCode {
+    let Some(dir) = VigiaDir::default_location() else {
+        eprintln!("gvsd-app --vigia: {}", strings::VIGIA_NO_FOLDER);
+        return ExitCode::FAILURE;
+    };
+    if dir.minutes().is_none() {
+        dir.log(strings::VIGIA_OFF);
+        return ExitCode::SUCCESS;
+    }
+    let mut sleep = |duration| std::thread::sleep(duration);
+    let lock = match acquire(&dir, &token(), &mut sleep) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            dir.log(strings::VIGIA_REPLACED);
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            dir.log(&strings::vigia_lock_failed(&error.to_string()));
+            return ExitCode::FAILURE;
+        }
+    };
+    // The same `gvsd` as the window: GVSD_BIN, the copy of the CLI with its Python, or the PATH. After the lock, so
+    // that two Vigías never copy the CLI at once.
+    let (_, choice) = crate::setup::System.facts();
+    let launcher = crate::setup::client(&choice);
+    dir.log(&strings::vigia_started(
+        std::process::id(),
+        dir.minutes().unwrap_or(DEFAULT_MINUTES),
+    ));
+    let stop = run(&dir, &lock, &launcher, &LogNotifier(&dir), &mut sleep);
+    dir.log(match stop {
+        Stop::Off => strings::VIGIA_OFF,
+        Stop::Replaced => strings::VIGIA_REPLACED,
+    });
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    use gvsd_client::contract::{Channel, InboxItem, PendingAction, Role, Status};
+
+    use super::*;
+
+    /// A folder of its own for a test, removed at the end.
+    struct TempDir(VigiaDir);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "gvsd-vigia-{name}-{}-{}",
+                std::process::id(),
+                token().replace(' ', "-")
+            ));
+            fs::create_dir_all(&dir).expect("the folder");
+            Self(VigiaDir::new(dir))
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0.dir);
+        }
+    }
+
+    fn item(id: &str, updated: &str) -> InboxItem {
+        InboxItem {
+            id: id.to_string(),
+            short: id.to_string(),
+            channel: Channel::Request,
+            request_type: None,
+            status: Status::Open,
+            role: Role::Destination,
+            action: PendingAction::Decide,
+            from: format!("origen-{id}"),
+            to: "yo".to_string(),
+            title: format!("titulo {id}"),
+            created: "2026-01-01".to_string(),
+            updated: updated.to_string(),
+            replies: 0,
+        }
+    }
+
+    fn inbox(repo: &str, items: Vec<InboxItem>) -> Inbox {
+        Inbox {
+            kind: "gvsd.inbox/1".to_string(),
+            repo: repo.to_string(),
+            at: "2026-01-01".to_string(),
+            items,
+            stale: false,
+            synced: None,
+            ack: None,
+        }
+    }
+
+    /// A fake `gvsd` that records every call; it can only list and read.
+    #[derive(Default)]
+    struct FakeSource {
+        repos: Option<Vec<String>>,
+        inboxes: BTreeMap<String, Result<Inbox, String>>,
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl Source for FakeSource {
+        fn repos(&self) -> Result<Vec<String>, String> {
+            self.calls.borrow_mut().push("repo list".into());
+            self.repos.clone().ok_or_else(|| "sin red".to_string())
+        }
+        fn inbox(&self, repo: &str, refresh: bool) -> Result<Inbox, String> {
+            let flag = if refresh { "" } else { " --no-refresh" };
+            self.calls.borrow_mut().push(format!("inbox {repo}{flag}"));
+            self.inboxes
+                .get(repo)
+                .cloned()
+                .unwrap_or_else(|| Err("unknown".into()))
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeNotifier {
+        fail: bool,
+        shown: RefCell<Vec<Notification>>,
+    }
+
+    impl Notifier for FakeNotifier {
+        fn notify(&self, notification: &Notification) -> Result<(), String> {
+            self.shown.borrow_mut().push(notification.clone());
+            if self.fail {
+                Err("no notification daemon".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    fn two_repos() -> FakeSource {
+        FakeSource {
+            repos: Some(vec!["acme/a".into(), "acme/b".into()]),
+            inboxes: BTreeMap::from([
+                ("acme/a".to_string(), Err("sin red".to_string())),
+                (
+                    "acme/b".to_string(),
+                    Ok(inbox("acme/b", vec![item("M1", "t1")])),
+                ),
+            ]),
+            ..FakeSource::default()
+        }
+    }
+
+    #[test]
+    fn a_round_refreshes_only_the_first_inbox_and_skips_a_repo_without_network() {
+        let source = two_repos();
+        let notifier = FakeNotifier::default();
+        let mut log = Vec::new();
+        let after = one_round(&source, &notifier, &Notified::default(), &mut |line| {
+            log.push(line.to_string())
+        });
+        assert_eq!(
+            *source.calls.borrow(),
+            ["repo list", "inbox acme/a", "inbox acme/b --no-refresh"]
+        );
+        assert_eq!(log, ["No se pudo leer el Buzón de acme/a: sin red"]);
+        let shown = notifier.shown.borrow();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].body, "origen-M1: titulo M1");
+        assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/b"]);
+    }
+
+    #[test]
+    fn a_round_with_what_was_notified_is_silent() {
+        let source = two_repos();
+        let notifier = FakeNotifier::default();
+        let first = one_round(&source, &notifier, &Notified::default(), &mut |_| {});
+        let second = one_round(&source, &notifier, &first, &mut |_| {});
+        assert_eq!(notifier.shown.borrow().len(), 1);
+        assert_eq!(second, first);
+        // Only reads, never `--ack` nor a write: the source has nothing else to call.
+        assert!(
+            source
+                .calls
+                .borrow()
+                .iter()
+                .all(|call| call == "repo list" || call.starts_with("inbox "))
+        );
+    }
+
+    #[test]
+    fn a_failed_repo_list_or_notification_keeps_the_state() {
+        let before = one_round(
+            &two_repos(),
+            &FakeNotifier::default(),
+            &Notified::default(),
+            &mut |_| {},
+        );
+        let offline = FakeSource::default();
+        let mut log = Vec::new();
+        let after = one_round(&offline, &FakeNotifier::default(), &before, &mut |line| {
+            log.push(line.to_string())
+        });
+        assert_eq!(after, before);
+        assert_eq!(*offline.calls.borrow(), ["repo list"]);
+        assert_eq!(log, ["No se pudo leer la lista de Repos: sin red"]);
+
+        let failing = FakeNotifier {
+            fail: true,
+            ..FakeNotifier::default()
+        };
+        let mut log = Vec::new();
+        let kept = one_round(&two_repos(), &failing, &Notified::default(), &mut |line| {
+            log.push(line.to_string())
+        });
+        assert_eq!(kept, Notified::default());
+        assert_eq!(
+            log.last().map(String::as_str),
+            Some("No se pudo enseñar la Notificación: no notification daemon")
+        );
+    }
+
+    #[test]
+    fn the_frequency_is_five_by_default_from_one_to_sixty_and_zero_is_off() {
+        assert_eq!(minutes(None), Some(5));
+        assert_eq!(minutes(Some("not json")), Some(5));
+        assert_eq!(minutes(Some("{}")), Some(5));
+        assert_eq!(minutes(Some(r#"{"minutes": "10"}"#)), Some(5));
+        assert_eq!(minutes(Some(r#"{"minutes": -3}"#)), Some(5));
+        assert_eq!(minutes(Some(r#"{"minutes": 1}"#)), Some(1));
+        assert_eq!(minutes(Some(r#"{"minutes": 60}"#)), Some(60));
+        assert_eq!(minutes(Some(r#"{"minutes": 61}"#)), Some(60));
+        assert_eq!(minutes(Some(r#"{"minutes": 99999999999}"#)), Some(60));
+        assert_eq!(minutes(Some(r#"{"minutes": 0}"#)), None);
+        assert_eq!(minutes(Some(r#"{"enabled": false, "minutes": 10}"#)), None);
+        assert_eq!(
+            minutes(Some(r#"{"enabled": true, "minutes": 10}"#)),
+            Some(10)
+        );
+        let temp = TempDir::new("settings");
+        assert_eq!(temp.0.minutes(), Some(5));
+        fs::write(temp.0.path(SETTINGS_FILE), r#"{"minutes": 15}"#).expect("settings");
+        assert_eq!(temp.0.minutes(), Some(15));
+    }
+
+    #[test]
+    fn a_new_vigia_replaces_the_old_one_through_the_lock() {
+        let temp = TempDir::new("lock");
+        let old = acquire(&temp.0, "old 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        assert!(!old.replaced());
+        // The new one waits; the old one sees it on its next tick and ends, releasing the lock.
+        let old = RefCell::new(Some(old));
+        let mut ticks = 0;
+        let new = acquire(&temp.0, "new 2", &mut |duration| {
+            assert_eq!(duration, TICK);
+            ticks += 1;
+            let held = old.borrow_mut().take().expect("asked once");
+            assert!(held.replaced());
+            drop(held);
+        })
+        .expect("io")
+        .expect("the lock");
+        assert_eq!(ticks, 1);
+        assert!(!new.replaced());
+        // A third one that is overtaken while it waits gives up without the lock.
+        let overtaken = acquire(&temp.0, "third 3", &mut |_| {
+            fs::write(temp.0.path(OWNER_FILE), "fourth 4\n").expect("owner");
+        })
+        .expect("io");
+        assert!(overtaken.is_none());
+        assert!(new.replaced());
+    }
+
+    #[test]
+    fn the_loop_saves_what_it_notified_and_stops_when_turned_off_or_replaced() {
+        let temp = TempDir::new("loop");
+        let dir = &temp.0;
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("settings");
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let source = two_repos();
+        let notifier = FakeNotifier::default();
+        let mut slept = Duration::ZERO;
+        let stop = run(dir, &lock, &source, &notifier, &mut |duration| {
+            slept += duration;
+            // Two rounds, then off in the middle of the second wait.
+            if slept == Duration::from_secs(90) {
+                fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
+            }
+        });
+        assert_eq!(stop, Stop::Off);
+        assert_eq!(slept, Duration::from_secs(90));
+        let rounds = source
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| *c == "repo list")
+            .count();
+        assert_eq!(rounds, 2);
+        assert_eq!(notifier.shown.borrow().len(), 1);
+        assert_eq!(dir.load_notified().0.keys().collect::<Vec<_>>(), ["acme/b"]);
+        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("the log");
+        assert_eq!(log.lines().count(), 2);
+        assert!(log.lines().all(|line| line.ends_with("acme/a: sin red")));
+
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("on");
+        let stop = run(dir, &lock, &source, &notifier, &mut |_| {
+            fs::write(dir.path(OWNER_FILE), "newer 2\n").expect("owner");
+        });
+        assert_eq!(stop, Stop::Replaced);
+        assert_eq!(notifier.shown.borrow().len(), 1);
+    }
+
+    #[test]
+    fn the_log_keeps_its_last_lines_with_the_time() {
+        let old: String = (0..LOG_LINES).map(|n| format!("{n}\n")).collect();
+        let new = with_line(&old, "last");
+        assert_eq!(new.lines().count(), LOG_LINES);
+        assert!(new.starts_with("1\n") && new.ends_with("last\n"));
+        assert_eq!(with_line("", "one"), "one\n");
+        let at = |secs| utc_stamp(UNIX_EPOCH + Duration::from_secs(secs));
+        assert_eq!(at(0), "1970-01-01T00:00:00Z");
+        assert_eq!(at(951_868_799), "2000-02-29T23:59:59Z");
+        assert_eq!(at(1_796_994_309), "2026-12-11T13:05:09Z");
+    }
+}

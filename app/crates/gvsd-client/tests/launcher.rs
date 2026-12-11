@@ -423,6 +423,24 @@ fn the_reads_pass_their_filters_and_no_repo_when_they_do_not_act() {
             "acme/gart"
         ]
     );
+    let fake = Fake::answering("inbox-local", &fixture("inbox.json"), 0);
+    let inbox = fake
+        .launcher()
+        .inbox_no_refresh("acme/gart")
+        .expect("the inbox");
+    assert_eq!(inbox.repo, "acme/gart");
+    assert_eq!(
+        fake.args(),
+        [
+            "inbox",
+            "--json",
+            "--via",
+            "gvsd-app",
+            "--repo",
+            "acme/gart",
+            "--no-refresh"
+        ]
+    );
 }
 
 #[test]

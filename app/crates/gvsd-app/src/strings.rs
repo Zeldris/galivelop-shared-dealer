@@ -321,3 +321,29 @@ pub fn notification_line(from: &str, title: &str) -> String {
 pub fn notification_more(count: usize) -> String {
     format!("y {count} más")
 }
+
+// The log of the Vigía (`vigia.log` in the folder of the app).
+pub fn vigia_started(pid: u32, minutes: u32) -> String {
+    format!("Vigía en marcha (pid {pid}, cada {minutes} min)")
+}
+pub const VIGIA_OFF: &str = "Vigía parado: apagado en Ajustes";
+pub const VIGIA_REPLACED: &str = "Vigía parado: lo sustituye otro más nuevo";
+pub const VIGIA_NO_FOLDER: &str = "Vigía parado: el sistema no da carpeta de configuración";
+pub fn vigia_lock_failed(error: &str) -> String {
+    format!("Vigía parado: no se pudo tomar el cerrojo: {error}")
+}
+pub fn vigia_repos_failed(error: &str) -> String {
+    format!("No se pudo leer la lista de Repos: {error}")
+}
+pub fn vigia_inbox_failed(repo: &str, error: &str) -> String {
+    format!("No se pudo leer el Buzón de {repo}: {error}")
+}
+pub fn vigia_notified(title: &str, body: &str) -> String {
+    format!("Notificación: {title} · {}", body.replace('\n', " · "))
+}
+pub fn vigia_notify_failed(error: &str) -> String {
+    format!("No se pudo enseñar la Notificación: {error}")
+}
+pub fn vigia_save_failed(error: &str) -> String {
+    format!("No se pudo guardar lo notificado: {error}")
+}
