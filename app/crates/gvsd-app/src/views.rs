@@ -46,14 +46,13 @@ pub fn status_text(status: &Status) -> (String, Rgb) {
     (marked(mark, status.as_str()), ink)
 }
 
-/// The short name of the Repo `name`: its `short` in the Repos loaded, else the part after `/` without a leading
-/// `galivelop-`.
+/// The short name of the Repo `name`: its `short` in the Repos loaded, else `name` whole. The default short name is
+/// the CLI's to give: copying it here would show two unregistered Repos of the same name alike.
 pub fn repo_short(name: &str, repos: Option<&Repos>) -> String {
     if let Some(repo) = repos.and_then(|repos| repos.repos.iter().find(|repo| repo.repo == name)) {
         return repo.short.clone();
     }
-    let tail = name.rsplit('/').next().unwrap_or(name);
-    tail.strip_prefix("galivelop-").unwrap_or(tail).to_owned()
+    name.to_owned()
 }
 
 /// One line of text, cut with an ellipsis.
@@ -113,9 +112,9 @@ impl Component for Bar {
             let on = screen == target || (screen == Screen::Detail && target == Screen::Messages);
             button(text, on, move || model.write().go(target))
         };
-        rect()
+        let tabs = rect()
             .width(Size::fill())
-            .height(Size::px(layout::BAR_HEIGHT))
+            .height(Size::px(layout::BAR_HEIGHT - tokens::BORDER))
             .horizontal()
             .cross_align(Alignment::Center)
             .padding((0., layout::PADDING))
@@ -127,7 +126,13 @@ impl Component for Bar {
             .child(button(strings::RELOAD, false, move || {
                 model.write().reload()
             }))
-            .child(line(acting, TEXT_SMALL, TINTA_2))
+            .child(line(acting, TEXT_SMALL, TINTA_2));
+        // The accent fillet under the bar (docs/marca.md §Acento), inside its height.
+        let fillet = rect()
+            .width(Size::fill())
+            .height(Size::px(tokens::BORDER))
+            .background(ACENTO.color());
+        rect().width(Size::fill()).child(tabs).child(fillet)
     }
 }
 
@@ -310,7 +315,11 @@ impl Component for InboxView {
                     vec![
                         (item.short.clone(), short, TINTA),
                         (item.channel.as_str().to_owned(), channel, TINTA),
-                        (repo_short(&item.from, repos), from, TINTA),
+                        (
+                            layout::elide_middle(&repo_short(&item.from, repos), from),
+                            from,
+                            TINTA,
+                        ),
                         (item.title.clone(), title, TINTA),
                         (status_shown, status, status_ink),
                         (item.action.as_str().to_owned(), action, TINTA),
@@ -455,13 +464,17 @@ impl Component for MessagesView {
                 let to_shown = item
                     .to
                     .as_deref()
-                    .map(|name| repo_short(name, loaded))
+                    .map(|name| layout::elide_middle(&repo_short(name, loaded), to))
                     .unwrap_or_default();
                 lines = lines.child(row(
                     vec![
                         (item.short.clone(), short, TINTA),
                         (item.channel.as_str().to_owned(), channel, TINTA),
-                        (repo_short(&item.from, loaded), from, TINTA),
+                        (
+                            layout::elide_middle(&repo_short(&item.from, loaded), from),
+                            from,
+                            TINTA,
+                        ),
                         (to_shown, to, TINTA),
                         (item.title.clone(), title, TINTA),
                         (status_shown, status, status_ink),
@@ -1037,9 +1050,5 @@ mod tests {
             repo_short("zeldris/galivelop-artifacts", Some(&repos)),
             "gart"
         );
-        assert_eq!(repo_short("zeldris/galivelop-ade", Some(&repos)), "ade");
-        assert_eq!(repo_short("zeldris/galivelop-ade", None), "ade");
-        assert_eq!(repo_short("acme/tools", None), "tools");
-        assert_eq!(repo_short("bare", None), "bare");
     }
 }

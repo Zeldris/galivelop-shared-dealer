@@ -9,7 +9,7 @@ use gvsd_app::model::{ActionKind, CONFIRM_DELAY};
 use gvsd_app::setup::{Mark, Preparation, Prepare, Report, Row};
 use gvsd_app::state::StateFile;
 use gvsd_app::views::{MARK_ERROR, MARK_OK, MARK_STALE, marked};
-use gvsd_app::{Client, layout, strings};
+use gvsd_app::{Client, layout, strings, tokens};
 use gvsd_client::{
     CallError, ErrorAnswer, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer,
 };
@@ -31,6 +31,7 @@ struct Fake {
     stale: bool,
     fail: Vec<&'static str>,
     show: Option<Value>,
+    list: Option<Value>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -49,6 +50,7 @@ impl Fake {
         }
         let mut value = match (call, &self.show) {
             ("show", Some(show)) => show.clone(),
+            ("list", _) => self.list.clone().unwrap_or_else(|| fixture(name)),
             _ => fixture(name),
         };
         if self.stale {
@@ -320,10 +322,12 @@ fn widths(runner: &TestingRunner, text: &str) -> Vec<f32> {
 }
 
 #[test]
-fn at_700_px_the_list_shows_whole_ids_and_short_repos() {
+fn at_the_minimum_width_the_list_shows_whole_ids_and_short_repos() {
     let place = Place::new("narrow");
     place.remember("acme/gart");
-    let mut runner = start_at(Arc::new(Fake::default()), &place, (700., 600.));
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    let mut runner = start_at(Arc::new(Fake::default()), &place, size);
     wait_for(&mut runner, "Need a contract");
     click(&mut runner, strings::TAB_MESSAGES);
     wait_for(&mut runner, "Gart 0.4");
@@ -977,4 +981,46 @@ fn the_form_of_the_repo_de_datos_runs_init() {
     click(&mut runner, strings::INIT);
     wait_call(&mut runner, &fake, "init acme/data true");
     wait_for(&mut runner, &strings::init_flags(false, true, None));
+}
+
+#[test]
+fn a_repo_without_a_short_name_shows_whole() {
+    // Same-named Repos of two owners stay apart; the default short name is the CLI's to give.
+    for name in ["zeldris/galivelop-ade", "acme/tools", "zed/tools"] {
+        assert_eq!(gvsd_app::views::repo_short(name, None), name);
+    }
+}
+
+#[test]
+fn the_bar_has_the_accent_fillet_under_it() {
+    let place = Place::new("fillet");
+    place.remember("acme/gart");
+    let runner = start(Arc::new(Fake::default()), &place);
+    let accent = Fill::Color(tokens::ACENTO.color());
+    let fillets = runner.find_many(|node, element| {
+        let area = node.layout().area;
+        (element.style().background == accent && area.height() == tokens::BORDER)
+            .then(|| (area.min_y(), area.width()))
+    });
+    assert_eq!(fillets, vec![(layout::BAR_HEIGHT - tokens::BORDER, 1280.)]);
+}
+
+#[test]
+fn at_the_minimum_width_long_repo_names_stay_apart() {
+    let place = Place::new("elided");
+    place.remember("acme/gart");
+    let mut list = fixture("list.json");
+    list["items"][0]["from"] = "zeldris/galivelop-ade".into();
+    list["items"][0]["to"] = "zeldris/galivelop-artifacts".into();
+    let fake = Fake {
+        list: Some(list),
+        ..Fake::default()
+    };
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let mut runner = start_at(Arc::new(fake), &place, (width as f32, height as f32));
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    assert!(shows(&runner, "zeldr\u{2026}op-ade"));
+    assert!(shows(&runner, "zeldr\u{2026}ifacts"));
 }

@@ -91,13 +91,41 @@ pub fn choose(bin: Option<&OsStr>, python: &PythonCheck, cli: &CliFact) -> Choic
 /// The client of `choice`.
 pub fn client(choice: &Choice) -> Launcher {
     match choice {
-        Choice::Bin(program) => Launcher::new(program),
+        // A bare name is looked up on the PATH, like `gvsd`.
+        Choice::Bin(program) if program.components().count() > 1 => Launcher::new(program),
+        Choice::Bin(name) => path_client(name),
         Choice::Copy { python, cli } => gvsd_setup::python_launcher(python, cli),
-        Choice::Path => Launcher::new("gvsd").with_env(
-            "PATH",
-            absolute_entries(&std::env::var_os("PATH").unwrap_or_default()),
-        ),
+        Choice::Path => path_client(Path::new("gvsd")),
     }
+}
+
+/// [`from_path`] over the `PATH` and `PATHEXT` of this process.
+fn path_client(name: &Path) -> Launcher {
+    let pathext = std::env::var_os("PATHEXT");
+    from_path(
+        name,
+        &std::env::var_os("PATH").unwrap_or_default(),
+        cfg!(windows).then_some(pathext.as_deref()),
+    )
+}
+
+/// The client of the bare `name` of the PATH, which only searches the absolute entries of `path_var`. On Windows
+/// (`windows` as in [`crate::search`]) `Command` would also search the PATH of the app, unfiltered: it gets the whole
+/// path of the file, or one in a folder only an administrator can write.
+pub fn from_path(name: &Path, path_var: &OsStr, windows: Option<Option<&OsStr>>) -> Launcher {
+    let path = absolute_entries(path_var);
+    let program = match windows {
+        None => name.to_path_buf(),
+        Some(_) => crate::locate(name, Some(&path), windows)
+            .unwrap_or_else(|| Path::new(r"C:\Windows\System32\gvsd-not-on-path").join(name)),
+    };
+    Launcher::new(program).with_env("PATH", path)
+}
+
+/// The client until the start picks one (`bin` is `GVSD_BIN`): `GVSD_BIN` or the `gvsd` of the PATH, made by
+/// [`client`], so that it already searches only the absolute entries of the PATH.
+pub fn initial_client(bin: Option<&OsStr>) -> Launcher {
+    client(&choose(bin, &PythonCheck::NotFound, &CliFact::NoResources))
 }
 
 /// `path_var` without its relative and empty entries: the child runs from the temporary folder, where they would
@@ -199,7 +227,7 @@ pub fn report(facts: &Facts) -> Report {
         (Some(bin), _)
             if crate::search(
                 bin,
-                facts.path_var.as_deref(),
+                facts.path_var.as_deref().map(absolute_entries).as_deref(),
                 (facts.os == Os::Windows).then_some(facts.pathext.as_deref()),
             ) =>
         {
@@ -515,7 +543,11 @@ mod tests {
         });
         assert_eq!(launcher.program(), &PathBuf::from("/usr/bin/python3"));
         assert_eq!(launcher.leading(), ["-m", "gvsd"]);
-        assert_eq!(client(&Choice::Path).program(), &PathBuf::from("gvsd"));
+        // On Windows it is the whole path of the file.
+        assert_eq!(
+            client(&Choice::Path).program().file_stem(),
+            Some("gvsd".as_ref())
+        );
     }
 
     fn facts() -> Facts {

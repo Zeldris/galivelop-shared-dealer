@@ -1,5 +1,5 @@
 //! GVSDealer desktop app: views over the `gvsd` CLI, which holds all the logic.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use freya::prelude::*;
@@ -26,14 +26,20 @@ pub enum Client {
 impl Client {
     /// The `gvsd` of `GVSD_BIN` or of the PATH, if it is there.
     pub fn from_env() -> Self {
-        let launcher = Launcher::from_env();
-        let found = find_program(launcher.program(), std::env::var_os("PATH").as_deref());
+        let launcher = initial_from_env();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let found = find_program(launcher.program(), Some(&setup::absolute_entries(&path)));
         if found {
             Self::Ready(Arc::new(launcher))
         } else {
             Self::Missing(launcher.program().display().to_string())
         }
     }
+}
+
+/// [`setup::initial_client`] of the `GVSD_BIN` of this process.
+fn initial_from_env() -> Launcher {
+    setup::initial_client(std::env::var_os("GVSD_BIN").as_deref())
 }
 
 /// Whether `program` can be found: a path as it is, a bare name in one of the folders of `path`; on Windows,
@@ -49,7 +55,16 @@ pub fn search(
     path: Option<&std::ffi::OsStr>,
     windows: Option<Option<&std::ffi::OsStr>>,
 ) -> bool {
-    let mut names = vec![program.to_path_buf()];
+    locate(program, path, windows).is_some()
+}
+
+/// The file [`search`] finds; on Windows, each extension before the bare name (as `cmd` does).
+pub fn locate(
+    program: &Path,
+    path: Option<&std::ffi::OsStr>,
+    windows: Option<Option<&std::ffi::OsStr>>,
+) -> Option<PathBuf> {
+    let mut names = Vec::new();
     if let Some(pathext) = windows {
         let exts = pathext
             .and_then(std::ffi::OsStr::to_str)
@@ -57,22 +72,28 @@ pub fn search(
         for ext in exts.split(';').filter(|ext| !ext.is_empty()) {
             let mut name = program.as_os_str().to_owned();
             name.push(ext);
-            names.push(name.into());
+            names.push(PathBuf::from(name));
         }
     }
+    names.push(program.to_path_buf());
     if program.components().count() > 1 || program.is_absolute() {
-        return names.iter().any(|name| name.is_file());
+        return names.into_iter().find(|name| name.is_file());
     }
     path.into_iter()
         .flat_map(std::env::split_paths)
-        .any(|dir| names.iter().any(|name| dir.join(name).is_file()))
+        .find_map(|dir| {
+            names
+                .iter()
+                .map(|name| dir.join(name))
+                .find(|file| file.is_file())
+        })
 }
 
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
     let app = prepared_app(
         Arc::new(setup::System),
-        Arc::new(Launcher::from_env()),
+        Arc::new(initial_from_env()),
         StateFile::default_location(),
     );
     let (width, height) = layout::WINDOW_SIZE;

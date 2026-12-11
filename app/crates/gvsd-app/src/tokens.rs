@@ -87,6 +87,14 @@ fn paint(c: Rgb) -> Paint {
 /// follows the cut; when `on`, on `--superficie-2` with the accent marker under it. Freya has no chamfer, so it is
 /// drawn here, as the ADE does; the button must not set a Freya border (it would draw the cut corner square).
 pub fn chamfer(on: bool) -> Fill {
+    // Freya compares a `RenderCallback` by pointer: a new one per render would repaint every button.
+    thread_local! {
+        static FILLS: [Fill; 2] = [chamfer_fill(false), chamfer_fill(true)];
+    }
+    FILLS.with(|fills| fills[usize::from(on)].clone())
+}
+
+fn chamfer_fill(on: bool) -> Fill {
     Fill::Callback(RenderCallback::new(
         move |context: &mut FillRenderContext| {
             let RenderTarget::Background { canvas, .. } = context.target else {
