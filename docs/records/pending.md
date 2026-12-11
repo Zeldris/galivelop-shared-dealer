@@ -67,3 +67,5 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 cierre (observación): `release.yml` `paths` incluye `gvsd-app/src/main.rs`, pero no el resto de `gvsd-app/src/**` ni `gvsd-client/src/**`.
 - H6 cierre (observación): `AppRun` hace `chdir` a `$APPDIR/usr` y la limpieza no lo deshace (un `GVSD_HOME` relativo caería en solo lectura); volver a `OWD`.
 - H6 cierre (observación): `docs/design/h6-instalador.md` no cuenta la limpieza del entorno de `AppRun`.
+- **MARCA-2 en Windows:** las fuentes embebidas solo están vistas en la Deck; las comprueba la persona en Windows, junto con el tema de MARCA-1.
+- `tools/shot.sh` espera 3 s tras cada clic y el detalle de un Mensaje tarda más: la captura sale en «Cargando…».
