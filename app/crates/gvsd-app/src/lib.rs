@@ -15,6 +15,7 @@ pub mod state;
 pub mod strings;
 pub mod tokens;
 pub mod views;
+pub mod vigia;
 
 use model::{Model, Screen, SharedGvsd};
 use state::StateFile;

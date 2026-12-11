@@ -301,3 +301,23 @@ pub fn menu_failed(error: &str) -> String {
     format!("No se pudo añadir al menú: {error}")
 }
 pub const NOT_APPIMAGE: &str = "la app no corre como AppImage";
+
+// Notificación of the Vigía (Q-85).
+
+/// The title of the Notificación for `count` news in the Buzón of any Repo.
+pub fn notification_title(count: usize) -> String {
+    match count {
+        1 => "Novedad en el Buzón".to_string(),
+        n => format!("{n} novedades en el Buzón"),
+    }
+}
+
+/// A line of the Notificación: the Origen and the title of a message.
+pub fn notification_line(from: &str, title: &str) -> String {
+    format!("{from}: {title}")
+}
+
+/// The last line of the Notificación when there are more messages than lines.
+pub fn notification_more(count: usize) -> String {
+    format!("y {count} más")
+}
