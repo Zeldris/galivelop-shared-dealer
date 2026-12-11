@@ -16,6 +16,7 @@
       "created": "2000-01-01T00:00:00.000Z",
       "updated": "2000-01-01T00:00:00.000Z",
       "replies": 1,
+      "last_by": "acme/gart",
       "request_type": "contrato"
     },
     {
@@ -30,7 +31,8 @@
       "title": "Heads up",
       "created": "2000-01-01T00:00:00.000Z",
       "updated": "2000-01-01T00:00:00.000Z",
-      "replies": 0
+      "replies": 0,
+      "last_by": "acme/galivelop-grun"
     }
   ]
 }

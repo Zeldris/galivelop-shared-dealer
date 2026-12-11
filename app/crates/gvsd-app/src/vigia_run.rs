@@ -6,6 +6,7 @@
 //! - `vigia-notified.json`, what was already notified ([`Notified`]), written atomically after each round.
 //! - `vigia.log`, its log: errors, Notificaciones, start and stop; rewritten atomically, its last [`LOG_LINES`].
 //! - `vigia.lock` and `vigia.owner`, the single-instance lock (see [`acquire`]).
+use std::cell::RefCell;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -145,28 +146,71 @@ pub fn utc_stamp(at: SystemTime) -> String {
     )
 }
 
-/// The calls of a round. There is nothing to write or acknowledge with.
+/// The calls of a round, with what failed for the log. There is nothing to write or acknowledge with.
 pub trait Source {
     /// The Repos of the data repo, `owner/name`.
     fn repos(&self) -> Result<Vec<String>, String>;
-    /// The Buzón of `repo`; `refresh` false reads the local clone (`--no-refresh`).
-    fn inbox(&self, repo: &str, refresh: bool) -> Result<Inbox, String>;
+    /// The Buzón of `repo`, refreshed: without the network, `--no-refresh` would leave out the Peticiones whose
+    /// Espera a git tag already meets (`gvsd/versions.py`), so every Buzón asks the remote (a fetch that brings
+    /// nothing when it did not change).
+    fn inbox(&self, repo: &str) -> Result<Inbox, String>;
 }
 
-impl Source for Launcher {
-    fn repos(&self) -> Result<Vec<String>, String> {
-        Gvsd::repo_list(self)
-            .map(|repos| repos.repos.into_iter().map(|repo| repo.repo).collect())
-            .map_err(|error| describe(&error))
+/// The same calls as the client answers them, with why they failed.
+pub trait Calls {
+    fn repos(&self) -> Result<Vec<String>, CallError>;
+    fn inbox(&self, repo: &str) -> Result<Inbox, CallError>;
+}
+
+impl Calls for Launcher {
+    fn repos(&self) -> Result<Vec<String>, CallError> {
+        Gvsd::repo_list(self).map(|repos| repos.repos.into_iter().map(|repo| repo.repo).collect())
     }
 
-    fn inbox(&self, repo: &str, refresh: bool) -> Result<Inbox, String> {
-        let inbox = if refresh {
-            Gvsd::inbox(self, repo)
-        } else {
-            self.inbox_no_refresh(repo)
+    fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
+        Gvsd::inbox(self, repo)
+    }
+}
+
+/// The [`Source`] of the Vigía: its client, picked again when a call cannot even start (not on an error of
+/// `gvsd`). The window of another version removes the copy of the CLI this one runs from, and a Python can go away:
+/// the call is then repeated once with the new pick.
+pub struct Relaunching<C> {
+    client: RefCell<C>,
+    pick: Box<dyn Fn() -> C>,
+}
+
+impl<C: Calls> Relaunching<C> {
+    /// Picks the first client.
+    pub fn new(pick: impl Fn() -> C + 'static) -> Self {
+        Self {
+            client: RefCell::new(pick()),
+            pick: Box::new(pick),
+        }
+    }
+
+    fn call<T>(&self, call: impl Fn(&C) -> Result<T, CallError>) -> Result<T, String> {
+        let first = call(&self.client.borrow());
+        let result = match first {
+            Err(CallError::NotStarted { .. }) => {
+                let fresh = (self.pick)();
+                let again = call(&fresh);
+                *self.client.borrow_mut() = fresh;
+                again
+            }
+            other => other,
         };
-        inbox.map_err(|error| describe(&error))
+        result.map_err(|error| describe(&error))
+    }
+}
+
+impl<C: Calls> Source for Relaunching<C> {
+    fn repos(&self) -> Result<Vec<String>, String> {
+        self.call(Calls::repos)
+    }
+
+    fn inbox(&self, repo: &str) -> Result<Inbox, String> {
+        self.call(|client| client.inbox(repo))
     }
 }
 
@@ -199,9 +243,9 @@ impl Notifier for LogNotifier<'_> {
     }
 }
 
-/// One round: `repo list`, the Buzón of the first Repo with the network and the others with `--no-refresh`, one
-/// Notificación for what is new; the state to keep. A Repo with an error brings nothing (it is tried again in the
-/// next round); a failed `repo list` or Notificación keeps `before`, so nothing is lost. Errors go to `log`.
+/// One round: `repo list`, the Buzón of every Repo (refreshed, see [`Source::inbox`]), one Notificación for what is
+/// new; the state to keep. A Repo with an error brings nothing (it is tried again in the next round); a failed
+/// `repo list` or Notificación keeps `before`, so nothing is lost. Errors go to `log`.
 pub fn one_round(
     source: &dyn Source,
     notifier: &dyn Notifier,
@@ -217,9 +261,8 @@ pub fn one_round(
     };
     let inboxes: Vec<(String, Result<Inbox, String>)> = repos
         .into_iter()
-        .enumerate()
-        .map(|(index, repo)| {
-            let inbox = source.inbox(&repo, index == 0);
+        .map(|repo| {
+            let inbox = source.inbox(&repo);
             if let Err(error) = &inbox {
                 log(&strings::vigia_inbox_failed(&repo, error));
             }
@@ -266,29 +309,45 @@ fn replaced(owner: &Path, token: &str) -> bool {
 
 /// Takes the place of the Vigía: a new one replaces the old one (decisions «Por defecto»).
 ///
-/// It writes its `token` to [`OWNER_FILE`] and waits for the lock of [`LOCK_FILE`] (`File::try_lock`: `flock` on
+/// It opens [`LOCK_FILE`], writes its `token` to [`OWNER_FILE`] and waits for the lock (`File::try_lock`: `flock` on
 /// Unix, `LockFileEx` on Windows); the old Vigía sees that the owner is another one within a [`TICK`] of its wait and
 /// ends, releasing it. A dead Vigía holds nothing: the system releases its lock. `None` when an even newer Vigía
-/// takes the owner file before this one gets the lock: that one runs and this one ends.
+/// takes the owner file before this one gets the lock: that one runs and this one ends. An error leaves the owner
+/// as it was, so the running Vigía goes on: the lock file is opened before the owner is written, and a lock that
+/// fails gives the owner back ([`give_back`]).
 pub fn acquire(
     dir: &VigiaDir,
     token: &str,
     sleep: &mut dyn FnMut(Duration),
 ) -> io::Result<Option<Lock>> {
-    let owner = dir.path(OWNER_FILE);
-    gvsd_setup::write_atomic(&owner, format!("{token}\n").as_bytes(), false)
-        .map_err(|error| io::Error::other(error.to_string()))?;
+    acquire_with(dir, token, sleep, &mut File::try_lock)
+}
+
+fn acquire_with(
+    dir: &VigiaDir,
+    token: &str,
+    sleep: &mut dyn FnMut(Duration),
+    try_lock: &mut dyn FnMut(&File) -> Result<(), TryLockError>,
+) -> io::Result<Option<Lock>> {
+    fs::create_dir_all(&dir.dir)?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(dir.path(LOCK_FILE))?;
+    let owner = dir.path(OWNER_FILE);
+    let previous = fs::read_to_string(&owner).ok();
+    gvsd_setup::write_atomic(&owner, format!("{token}\n").as_bytes(), false)
+        .map_err(|error| io::Error::other(error.to_string()))?;
     loop {
-        match file.try_lock() {
+        match try_lock(&file) {
             Ok(()) => break,
             Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(error)) => return Err(error),
+            Err(TryLockError::Error(error)) => {
+                give_back(&owner, token, previous.as_deref());
+                return Err(error);
+            }
         }
         if replaced(&owner, token) {
             return Ok(None);
@@ -303,6 +362,22 @@ pub fn acquire(
         owner,
         token: token.to_string(),
     }))
+}
+
+/// Undoes the announcement of a Vigía that could not take the lock: if [`OWNER_FILE`] still names `token`, it names
+/// the one before again (or goes, if there was none). At best effort: this Vigía is ending with an error anyway.
+fn give_back(owner: &Path, token: &str, previous: Option<&str>) {
+    if !fs::read_to_string(owner).is_ok_and(|text| text.trim() == token) {
+        return;
+    }
+    match previous {
+        Some(text) => {
+            let _ = gvsd_setup::write_atomic(owner, text.as_bytes(), false);
+        }
+        None => {
+            let _ = fs::remove_file(owner);
+        }
+    }
 }
 
 /// Why the loop ended.
@@ -382,15 +457,14 @@ pub fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The same `gvsd` as the window: GVSD_BIN, the copy of the CLI with its Python, or the PATH. After the lock, so
-    // that two Vigías never copy the CLI at once.
-    let (_, choice) = crate::setup::System.facts();
-    let launcher = crate::setup::client(&choice);
+    // The same `gvsd` as the window (GVSD_BIN, the copy of the CLI of this version with its Python, or the PATH),
+    // without copying the CLI or writing launchers: that is for the window.
+    let source = Relaunching::new(|| crate::setup::client(&crate::setup::System.choice()));
     dir.log(&strings::vigia_started(
         std::process::id(),
         dir.minutes().unwrap_or(DEFAULT_MINUTES),
     ));
-    let stop = run(&dir, &lock, &launcher, &LogNotifier(&dir), &mut sleep);
+    let stop = run(&dir, &lock, &source, &LogNotifier(&dir), &mut sleep);
     dir.log(match stop {
         Stop::Off => strings::VIGIA_OFF,
         Stop::Replaced => strings::VIGIA_REPLACED,
@@ -400,8 +474,9 @@ pub fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::Cell;
     use std::collections::BTreeMap;
+    use std::rc::Rc;
 
     use gvsd_client::contract::{Channel, InboxItem, PendingAction, Role, Status};
 
@@ -443,6 +518,7 @@ mod tests {
             created: "2026-01-01".to_string(),
             updated: updated.to_string(),
             replies: 0,
+            last_by: None,
         }
     }
 
@@ -471,9 +547,8 @@ mod tests {
             self.calls.borrow_mut().push("repo list".into());
             self.repos.clone().ok_or_else(|| "sin red".to_string())
         }
-        fn inbox(&self, repo: &str, refresh: bool) -> Result<Inbox, String> {
-            let flag = if refresh { "" } else { " --no-refresh" };
-            self.calls.borrow_mut().push(format!("inbox {repo}{flag}"));
+        fn inbox(&self, repo: &str) -> Result<Inbox, String> {
+            self.calls.borrow_mut().push(format!("inbox {repo}"));
             self.inboxes
                 .get(repo)
                 .cloned()
@@ -513,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn a_round_refreshes_only_the_first_inbox_and_skips_a_repo_without_network() {
+    fn a_round_refreshes_every_inbox_and_skips_a_repo_without_network() {
         let source = two_repos();
         let notifier = FakeNotifier::default();
         let mut log = Vec::new();
@@ -522,7 +597,7 @@ mod tests {
         });
         assert_eq!(
             *source.calls.borrow(),
-            ["repo list", "inbox acme/a", "inbox acme/b --no-refresh"]
+            ["repo list", "inbox acme/a", "inbox acme/b"]
         );
         assert_eq!(log, ["No se pudo leer el Buzón de acme/a: sin red"]);
         let shown = notifier.shown.borrow();
@@ -581,6 +656,103 @@ mod tests {
         );
     }
 
+    /// A client that answers `repo list` with its name, or cannot start, or fails as `gvsd`.
+    struct FakeCalls {
+        name: &'static str,
+        fails: Option<CallError>,
+    }
+
+    impl Calls for FakeCalls {
+        fn repos(&self) -> Result<Vec<String>, CallError> {
+            match &self.fails {
+                Some(error) => Err(error.clone()),
+                None => Ok(vec![self.name.to_string()]),
+            }
+        }
+        fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
+            self.repos().map(|_| inbox(repo, Vec::new()))
+        }
+    }
+
+    fn not_started() -> CallError {
+        CallError::NotStarted {
+            program: "/h/cli/0.2.0/python".into(),
+            error: "No such file or directory".into(),
+        }
+    }
+
+    /// A [`Relaunching`] whose picks give `clients` in order (the last one from then on), and how many it made.
+    fn relaunching(clients: Vec<FakeCalls>) -> (Relaunching<FakeCalls>, Rc<Cell<usize>>) {
+        let picks = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&picks);
+        let clients = RefCell::new(clients);
+        let source = Relaunching::new(move || {
+            counted.set(counted.get() + 1);
+            let mut clients = clients.borrow_mut();
+            if clients.len() > 1 {
+                clients.remove(0)
+            } else {
+                FakeCalls {
+                    name: clients[0].name,
+                    fails: clients[0].fails.clone(),
+                }
+            }
+        });
+        (source, picks)
+    }
+
+    #[test]
+    fn a_client_that_cannot_start_is_picked_again_and_the_call_repeated() {
+        let (source, picks) = relaunching(vec![
+            FakeCalls {
+                name: "old",
+                fails: Some(not_started()),
+            },
+            FakeCalls {
+                name: "new",
+                fails: None,
+            },
+        ]);
+        assert_eq!(picks.get(), 1);
+        assert_eq!(source.repos(), Ok(vec!["new".to_string()]));
+        assert_eq!(picks.get(), 2);
+        // The new pick stays.
+        assert_eq!(
+            source.inbox("acme/a").map(|inbox| inbox.repo),
+            Ok("acme/a".into())
+        );
+        assert_eq!(picks.get(), 2);
+    }
+
+    #[test]
+    fn an_error_of_gvsd_keeps_the_client() {
+        let cli = CallError::ExitCode {
+            code: Some(2),
+            stderr: "boom\n".into(),
+        };
+        let (source, picks) = relaunching(vec![FakeCalls {
+            name: "only",
+            fails: Some(cli),
+        }]);
+        assert_eq!(
+            source.repos(),
+            Err("gvsd ended with code 2 (boom)".to_string())
+        );
+        assert_eq!(picks.get(), 1);
+        // One that still cannot start after picking again says so, and is picked again in the next call.
+        let (source, picks) = relaunching(vec![FakeCalls {
+            name: "gone",
+            fails: Some(not_started()),
+        }]);
+        assert_eq!(
+            source.repos(),
+            Err("cannot run /h/cli/0.2.0/python: No such file or directory".to_string())
+        );
+        assert_eq!(picks.get(), 2);
+        let _ = source.repos();
+        assert_eq!(picks.get(), 3);
+    }
+
     #[test]
     fn the_frequency_is_five_by_default_from_one_to_sixty_and_zero_is_off() {
         assert_eq!(minutes(None), Some(5));
@@ -632,6 +804,43 @@ mod tests {
         .expect("io");
         assert!(overtaken.is_none());
         assert!(new.replaced());
+    }
+
+    #[test]
+    fn a_vigia_that_cannot_take_the_lock_leaves_the_running_one_in_its_place() {
+        let temp = TempDir::new("lock-error");
+        let running = acquire(&temp.0, "old 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let broken = acquire_with(&temp.0, "new 2", &mut |_| panic!("no wait"), &mut |_| {
+            Err(TryLockError::Error(io::Error::other("lock broken")))
+        })
+        .expect_err("the lock fails");
+        assert_eq!(broken.to_string(), "lock broken");
+        assert!(!running.replaced());
+        assert_eq!(
+            fs::read_to_string(temp.0.path(OWNER_FILE)).expect("owner"),
+            "old 1\n"
+        );
+        drop(running);
+
+        // Without a Vigía before it, the owner file goes.
+        let fresh = TempDir::new("lock-error-fresh");
+        acquire_with(&fresh.0, "new 2", &mut |_| {}, &mut |_| {
+            Err(TryLockError::Error(io::Error::other("lock broken")))
+        })
+        .expect_err("the lock fails");
+        assert!(!fresh.0.path(OWNER_FILE).exists());
+
+        // A lock file that cannot be opened never touches the owner.
+        let unopenable = TempDir::new("lock-error-open");
+        fs::write(unopenable.0.path(OWNER_FILE), "old 1\n").expect("owner");
+        fs::create_dir(unopenable.0.path(LOCK_FILE)).expect("a folder in its place");
+        acquire(&unopenable.0, "new 2", &mut |_| panic!("no wait")).expect_err("cannot open");
+        assert_eq!(
+            fs::read_to_string(unopenable.0.path(OWNER_FILE)).expect("owner"),
+            "old 1\n"
+        );
     }
 
     #[test]

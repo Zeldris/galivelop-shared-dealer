@@ -229,18 +229,6 @@ impl Launcher {
         self.timeout
     }
 
-    /// `inbox --repo <repo> --no-refresh`: the Buzón of the local clone, without the network (the Vigía refreshes
-    /// once per round and reads the other Repos like this).
-    pub fn inbox_no_refresh(&self, repo: &str) -> Result<Inbox, CallError> {
-        self.call(
-            &["inbox"],
-            Some(repo),
-            &[NO_REFRESH.into()],
-            &[],
-            Some(INBOX),
-        )
-    }
-
     /// `gvsd --version`: the line it prints (`gvsd <version>`), to check that the CLI runs.
     pub fn version(&self) -> Result<String, CallError> {
         let ran = self.run(&[OsString::from("--version")])?;
@@ -463,7 +451,6 @@ impl Gvsd for Launcher {
 }
 
 const PERSON: &str = "--person";
-const NO_REFRESH: &str = "--no-refresh";
 const REPOS: &str = "gvsd.repos/1";
 const INBOX: &str = "gvsd.inbox/1";
 const LIST: &str = "gvsd.list/1";

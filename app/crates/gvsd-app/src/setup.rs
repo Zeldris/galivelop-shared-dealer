@@ -360,17 +360,59 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+/// What the start and the Vigía both look up first.
+struct Base {
+    os: Os,
+    exe: Option<PathBuf>,
+    home: PathBuf,
+    /// `GVSD_BIN`.
+    bin: Option<OsString>,
+    python: PythonCheck,
+}
+
 impl System {
-    /// What the start finds on this machine.
-    pub fn facts(&self) -> (Facts, Choice) {
+    fn base(&self) -> Base {
         let os = Os::current();
         let exe = std::env::current_exe().ok();
         let user = gvsd_setup::probe_dir(dirs::home_dir(), exe.as_deref());
         let cwd = std::env::current_dir().unwrap_or_else(|_| user.clone());
         let home = gvsd_setup::gvsd_home(&env, os, &cwd);
-        let bin = std::env::var_os(gvsd_client::launcher::BIN_VARIABLE);
         let python =
             gvsd_setup::find_python(&gvsd_setup::python_candidates(os), PROBE_TIMEOUT, &user);
+        Base {
+            os,
+            exe,
+            home,
+            bin: std::env::var_os(gvsd_client::launcher::BIN_VARIABLE),
+            python,
+        }
+    }
+
+    /// The `gvsd` of the Vigía: [`choose`] over the copy of the CLI of this version as the window left it. It
+    /// copies and removes nothing, writes no launcher and does not touch the PATH: the window of another version may
+    /// replace the copy meanwhile, and then the Vigía picks again (the launcher of the PATH, if its copy is gone).
+    pub fn choice(&self) -> Choice {
+        let base = self.base();
+        let cli = match gvsd_setup::installed_cli(&base.home, env!("CARGO_PKG_VERSION")) {
+            Some(dir) => CliFact::Copied {
+                dir,
+                warnings: Vec::new(),
+            },
+            // No copy of this version: for `choose`, the same as a bare binary.
+            None => CliFact::NoResources,
+        };
+        choose(base.bin.as_deref(), &base.python, &cli)
+    }
+
+    /// What the start finds on this machine.
+    pub fn facts(&self) -> (Facts, Choice) {
+        let Base {
+            os,
+            exe,
+            home,
+            bin,
+            python,
+        } = self.base();
         let git = gvsd_setup::find_git("git", PROBE_TIMEOUT);
         let resources = exe.and_then(|exe| {
             gvsd_setup::resources_dir(os, &exe, std::env::var_os("APPDIR").as_deref())

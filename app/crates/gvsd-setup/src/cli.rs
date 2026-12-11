@@ -103,6 +103,13 @@ pub fn install_cli(
     })
 }
 
+/// The copy of the CLI of `version` under `home`, `<home>/cli/<version>/`, if it is there whole; it copies and
+/// removes nothing (the Vigía uses it so that it never touches the copy of the window).
+pub fn installed_cli(home: &Path, version: &str) -> Option<PathBuf> {
+    let target = home.join("cli").join(version);
+    is_complete(&target).then_some(target)
+}
+
 /// Copies to a fresh temporary folder in `cli` and renames it to `target`; the temporary folder never stays.
 fn copy_in_place(from: &Path, cli: &Path, target: &Path, version: &str) -> Result<(), SetupError> {
     fs::create_dir_all(cli).map_err(|e| fail(cli, e))?;

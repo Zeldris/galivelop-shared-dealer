@@ -4,9 +4,12 @@
 //!
 //! First round (empty state): everything in the Buzones is news, so it is notified in one single Notificación
 //! («y N más» past the third line) instead of staying silent about what the person has not seen.
+//!
+//! News is a message that enters the Buzón, or one whose action or last update changed because of the other side:
+//! what the person did herself (her Acuse, accepting, her reply) is never notified back to her (see [`own_move`]).
 use std::collections::BTreeMap;
 
-use gvsd_client::contract::{Inbox, InboxItem};
+use gvsd_client::contract::{Inbox, InboxItem, PendingAction, Role};
 use serde::{Deserialize, Serialize};
 
 use crate::strings;
@@ -73,7 +76,11 @@ pub fn round<E>(inboxes: &[(String, Result<Inbox, E>)], before: &Notified) -> Ro
                 action: item.action.as_str().to_string(),
                 updated: item.updated.clone(),
             };
-            if known.and_then(|known| known.get(&item.id)) != Some(&state) {
+            let new = match known.and_then(|known| known.get(&item.id)) {
+                None => true,
+                Some(old) => *old != state && !own_move(item, old),
+            };
+            if new {
                 news.push(item);
             }
             seen.insert(item.id.clone(), state);
@@ -89,6 +96,26 @@ pub fn round<E>(inboxes: &[(String, Result<Inbox, E>)], before: &Notified) -> Ro
         notification: notification(&news),
         notified: after,
     }
+}
+
+/// Whether the change of `item` since `before` is a move of the Repo of the Buzón itself: its Acuse, accepting, its
+/// reply. With `last_by` (the Repo of the last event), whether that Repo is this side of the message; from a CLI
+/// without it, only the two moves of the Destination that change its action: `ack` to `decide` (its Acuse) and
+/// `decide` to `deliver` (accepting); a reply of its own then still counts as news.
+pub fn own_move(item: &InboxItem, before: &Seen) -> bool {
+    let me = match item.role {
+        Role::Destination => &item.to,
+        Role::Origin => &item.from,
+        Role::Other(_) => return false,
+    };
+    if let Some(by) = &item.last_by {
+        return by == me;
+    }
+    item.role == Role::Destination
+        && matches!(
+            (before.action.as_str(), &item.action),
+            ("ack", PendingAction::Decide) | ("decide", PendingAction::Deliver)
+        )
 }
 
 fn notification(news: &[&InboxItem]) -> Option<Notification> {
@@ -111,10 +138,11 @@ fn notification(news: &[&InboxItem]) -> Option<Notification> {
 
 #[cfg(test)]
 mod tests {
-    use gvsd_client::contract::{Channel, PendingAction, Role, Status};
+    use gvsd_client::contract::{Channel, Status};
 
     use super::*;
 
+    /// A message to `yo` from `origen-<id>`, last moved by its Origin.
     fn item(id: &str, action: PendingAction, updated: &str) -> InboxItem {
         InboxItem {
             id: id.to_string(),
@@ -130,7 +158,20 @@ mod tests {
             created: "2026-01-01".to_string(),
             updated: updated.to_string(),
             replies: 0,
+            last_by: Some(format!("origen-{id}")),
         }
+    }
+
+    /// `item` last moved by `by`.
+    fn by(mut item: InboxItem, by: Option<&str>) -> InboxItem {
+        item.last_by = by.map(str::to_string);
+        item
+    }
+
+    /// What `next` notifies after a round that saw `first`.
+    fn after(first: InboxItem, next: InboxItem) -> Vec<String> {
+        let before = round(&[inbox("a", vec![first])], &Notified::default()).notified;
+        lines(&round(&[inbox("a", vec![next])], &before))
     }
 
     fn inbox(repo: &str, items: Vec<InboxItem>) -> (String, Result<Inbox, String>) {
@@ -167,22 +208,105 @@ mod tests {
     }
 
     #[test]
-    fn a_change_of_action_or_update_is_notified() {
+    fn a_change_from_the_other_side_is_notified() {
+        let line = ["origen-M1: titulo M1"];
+        // The Origin replies in the thread of a Petición to this Repo.
+        assert_eq!(
+            after(
+                item("M1", PendingAction::Decide, "t1"),
+                item("M1", PendingAction::Decide, "t2")
+            ),
+            line
+        );
+        // The Destination replies in the thread of a delivered Petición of this Repo.
+        let mut delivered = item("M1", PendingAction::Close, "t2");
+        delivered.role = Role::Origin;
+        delivered.from = "yo".to_string();
+        delivered.to = "destino".to_string();
+        let mut replied = by(delivered.clone(), Some("destino"));
+        replied.updated = "t3".to_string();
+        assert_eq!(after(delivered, replied), ["yo: titulo M1"]);
+        // A CLI without `last_by`: a change that is not one of the moves of the Destination is news.
+        assert_eq!(
+            after(
+                by(item("M1", PendingAction::Decide, "t1"), None),
+                by(item("M1", PendingAction::Decide, "t2"), None)
+            ),
+            line
+        );
+    }
+
+    #[test]
+    fn her_own_reply_is_not_notified() {
+        assert!(
+            after(
+                item("M1", PendingAction::Decide, "t1"),
+                by(item("M1", PendingAction::Decide, "t2"), Some("yo"))
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn her_own_acuse_is_not_notified() {
+        let acked = item("M1", PendingAction::Decide, "t2");
+        assert!(
+            after(
+                item("M1", PendingAction::Ack, "t1"),
+                by(acked.clone(), Some("yo"))
+            )
+            .is_empty()
+        );
+        // Also from a CLI without `last_by`.
+        assert!(
+            after(
+                by(item("M1", PendingAction::Ack, "t1"), None),
+                by(acked, None)
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn accepting_is_not_notified() {
+        let accepted = item("M1", PendingAction::Deliver, "t2");
+        assert!(
+            after(
+                item("M1", PendingAction::Decide, "t1"),
+                by(accepted.clone(), Some("yo"))
+            )
+            .is_empty()
+        );
+        assert!(
+            after(
+                by(item("M1", PendingAction::Decide, "t1"), None),
+                by(accepted, None)
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_move_of_her_own_is_remembered_so_the_next_change_compares_with_it() {
         let before = round(
-            &[inbox("a", vec![item("M1", PendingAction::Decide, "t1")])],
+            &[inbox("a", vec![item("M1", PendingAction::Ack, "t1")])],
             &Notified::default(),
         )
         .notified;
-        let action = round(
-            &[inbox("a", vec![item("M1", PendingAction::Deliver, "t1")])],
+        let acked = round(
+            &[inbox(
+                "a",
+                vec![by(item("M1", PendingAction::Decide, "t2"), Some("yo"))],
+            )],
             &before,
         );
-        assert_eq!(lines(&action), ["origen-M1: titulo M1"]);
-        let updated = round(
-            &[inbox("a", vec![item("M1", PendingAction::Decide, "t2")])],
-            &before,
+        assert_eq!(acked.notification, None);
+        assert_eq!(acked.notified.0["a"]["M1"].action, "decide");
+        let replied = round(
+            &[inbox("a", vec![item("M1", PendingAction::Decide, "t3")])],
+            &acked.notified,
         );
-        assert_eq!(lines(&updated), ["origen-M1: titulo M1"]);
+        assert_eq!(lines(&replied), ["origen-M1: titulo M1"]);
     }
 
     #[test]

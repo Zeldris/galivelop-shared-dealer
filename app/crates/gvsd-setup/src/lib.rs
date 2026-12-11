@@ -11,7 +11,7 @@ mod python;
 
 #[cfg(unix)]
 pub use appimage::{EnvChange, clean_appimage_env};
-pub use cli::{InstallOutcome, SetupError, install_cli, python_launcher};
+pub use cli::{InstallOutcome, SetupError, install_cli, installed_cli, python_launcher};
 pub use desktop::{PRODUCT_NAME, desktop_entry, desktop_file, exec_argument, write_desktop_entry};
 pub use home::{Os, gvsd_home, resources_dir};
 #[cfg(windows)]
