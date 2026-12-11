@@ -63,3 +63,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión v0.2 (leve): `tools/publish-release.sh` usa `"${flags[@]}"` con `set -u`; en bash < 4.4 (macOS) una etiqueta final como `v0.2.0` daría «unbound variable».
 - Revisión v0.2 (leve): `tests/test_publish_release.py` sustituye `version.py` por un doble (nada prueba `--tag` y `--prerelease` reales) y no se omite donde faltan `bash` o `sha256sum`.
 - Revisión v0.2 (leve): `tests/test_datarepo.py` (mantenimiento en segundo plano) acepta un solo proceso hijo; no comprueba el lado del remoto.
+- Revisión VIG-1 (leve): el Vigía guarda cerrojo, estado y registro en `dirs::config_dir()/gvsd-app` (Roaming en Windows), no en `gvsd_home`; decidido así y apuntado en v0.3.md, falta ver si `GVSD_HOME` debe moverlos.
+- Revisión VIG-1 (leve): `gvsd_home` (`gvsd-setup/src/home.rs`) no normaliza `..` como `os.path.abspath` del CLI: con `GVSD_HOME=/a/enlace/../g` la app y el CLI resuelven carpetas distintas.
+- Revisión VIG-1 (leve): ninguna prueba corre `Source for Launcher` (`repo list` + `inbox`) contra el `gvsd` real sobre un repo de datos temporal; el test habría cazado el fallo de `--no-refresh`.
+- Revisión VIG-1 (leve): el registro `vigia.log` se reescribe entero sin cerrojo; dos Vigías a la vez pierden una línea.
+- Revisión VIG-1 (leve): en Windows `write_atomic` no reintenta el `rename` (antivirus, indexador) y `acquire` falla; el fallo del registro va a `eprintln`, que se pierde sin consola. Tampoco se ha comprobado que el instalador NSIS (VER-1) pueda sustituir `gvsd-app.exe` con el Vigía corriendo.
+- Revisión VIG-1 (leve): la espera cuenta ticks de 2 s, no reloj: tras suspender la Deck la siguiente vuelta puede tardar un intervalo entero. `repo list` y el primer `inbox` refrescan los dos (doble fetch por vuelta).

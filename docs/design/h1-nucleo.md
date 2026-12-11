@@ -132,5 +132,5 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 - **(por defecto)** Una Petición en `waiting` no entra en el Buzón del Destino hasta que su Espera se cumple; los
   Anuncios no entran (no piden nada); se listan aparte en H3.
 - Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,
-  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `replies` (cuántos mensajes
+  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer) y `replies` (cuántos mensajes
   tiene el Hilo). Orden: `created` ascendente.
