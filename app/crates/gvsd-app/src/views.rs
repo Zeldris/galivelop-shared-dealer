@@ -315,7 +315,11 @@ impl Component for InboxView {
                     vec![
                         (item.short.clone(), short, TINTA),
                         (item.channel.as_str().to_owned(), channel, TINTA),
-                        (repo_short(&item.from, repos), from, TINTA),
+                        (
+                            layout::elide_middle(&repo_short(&item.from, repos), from),
+                            from,
+                            TINTA,
+                        ),
                         (item.title.clone(), title, TINTA),
                         (status_shown, status, status_ink),
                         (item.action.as_str().to_owned(), action, TINTA),
@@ -460,13 +464,17 @@ impl Component for MessagesView {
                 let to_shown = item
                     .to
                     .as_deref()
-                    .map(|name| repo_short(name, loaded))
+                    .map(|name| layout::elide_middle(&repo_short(name, loaded), to))
                     .unwrap_or_default();
                 lines = lines.child(row(
                     vec![
                         (item.short.clone(), short, TINTA),
                         (item.channel.as_str().to_owned(), channel, TINTA),
-                        (repo_short(&item.from, loaded), from, TINTA),
+                        (
+                            layout::elide_middle(&repo_short(&item.from, loaded), from),
+                            from,
+                            TINTA,
+                        ),
                         (to_shown, to, TINTA),
                         (item.title.clone(), title, TINTA),
                         (status_shown, status, status_ink),

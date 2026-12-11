@@ -31,6 +31,7 @@ struct Fake {
     stale: bool,
     fail: Vec<&'static str>,
     show: Option<Value>,
+    list: Option<Value>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -49,6 +50,7 @@ impl Fake {
         }
         let mut value = match (call, &self.show) {
             ("show", Some(show)) => show.clone(),
+            ("list", _) => self.list.clone().unwrap_or_else(|| fixture(name)),
             _ => fixture(name),
         };
         if self.stale {
@@ -1001,4 +1003,24 @@ fn the_bar_has_the_accent_fillet_under_it() {
             .then(|| (area.min_y(), area.width()))
     });
     assert_eq!(fillets, vec![(layout::BAR_HEIGHT - tokens::BORDER, 1280.)]);
+}
+
+#[test]
+fn at_the_minimum_width_long_repo_names_stay_apart() {
+    let place = Place::new("elided");
+    place.remember("acme/gart");
+    let mut list = fixture("list.json");
+    list["items"][0]["from"] = "zeldris/galivelop-ade".into();
+    list["items"][0]["to"] = "zeldris/galivelop-artifacts".into();
+    let fake = Fake {
+        list: Some(list),
+        ..Fake::default()
+    };
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let mut runner = start_at(Arc::new(fake), &place, (width as f32, height as f32));
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    assert!(shows(&runner, "zeldr\u{2026}op-ade"));
+    assert!(shows(&runner, "zeldr\u{2026}ifacts"));
 }

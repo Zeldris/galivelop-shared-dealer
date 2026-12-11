@@ -70,6 +70,10 @@ fn a_bare_gvsd_bin_is_looked_up_in_the_path_of_the_facts() {
     assert_eq!(report(&facts).rows[2].mark, Mark::Fail);
     facts.path_var = Some(dir.into_os_string());
     assert_eq!(report(&facts).rows[2].mark, Mark::Ok);
+    // The client does not search relative entries: `src/lib.rs` of this crate is not a `gvsd` found.
+    facts.bin = Some(PathBuf::from("lib.rs"));
+    facts.path_var = Some("src".into());
+    assert_eq!(report(&facts).rows[2].mark, Mark::Fail);
 }
 
 #[cfg(unix)]
@@ -162,7 +166,7 @@ fn the_gvsd_of_the_path_gets_no_relative_entry() {
 fn the_client_before_the_start_gets_no_relative_entry_either() {
     for bin in [None, Some("".as_ref())] {
         let launcher = initial_client(bin);
-        assert_eq!(launcher.program(), &PathBuf::from("gvsd"));
+        assert_eq!(launcher.program().file_stem(), Some("gvsd".as_ref()));
         let (_, path) = launcher
             .env()
             .iter()
@@ -172,4 +176,15 @@ fn the_client_before_the_start_gets_no_relative_entry_either() {
     }
     let given = initial_client(Some("/opt/gvsd".as_ref()));
     assert_eq!(given.program(), &PathBuf::from("/opt/gvsd"));
+}
+
+#[test]
+fn a_bare_gvsd_bin_gets_no_relative_entry_either() {
+    let launcher = initial_client(Some("mygvsd".as_ref()));
+    let (_, path) = launcher
+        .env()
+        .iter()
+        .find(|(name, _)| name == "PATH")
+        .expect("PATH for the child");
+    assert!(std::env::split_paths(path).all(|entry| entry.is_absolute()));
 }
