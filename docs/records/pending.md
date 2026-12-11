@@ -76,3 +76,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión VIG-1 (leve): `"minutes": 0` en `vigia.json` apaga el Vigía en `from_text` y el siguiente guardado cambia la frecuencia sin avisar.
 - Revisión VIG-1 (leve): el refresco de la ventana es solo del Repo activo; el diseño `docs/design/v0.3.md` (l.44-45) no dice «todos»: aclararlo en el diseño.
 - Revisión VIG-1 (leve): `cargo run` de desarrollo registra `target/debug/gvsd-app` en el autostart.
+- VER-1 (leve): sin `git` en el PATH el Vigía apunta el mismo error en cada vuelta (~288 al día); limitarlo a uno por comprobación.
+- VER-1 (leve): `updater.rs` sale con `process::exit(0)` desde el hilo del trabajo tras lanzar el instalador; `Installed::Restarting` solo se alcanza con un instalador inyectado. El Vigía en marcha no se detiene en Windows. El `.deb` descargado no se borra de `temp_dir()`.
+- VER-1 (leve): `update.json` guarda `newest` hasta la siguiente comprobación aunque ya se haya instalado; la app compara con la versión instalada.
