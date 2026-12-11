@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opens gvsd-app on this machine (the Steam Deck) with the CLI of this checkout.
 #   bash tools/start.sh            uses ~/.local/bin/gvsd-app, downloading it first if it is missing
-#   bash tools/start.sh --update   downloads the newest binary of the CI for the current branch (else main) first
+#   bash tools/start.sh --update   downloads the newest binary of the CI for the current branch (main if it has no runs) first
 # The binary comes from the CI (.github/workflows/app-binary.yml): the box's binaries do not start on SteamOS.
 # Needs `gh` logged in to download. Extra arguments go to the app.
 set -euo pipefail
@@ -19,10 +19,12 @@ fi
 tmp=""
 trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
 
-# The id of the newest green run of app-binary.yml on a branch; empty if there is none.
-green_run() {
-    gh run list -R Zeldris/galivelop-shared-dealer --workflow app-binary.yml --branch "$1" \
-        --status success --limit 1 --json databaseId -q '.[0].databaseId'
+# The id of the newest run of app-binary.yml on a branch (more `gh run list` flags may follow); empty if none.
+newest_run() {
+    local branch=$1
+    shift
+    gh run list -R Zeldris/galivelop-shared-dealer --workflow app-binary.yml --branch "$branch" "$@" \
+        --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
 download() {
@@ -30,13 +32,22 @@ download() {
     branch=$(git -C "$repo" rev-parse --abbrev-ref HEAD)
     # A detached HEAD has no branch to ask for: only main.
     if [ "$branch" != HEAD ] && [ "$branch" != main ]; then
-        run=$(green_run "$branch")
+        run=$(newest_run "$branch" --status success)
         tried="$branch nor "
-        [ -n "$run" ] || branch=main
+        if [ -z "$run" ]; then
+            # main only for a branch that never ran: with a red or unfinished run, main's binary is an older one.
+            local any
+            any=$(newest_run "$branch")
+            if [ -n "$any" ]; then
+                echo "start: app-binary.yml ran on $branch but no run is green; wait for the CI or fix it" >&2
+                exit 1
+            fi
+            branch=main
+        fi
     else
         branch=main
     fi
-    [ -n "$run" ] || run=$(green_run "$branch")
+    [ -n "$run" ] || run=$(newest_run "$branch" --status success)
     if [ -z "$run" ]; then
         echo "start: no green run of app-binary.yml on ${tried}main; push a change under app/ or run it by hand" >&2
         exit 1

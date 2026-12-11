@@ -10,19 +10,25 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "start.sh"
 BASH = shutil.which("bash")
 
-# GH_GREEN: "branch=id" words; GH_FAIL: the download leaves a partial file and fails.
+# GH_GREEN: "branch=id" words; GH_RED: branches whose runs are not green; GH_FAIL: the download leaves a partial file and fails.
 FAKE_GH = r'''#!/usr/bin/env bash
 cmd="$1 $2"
-branch="" dir=""
+branch="" dir="" status=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --branch) branch="$2"; shift ;;
         -D) dir="$2"; shift ;;
+        --status) status="$2"; shift ;;
     esac
     shift
 done
 if [ "$cmd" = "run list" ]; then
-    echo "list $branch" >>"$GH_LOG"
+    echo "list $branch ${status:-any}" >>"$GH_LOG"
+    if [ -z "$status" ]; then
+        for word in ${GH_RED:-}; do
+            [ "$word" != "$branch" ] || echo 99
+        done
+    fi
     for word in ${GH_GREEN:-}; do
         [ "${word%=*}" != "$branch" ] || echo "${word##*=}"
     done
@@ -52,11 +58,15 @@ class StartScript(unittest.TestCase):
         (self.repo / "gvsd" / "__main__.py").write_text("import sys\nprint('fake gvsd', *sys.argv[1:])\n")
         (fake / "gh").write_text(FAKE_GH)
         (fake / "gh").chmod(0o755)
-        # No GIT_* (the check also runs inside git hooks) and no installed gvsd, so the wrapper is written.
+        # PATH is only this folder, so no installed gvsd is found (a stub cannot hide one from `command -v`) and
+        # the wrapper is written.
+        for tool in ("bash", "env", "git", "dirname", "mkdir", "mktemp", "install", "rm", "chmod"):
+            (fake / tool).symlink_to(shutil.which(tool))
+        (fake / "python3").symlink_to(sys.executable)
+        # No GIT_*: the check also runs inside git hooks.
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "GVSD_BIN"}
-        path = [d for d in self.env["PATH"].split(os.pathsep) if d and not os.path.exists(os.path.join(d, "gvsd"))]
         # LC_ALL=C: bash then quotes the `ñ` as $'...', which /bin/sh may not expand.
-        self.env.update(PATH=os.pathsep.join([str(fake), *path]), HOME=str(self.home), TMPDIR=str(self.tmpdir),
+        self.env.update(PATH=str(fake), HOME=str(self.home), TMPDIR=str(self.tmpdir),
                         GH_LOG=str(self.log), LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         self.git("init", "-q")
         self.git("checkout", "-q", "-b", "work")
@@ -71,7 +81,7 @@ class StartScript(unittest.TestCase):
                               cwd=self.home, timeout=60)
 
     def asked(self):
-        return [line.split()[1] for line in self.log.read_text().splitlines()]
+        return [line.split(" ", 1)[1] for line in self.log.read_text().splitlines()]
 
     def test_wrapper_runs_this_checkout_from_a_path_with_space_n_tilde_and_quote(self):
         done = self.start("hello", "two words")
@@ -85,7 +95,16 @@ class StartScript(unittest.TestCase):
         done = self.start(green="")
         self.assertEqual(done.returncode, 1)
         self.assertIn("no green run of app-binary.yml on work nor main;", done.stderr)
-        self.assertEqual(self.asked(), ["work", "main"])
+        self.assertEqual(self.asked(), ["work success", "work any", "main success"])
+
+    def test_branch_with_runs_but_none_green_keeps_the_installed_app(self):
+        app = self.home / ".local" / "bin" / "gvsd-app"
+        app.parent.mkdir(parents=True)
+        app.write_text("installed")
+        done = self.start("--update", green="main=7", GH_RED="work")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("ran on work but no run is green", done.stderr)
+        self.assertEqual(app.read_text(), "installed")
 
     def test_branch_without_runs_downloads_from_main(self):
         done = self.start(green="main=7")
@@ -95,19 +114,19 @@ class StartScript(unittest.TestCase):
     def test_branch_with_a_run_does_not_ask_for_main(self):
         done = self.start(green="work=3 main=7")
         self.assertIn("from run 3 (work)", done.stdout, done.stderr)
-        self.assertEqual(self.asked(), ["work"])
+        self.assertEqual(self.asked(), ["work success"])
 
     def test_detached_head_asks_only_for_main(self):
         self.git("checkout", "-q", "--detach")
         done = self.start(green="main=7")
         self.assertIn("from run 7 (main)", done.stdout, done.stderr)
-        self.assertEqual(self.asked(), ["main"])
+        self.assertEqual(self.asked(), ["main success"])
 
     def test_main_without_runs_is_asked_once(self):
         self.git("checkout", "-q", "-b", "main")
         done = self.start(green="")
         self.assertIn("no green run of app-binary.yml on main;", done.stderr)
-        self.assertEqual(self.asked(), ["main"])
+        self.assertEqual(self.asked(), ["main success"])
 
     def test_failed_download_leaves_no_temp_folder(self):
         done = self.start(GH_FAIL="1")

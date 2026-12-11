@@ -37,7 +37,7 @@ La primera compilación tarda unos minutos (Skia); las siguientes reutilizan `ap
 
 Los binarios compilados en la box enlazan con la glibc de Arch y no arrancan en SteamOS: el binario que se usa en
 la Deck sale del CI: `.github/workflows/app-binary.yml` lo compila en `--release` en cada push que toca `app/` y lo
-sube como artefacto `gvsd-app-linux-x86_64` (30 días). Para probarla en la Deck: `bash tools/start.sh` (con `--update`, baja antes el último binario del CI de la rama;
+sube como artefacto `gvsd-app-linux-x86_64` (30 días). Para probarla en la Deck: `bash tools/start.sh` (con `--update`, baja antes el último binario del CI de la rama, o el de `main` si la rama no tiene ejecuciones o con HEAD separado;
 sin `gvsd` en el PATH, usa la CLI de este repo). Para que un agente vea la app: `bash tools/shot.sh <hoja.png> [repos|buzon|mensajes|detalle]...` la abre,
 recorre esas vistas sin pulsar acciones y deja una sola hoja a media resolución (`SHEET_SCALE=1`, a tamaño
 completo; `tools/sheet.sh` monta capturas sueltas). Para bajar el binario a mano:
