@@ -11,8 +11,14 @@
 //! - `notified`: the last version a Notificación was shown for, or `null`; written only when it was shown.
 //!
 //! The app reads it with [`read_update`] (the pending new version, or `None`; a missing or corrupt file is `None`).
-use std::process::Command;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use gvsd_client::{kill_group, no_window, own_group};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +31,8 @@ use crate::vigia_run::{Notifier, VigiaDir, utc_stamp};
 pub const UPDATE_FILE: &str = "update.json";
 /// The time between two checks.
 pub const INTERVAL: Duration = Duration::from_secs(24 * 3600);
+/// How long `git ls-remote` may take before it is killed.
+pub const GIT_LIMIT: Duration = Duration::from_secs(45);
 
 /// The content of [`UPDATE_FILE`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,27 +74,87 @@ pub struct GitTags;
 
 impl TagSource for GitTags {
     fn ls_remote(&self) -> Result<String, String> {
-        let out = Command::new("git")
-            .args(["ls-remote", "--tags", update::REPO_URL])
+        let mut command = Command::new("git");
+        command
+            .args([
+                "-c",
+                "credential.helper=",
+                "ls-remote",
+                "--tags",
+                update::REPO_URL,
+            ])
             .env("GIT_TERMINAL_PROMPT", "0")
-            .output()
-            .map_err(|e| format!("git: {e}"))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            let last = err
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("");
-            return Err(format!(
-                "git ls-remote ended with {} ({})",
-                out.status,
-                last.trim()
-            ));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            .env("GIT_ASKPASS", "true")
+            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+        run_with_limit(command, GIT_LIMIT)
     }
 }
+
+/// Runs `command` without a window (Windows) and in a group of its own (Unix); past `limit` the group is killed and
+/// the error says so. Its stdout on success; otherwise the status and the last line of stderr.
+pub fn run_with_limit(mut command: Command, limit: Duration) -> Result<String, String> {
+    no_window(own_group(&mut command));
+    let name = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{name}: {e}"))?;
+    let reader = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let out = reader(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let err = reader(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() >= limit => {
+                kill_group(&mut child);
+                let _ = child.wait();
+                return Err(format!(
+                    "{name} did not answer within {} s and was stopped",
+                    limit.as_secs()
+                ));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(format!("{name}: {e}")),
+        }
+    };
+    let stdout = out.join().unwrap_or_default();
+    let stderr = err.join().unwrap_or_default();
+    if !status.success() {
+        let err = String::from_utf8_lossy(&stderr);
+        let last = err
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("");
+        return Err(format!("{name} ended with {status} ({})", last.trim()));
+    }
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
+}
+
+/// The state of a check whose save failed, by file: the next rounds use it instead of the file, so they neither
+/// ask again within the day nor notify the same version again.
+static UNSAVED: Mutex<Option<HashMap<PathBuf, Update>>> = Mutex::new(None);
 
 /// Seconds since the epoch of a [`utc_stamp`] (`None` when it is not one).
 fn stamp_secs(stamp: &str) -> Option<u64> {
@@ -128,7 +196,12 @@ pub fn check(
     now: SystemTime,
     log: &mut dyn FnMut(&str),
 ) {
-    let mut state = Update::load(dir);
+    let key = dir.path(UPDATE_FILE);
+    let unsaved = UNSAVED
+        .lock()
+        .ok()
+        .and_then(|memo| memo.as_ref()?.get(&key).cloned());
+    let mut state = unsaved.unwrap_or_else(|| Update::load(dir));
     let now_secs = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     if let Some(last) = state.checked.as_deref().and_then(stamp_secs)
         && now_secs < last + INTERVAL.as_secs()
@@ -158,7 +231,16 @@ pub fn check(
             Err(error) => log(&strings::vigia_notify_failed(&error)),
         }
     }
-    if let Err(error) = state.save(dir) {
+    let saved = state.save(dir);
+    if let Ok(mut memo) = UNSAVED.lock() {
+        let memo = memo.get_or_insert_with(HashMap::new);
+        if saved.is_ok() {
+            memo.remove(&key);
+        } else {
+            memo.insert(key, state);
+        }
+    }
+    if let Err(error) = saved {
         log(&strings::vigia_save_failed(&error));
     }
 }
@@ -286,6 +368,44 @@ mod tests {
         run(&d, &tags(Ok(OUT)), &n, at(T0 + 86_400), &mut log);
         assert_eq!(Update::load(&d).notified.as_deref(), Some("0.4.0"));
         let _ = fs::remove_dir_all(d.path(""));
+    }
+
+    #[test]
+    fn a_failed_save_is_kept_in_memory() {
+        let d = dir("unsaved");
+        // A folder where the file goes: it can be neither read nor written.
+        fs::create_dir_all(d.path(UPDATE_FILE)).expect("folder");
+        let (t, n, mut log) = (tags(Ok(OUT)), Shown::default(), Vec::new());
+        run(&d, &t, &n, at(T0), &mut log);
+        run(&d, &t, &n, at(T0 + 3600), &mut log);
+        assert_eq!(t.calls.get(), 1);
+        assert_eq!(n.shown.borrow().len(), 1);
+        run(&d, &t, &n, at(T0 + 86_400), &mut log);
+        assert_eq!(t.calls.get(), 2);
+        assert_eq!(n.shown.borrow().len(), 1);
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert!(log[0].contains("No se pudo"), "{log:?}");
+        let _ = fs::remove_dir_all(d.path(""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_past_its_limit_is_stopped() {
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        let start = Instant::now();
+        let err = run_with_limit(command, Duration::from_millis(300)).unwrap_err();
+        assert!(err.contains("did not answer within"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_command_says_its_last_line() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo first >&2; echo last >&2; exit 3"]);
+        let err = run_with_limit(command, GIT_LIMIT).unwrap_err();
+        assert!(err.contains("(last)"), "{err}");
     }
 
     #[test]

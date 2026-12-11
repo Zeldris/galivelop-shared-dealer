@@ -137,6 +137,10 @@ pub fn pick_package(sums: &str, platform: Platform) -> Option<(String, String)> 
             return None;
         }
         let name = rest.trim_start().trim_start_matches('*');
+        // Only a plain file name: it becomes a path in the download folder.
+        if name.is_empty() || name.contains(['/', '\\', ':']) || name.contains("..") {
+            return None;
+        }
         name.ends_with(platform.suffix())
             .then(|| (name.to_string(), hash.to_ascii_lowercase()))
     })
@@ -235,7 +239,7 @@ fn fetch_text_with(url: &str, https_only: bool) -> Result<String, UpdateError> {
 fn download_with(url: &str, dest: &Path, https_only: bool) -> Result<(), UpdateError> {
     let mut response = get(url, https_only)?;
     let mut reader = response.body_mut().as_reader();
-    let mut file = fs::File::create(dest)?;
+    let mut file = create_private(dest)?;
     let copied = io::copy(&mut reader, &mut file)
         .map_err(|e| UpdateError::Network(format!("{url}: {e}")))
         .and_then(|_| file.flush().map_err(UpdateError::from));
@@ -246,7 +250,20 @@ fn download_with(url: &str, dest: &Path, https_only: bool) -> Result<(), UpdateE
     copied
 }
 
-/// Downloads `url` (https only) to `dest`; a partial file is removed on failure.
+/// Creates `path` as a new file only for this user (0600 on Unix). `create_new` fails on anything already there,
+/// a symlink included, so it never writes through a planted link.
+pub fn create_private(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// Downloads `url` (https only) to `dest`, a new file (see [`create_private`]); a partial file is removed on failure.
 pub fn download(url: &str, dest: &Path) -> Result<(), UpdateError> {
     download_with(url, dest, true)
 }
@@ -330,6 +347,20 @@ mod tests {
             None
         );
         assert_eq!(pick_package("short  x.deb\n", Platform::LinuxDeb), None);
+        for bad in [
+            "../x.deb",
+            "/tmp/x.deb",
+            "a/b.deb",
+            "a\\b.deb",
+            "C:\\x.deb",
+            "x..deb",
+        ] {
+            assert_eq!(
+                pick_package(&format!("{}  {bad}\n", "e".repeat(64)), Platform::LinuxDeb),
+                None,
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -5,13 +5,13 @@
 //!   Preparación, so the first start of the new version copies its `cli/<version>/` and removes the old one;
 //! - the launchers: `setup.rs` (`launchers`) rewrites them over that copy in the same check;
 //! - the registration of the Vigía: `main.rs` calls `autostart::sync_from_settings` at every start, which writes the
-//!   login entry again with the path of the running executable (the same `$APPIMAGE` after a replacement).
+//!   login entry again with the path of the running executable (the same `$APPIMAGE` after a replacement: the
+//!   download is renamed over it in its own folder, so the path does not change).
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::update::{
-    Platform, UpdateError, Version, download, fetch_text, pick_package, release_url,
-    verify_and_replace_appimage, verify_sha256,
+    Platform, UpdateError, Version, download, fetch_text, pick_package, release_url, verify_sha256,
 };
 
 /// What installing does once the package is checked, by [`Platform`].
@@ -64,8 +64,10 @@ impl Net for Web {
     }
 }
 
-/// Downloads and checks the package of `version` for `platform`. For an AppImage it is also put in place of
-/// `target` (and nothing is touched if the hash does not match); otherwise the checked file is returned.
+/// Downloads and checks the package of `version` for `platform`. For an AppImage the download goes next to
+/// `target` (its real file, when `target` is a symlink) and, once checked, is renamed over it: the result is
+/// `target`, and a bad hash touches nothing. Otherwise the package goes to `work` (a private folder, see
+/// [`private_work_dir`]) and the checked file is returned.
 pub fn fetch_package(
     net: &dyn Net,
     version: Version,
@@ -77,29 +79,74 @@ pub fn fetch_package(
     let sums = net.text(&release_url(&tag, "SHA256SUMS"))?;
     let (name, hash) = pick_package(&sums, platform)
         .ok_or_else(|| UpdateError::Network(format!("no package for this system in {tag}")))?;
-    let dest = match (plan(platform), target) {
-        (Plan::ReplaceAndRestart, Some(target)) => {
-            let mut file = target.as_os_str().to_os_string();
-            file.push(".download");
-            PathBuf::from(file)
-        }
-        _ => work.join(&name),
-    };
-    let result =
-        net.get(&release_url(&tag, &name), &dest)
-            .and_then(|()| match (plan(platform), target) {
-                (Plan::ReplaceAndRestart, Some(target)) => {
-                    verify_and_replace_appimage(&dest, &hash, target)
-                }
-                _ => verify_sha256(&dest, &hash),
-            });
-    match result {
+    let url = release_url(&tag, &name);
+    if let (Plan::ReplaceAndRestart, Some(target)) = (plan(platform), target) {
+        let real = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+        let mut file = real.as_os_str().to_os_string();
+        file.push(".download");
+        let dest = PathBuf::from(file);
+        // A leftover of an earlier failed try (never followed: `remove_file` removes a link, not its target).
+        let _ = std::fs::remove_file(&dest);
+        let result = net
+            .get(&url, &dest)
+            .and_then(|()| verify_sha256(&dest, &hash))
+            .and_then(|()| make_executable(&dest).map_err(UpdateError::from))
+            .and_then(|()| std::fs::rename(&dest, &real).map_err(UpdateError::from));
+        return match result {
+            Ok(()) => Ok(target.to_path_buf()),
+            Err(e) => {
+                let _ = std::fs::remove_file(&dest);
+                Err(e)
+            }
+        };
+    }
+    let dest = work.join(&name);
+    match net
+        .get(&url, &dest)
+        .and_then(|()| verify_sha256(&dest, &hash))
+    {
         Ok(()) => Ok(dest),
         Err(e) => {
             let _ = std::fs::remove_file(&dest);
             Err(e)
         }
     }
+}
+
+fn make_executable(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// A new folder of its own for one download, inside `base` (created 0700 on Unix, like the folder itself):
+/// never the shared temporary folder, where another user could plant or swap the file between check and launch.
+pub fn private_work_dir(base: &Path) -> std::io::Result<PathBuf> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(base)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(base, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = base.join(format!("{}-{stamp}", std::process::id()));
+    builder.recursive(false);
+    builder.create(&dir)?;
+    Ok(dir)
 }
 
 /// The real installer: downloads, checks, installs and, where the plan says so, starts the new one and exits.
@@ -109,14 +156,22 @@ impl Installer for Real {
     fn install(&self, version: Version) -> Result<Installed, String> {
         let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
         let platform = Platform::current(appimage.is_some());
-        let work = std::env::temp_dir();
+        let base = dirs::cache_dir()
+            .ok_or_else(|| "no cache folder for the download".to_string())?
+            .join("gvsd-app")
+            .join("updates");
+        let work = private_work_dir(&base).map_err(|e| format!("{}: {e}", base.display()))?;
+        // `path` is inside `work` (or the AppImage itself): the same file checked is the one launched.
         let path = fetch_package(&Web, version, platform, &work, appimage.as_deref())
             .map_err(|e| e.to_string())?;
         match plan(platform) {
             Plan::ReplaceAndRestart => {
-                Command::new(&path)
-                    .spawn()
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                Command::new(&path).spawn().map_err(|e| {
+                    format!(
+                        "La versión nueva ya está instalada en {}, pero no se pudo arrancar ({e}): ciérrala y ábrela a mano.",
+                        path.display()
+                    )
+                })?;
                 std::process::exit(0)
             }
             Plan::RunInstallerAndExit => {
@@ -159,7 +214,8 @@ mod tests {
         }
         fn get(&self, url: &str, dest: &Path) -> Result<(), UpdateError> {
             self.asked.borrow_mut().push(url.to_owned());
-            std::fs::write(dest, self.body)?;
+            use std::io::Write;
+            crate::update::create_private(dest)?.write_all(self.body)?;
             Ok(())
         }
     }
@@ -203,8 +259,16 @@ mod tests {
             &d,
             Some(&target),
         );
-        assert!(got.is_ok(), "{got:?}");
+        assert_eq!(got.unwrap(), target);
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!d.join("app.AppImage.download").exists());
+        assert!(!d.join("app.AppImage.new").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
         assert!(fake.asked.borrow()[0].ends_with("/v0.4.0/SHA256SUMS"));
     }
 
@@ -242,6 +306,78 @@ mod tests {
         };
         let got = fetch_package(&fake, Version(0, 4, 0), Platform::LinuxDeb, &d, None).unwrap();
         assert_eq!(got, d.join("gvsd-app_0.4.0_amd64.deb"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_appimage_replaces_the_real_file() {
+        let d = dir("link");
+        let real = d.join("real.AppImage");
+        let link = d.join("app.AppImage");
+        std::fs::write(&real, b"old").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let fake = Fake {
+            sums: format!("{}  GVSDealer-0.4.0.AppImage\n", hex(b"new")),
+            body: b"new",
+            asked: RefCell::default(),
+        };
+        let got = fetch_package(
+            &fake,
+            Version(0, 4, 0),
+            Platform::LinuxAppImage,
+            &d,
+            Some(&link),
+        );
+        assert_eq!(got.unwrap(), link);
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&real).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_package_name_with_a_path_is_refused() {
+        let d = dir("path");
+        for bad in ["../x.deb", "/tmp/gvsd-evil.deb"] {
+            let fake = Fake {
+                sums: format!("{}  {bad}\n", hex(b"pkg")),
+                body: b"pkg",
+                asked: RefCell::default(),
+            };
+            let err =
+                fetch_package(&fake, Version(0, 4, 0), Platform::LinuxDeb, &d, None).unwrap_err();
+            assert!(err.to_string().contains("no package"), "{err}");
+            assert_eq!(fake.asked.borrow().len(), 1, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_work_folder_is_new_and_private() {
+        let d = dir("work");
+        let base = d.join("updates");
+        let a = private_work_dir(&base).unwrap();
+        let b = private_work_dir(&base).unwrap();
+        assert_ne!(a, b);
+        assert!(a.starts_with(&base));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for p in [&base, &a] {
+                let mode = std::fs::metadata(p).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o700, "{}", p.display());
+            }
+        }
+        // The download never follows a planted link.
+        #[cfg(unix)]
+        {
+            let planted = a.join("x.deb");
+            std::os::unix::fs::symlink(d.join("victim"), &planted).unwrap();
+            assert!(crate::update::create_private(&planted).is_err());
+            assert!(!d.join("victim").exists());
+        }
     }
 
     #[test]
