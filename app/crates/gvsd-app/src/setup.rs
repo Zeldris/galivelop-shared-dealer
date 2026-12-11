@@ -100,6 +100,12 @@ pub fn client(choice: &Choice) -> Launcher {
     }
 }
 
+/// The client until the start picks one (`bin` is `GVSD_BIN`): `GVSD_BIN` or the `gvsd` of the PATH, made by
+/// [`client`], so that it already searches only the absolute entries of the PATH.
+pub fn initial_client(bin: Option<&OsStr>) -> Launcher {
+    client(&choose(bin, &PythonCheck::NotFound, &CliFact::NoResources))
+}
+
 /// `path_var` without its relative and empty entries: the child runs from the temporary folder, where they would
 /// find the `gvsd` of anyone. Never empty, which would mean that folder too.
 pub fn absolute_entries(path_var: &OsStr) -> OsString {

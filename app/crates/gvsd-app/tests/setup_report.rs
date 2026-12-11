@@ -8,7 +8,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use gvsd_app::setup::{Choice, CliFact, Facts, Mark, PathFact, absolute_entries, client, report};
+use gvsd_app::setup::{
+    Choice, CliFact, Facts, Mark, PathFact, absolute_entries, client, initial_client, report,
+};
 use gvsd_setup::{GitCheck, Os, PythonCheck};
 
 fn temp(name: &str) -> PathBuf {
@@ -154,4 +156,20 @@ fn the_gvsd_of_the_path_gets_no_relative_entry() {
         .find(|(name, _)| name == "PATH")
         .expect("PATH for the child");
     assert!(std::env::split_paths(path).all(|entry| entry.is_absolute()));
+}
+
+#[test]
+fn the_client_before_the_start_gets_no_relative_entry_either() {
+    for bin in [None, Some("".as_ref())] {
+        let launcher = initial_client(bin);
+        assert_eq!(launcher.program(), &PathBuf::from("gvsd"));
+        let (_, path) = launcher
+            .env()
+            .iter()
+            .find(|(name, _)| name == "PATH")
+            .expect("PATH for the child");
+        assert!(std::env::split_paths(path).all(|entry| entry.is_absolute()));
+    }
+    let given = initial_client(Some("/opt/gvsd".as_ref()));
+    assert_eq!(given.program(), &PathBuf::from("/opt/gvsd"));
 }

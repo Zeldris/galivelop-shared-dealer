@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn the_id_keeps_its_width_and_the_rest_fills_the_line() {
-        for width in [700., 1280.] {
+        for width in [WINDOW_MIN_SIZE.0 as f32, WINDOW_SIZE.0 as f32] {
             let (id, rest) = id_and_columns(width, LIST_SHARES);
             assert_eq!(id, ID_WIDTH);
             let used = id + rest.iter().sum::<f32>() + SPACING * rest.len() as f32;
