@@ -17,6 +17,7 @@ use gvsd_client::contract::Inbox;
 use gvsd_client::{CallError, Gvsd, Launcher};
 
 use crate::strings;
+use crate::update_check::{self, TagSource};
 use crate::vigia::{Notification, Notified, round};
 
 /// The argument that starts the Vigía instead of the window.
@@ -482,6 +483,7 @@ pub fn run(
     lock: &Lock,
     source: &dyn Source,
     notifier: &dyn Notifier,
+    tags: &dyn TagSource,
     sleep: &mut dyn FnMut(Duration),
 ) -> Stop {
     let mut notified = dir.load_notified();
@@ -503,6 +505,14 @@ pub fn run(
                 }
             }
         }
+        update_check::check(
+            dir,
+            tags,
+            notifier,
+            env!("CARGO_PKG_VERSION"),
+            SystemTime::now(),
+            &mut |text| dir.log(text),
+        );
         let mut waited = Duration::ZERO;
         loop {
             let Some(minutes) = dir.minutes() else {
@@ -555,6 +565,7 @@ pub fn main() -> ExitCode {
         &lock,
         &source,
         &Logged(&dir, SystemNotifier),
+        &update_check::GitTags,
         &mut sleep,
     );
     dir.log(match stop {
@@ -668,6 +679,15 @@ mod tests {
             } else {
                 Ok(())
             }
+        }
+    }
+
+    /// A repo without tags: the check of the version finds nothing and stays out of the way.
+    struct NoTags;
+
+    impl TagSource for NoTags {
+        fn ls_remote(&self) -> Result<String, String> {
+            Ok(String::new())
         }
     }
 
@@ -981,7 +1001,7 @@ mod tests {
         let source = two_repos();
         let notifier = FakeNotifier::default();
         let mut slept = Duration::ZERO;
-        let stop = run(dir, &lock, &source, &notifier, &mut |duration| {
+        let stop = run(dir, &lock, &source, &notifier, &NoTags, &mut |duration| {
             slept += duration;
             // Two rounds, then off in the middle of the second wait.
             if slept == Duration::from_secs(90) {
@@ -1004,7 +1024,7 @@ mod tests {
         assert!(log.lines().all(|line| line.ends_with("acme/a: sin red")));
 
         fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("on");
-        let stop = run(dir, &lock, &source, &notifier, &mut |_| {
+        let stop = run(dir, &lock, &source, &notifier, &NoTags, &mut |_| {
             fs::write(dir.path(OWNER_FILE), "newer 2\n").expect("owner");
         });
         assert_eq!(stop, Stop::Replaced);

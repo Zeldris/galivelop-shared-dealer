@@ -11,7 +11,8 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 /// Public repository the Releases come from.
-const RELEASES_BASE: &str = "https://github.com/Zeldris/galivelop-shared-dealer/releases/download";
+/// The public repo (tags and Releases).
+pub const REPO_URL: &str = "https://github.com/Zeldris/galivelop-shared-dealer";
 
 /// Why an update step failed. The message is shown to the person.
 #[derive(Debug)]
@@ -205,7 +206,7 @@ pub fn replace_appimage(downloaded: &Path, target: &Path) -> io::Result<()> {
 
 /// URL of an asset of the Release `tag` (`vX.Y.Z`).
 pub fn release_url(tag: &str, name: &str) -> String {
-    format!("{RELEASES_BASE}/{tag}/{name}")
+    format!("{REPO_URL}/releases/download/{tag}/{name}")
 }
 
 fn agent(https_only: bool) -> ureq::Agent {

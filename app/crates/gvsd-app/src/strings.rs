@@ -344,6 +344,13 @@ pub fn vigia_notified(title: &str, body: &str) -> String {
 pub fn vigia_notify_failed(error: &str) -> String {
     format!("No se pudo enseñar la Notificación: {error}")
 }
+pub fn update_check_failed(error: &str) -> String {
+    format!("No se pudo comprobar si hay versión nueva: {error}")
+}
+pub fn update_title(version: &str) -> String {
+    format!("Versión {version} disponible")
+}
+pub const UPDATE_BODY: &str = "Abre la app y pulsa Actualizar para instalarla.";
 pub fn vigia_save_failed(error: &str) -> String {
     format!("No se pudo guardar lo notificado: {error}")
 }
