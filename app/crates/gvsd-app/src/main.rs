@@ -58,6 +58,11 @@ fn main() -> std::process::ExitCode {
             return check_child_env();
         }
     }
-    launch(LaunchConfig::new().with_window(gvsd_app::window()));
+    let config = gvsd_app::tokens::FONTS
+        .into_iter()
+        .fold(LaunchConfig::new(), |config, (name, data)| {
+            config.with_font(name, data)
+        });
+    launch(config.with_window(gvsd_app::window()));
     std::process::ExitCode::SUCCESS
 }

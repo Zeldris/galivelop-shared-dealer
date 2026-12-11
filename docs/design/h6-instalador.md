@@ -67,6 +67,9 @@ apunta a la copia:
 - Cada lanzador lleva una línea marca (`gvsd-app launcher`). Si ya hay un `gvsd` en el PATH **sin** esa marca, no se
   toca: la vista Preparación dice cuál es y que la app no lo usa. Si la carpeta (`~/.local/bin`) no está en el PATH,
   Preparación da la línea para añadirlo; la app no edita `~/.bashrc`.
+- Un lanzador propio roto (su Python o su copia ya no están) no se ofrece como el `gvsd` del PATH que usa la app.
+  Linux le pide `--version`; Windows comprueba que existe lo que nombra, sin ejecutarlo. Las entradas relativas del
+  `PATH` (`.`) no cuentan.
 - `gvsd --version` (nuevo) imprime la versión: la usa Preparación para decir qué versión tiene el `gvsd` ajeno.
 
 ## Vista Preparación (Q-51 a)
@@ -79,7 +82,7 @@ arreglarla:
 |---|---|---|
 | Python 3.10 o más | sí | Linux: instalarlo con el gestor del sistema; Windows: `winget install Python.Python.3.13` o python.org, y volver a abrir |
 | git | sí | Windows: `winget install Git.Git`; Linux: el gestor del sistema |
-| CLI copiada | sí (salvo `GVSD_BIN` o un `gvsd` del PATH sin copia) | el error de la copia; «este binario no lleva la CLI» en el binario suelto |
+| CLI copiada | sí (salvo `GVSD_BIN` o un `gvsd` del PATH sin copia) | el error de la copia; «este binario no lleva la CLI» en el binario suelto; ▲ si está copiada pero no se pudo borrar algún resto de `cli/` (ruta y causa) |
 | `gvsd` en el PATH | no (▲) | otro `gvsd` (ruta y versión) que no se toca, o la carpeta que falta en el PATH |
 | Repo de datos | sí | el formulario de abajo |
 
@@ -109,7 +112,8 @@ arreglarla:
   corre `python3 -m gvsd --version` sobre sus recursos; Windows instala el NSIS en silencio (`/S`), comprueba los
   archivos y lo desinstala.
 - **Con etiqueta:** un trabajo final sube los paquetes a una GitHub Release, marcada prerelease si la versión lleva
-  `a`, `b` o `rc`.
+  `a`, `b` o `rc`. Lo hace `tools/publish-release.sh`: las notas son `docs/releases/<etiqueta>.md` (sin ese archivo,
+  el flujo falla antes de compilar) y con los paquetes va su `SHA256SUMS`.
 - Windows **sin firmar**: SmartScreen avisa; `docs/build.md` dice cómo seguir.
 - Las acciones van fijadas por sha, como en `check.yml`.
 

@@ -8,6 +8,7 @@
 //! - find_git: version text; not found; non-zero.
 //! - find_python: runs from the given folder with PYTHONIOENCODING=utf-8 (a path with `é`); a hang kills the
 //!   child of a wrapper too.
+//! - probe_dir: the home; without one, the folder of the app, else the root; never the temporary folder.
 //! - install_cli: fresh copy; already there (nothing copied); other versions removed; leftover temp folder
 //!   removed; source missing -> error naming the path; nested files copied; eight instances at once end with one
 //!   complete copy and no temp folder; a cleanup that fails is a warning, not an error.
@@ -22,7 +23,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gvsd-setup-{}-{name}", std::process::id()));
+    // In the target folder, not the shared temporary one: another user could guess the name there.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("gvsd-setup-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -391,6 +394,17 @@ fn candidates_by_platform() {
             Candidate::new("python3", &[])
         ]
     );
+}
+
+// ---- probe_dir
+
+#[test]
+fn the_probe_never_runs_in_the_temporary_folder() {
+    let home = std::env::current_dir().unwrap();
+    let exe = home.join("app").join("gvsd-app");
+    assert_eq!(probe_dir(Some(home.clone()), Some(&exe)), home);
+    assert_eq!(probe_dir(None, Some(&exe)), home.join("app"));
+    assert_eq!(probe_dir(Some(PathBuf::new()), None), PathBuf::from("/"));
 }
 
 // ---- install_cli

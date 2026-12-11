@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "gvsd-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blocking",
  "dirs",
@@ -1709,13 +1709,14 @@ dependencies = [
  "freya-testing",
  "gvsd-client",
  "gvsd-setup",
+ "mundy",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "gvsd-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1723,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "gvsd-setup"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gvsd-client",
  "windows-sys 0.61.2",
@@ -2181,6 +2182,7 @@ dependencies = [
  "async-io",
  "beul",
  "cfg-if",
+ "dispatch",
  "futures-channel",
  "futures-lite",
  "jni",

@@ -1,5 +1,6 @@
 //! The views and the actions of the person, headless, over a fake client that answers with the fixtures of `gvsd-client`.
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,7 @@ use gvsd_app::model::{ActionKind, CONFIRM_DELAY};
 use gvsd_app::setup::{Mark, Preparation, Prepare, Report, Row};
 use gvsd_app::state::StateFile;
 use gvsd_app::views::{MARK_ERROR, MARK_OK, MARK_STALE, marked};
-use gvsd_app::{Client, layout, strings};
+use gvsd_app::{Client, layout, strings, tokens};
 use gvsd_client::{
     CallError, ErrorAnswer, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer,
 };
@@ -31,6 +32,7 @@ struct Fake {
     stale: bool,
     fail: Vec<&'static str>,
     show: Option<Value>,
+    list: Option<Value>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -49,6 +51,7 @@ impl Fake {
         }
         let mut value = match (call, &self.show) {
             ("show", Some(show)) => show.clone(),
+            ("list", _) => self.list.clone().unwrap_or_else(|| fixture(name)),
             _ => fixture(name),
         };
         if self.stale {
@@ -320,10 +323,12 @@ fn widths(runner: &TestingRunner, text: &str) -> Vec<f32> {
 }
 
 #[test]
-fn at_700_px_the_list_shows_whole_ids_and_short_repos() {
+fn at_the_minimum_width_the_list_shows_whole_ids_and_short_repos() {
     let place = Place::new("narrow");
     place.remember("acme/gart");
-    let mut runner = start_at(Arc::new(Fake::default()), &place, (700., 600.));
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    let mut runner = start_at(Arc::new(Fake::default()), &place, size);
     wait_for(&mut runner, "Need a contract");
     click(&mut runner, strings::TAB_MESSAGES);
     wait_for(&mut runner, "Gart 0.4");
@@ -977,4 +982,200 @@ fn the_form_of_the_repo_de_datos_runs_init() {
     click(&mut runner, strings::INIT);
     wait_call(&mut runner, &fake, "init acme/data true");
     wait_for(&mut runner, &strings::init_flags(false, true, None));
+}
+
+#[test]
+fn a_repo_without_a_short_name_shows_whole() {
+    // Same-named Repos of two owners stay apart; the default short name is the CLI's to give.
+    for name in ["zeldris/galivelop-ade", "acme/tools", "zed/tools"] {
+        assert_eq!(gvsd_app::views::repo_short(name, None), name);
+    }
+}
+
+#[test]
+fn the_bar_has_the_accent_fillet_under_it() {
+    let place = Place::new("fillet");
+    place.remember("acme/gart");
+    let runner = start(Arc::new(Fake::default()), &place);
+    let accent = Fill::Color(tokens::ACENTO.color());
+    let fillets = runner.find_many(|node, element| {
+        let area = node.layout().area;
+        (element.style().background == accent && area.height() == tokens::BORDER)
+            .then(|| (area.min_y(), area.width()))
+    });
+    assert_eq!(fillets, vec![(layout::BAR_HEIGHT - tokens::BORDER, 1280.)]);
+}
+
+#[test]
+fn at_the_minimum_width_long_repo_names_stay_apart() {
+    let place = Place::new("elided");
+    place.remember("acme/gart");
+    let mut list = fixture("list.json");
+    list["items"][0]["from"] = "zeldris/galivelop-ade".into();
+    list["items"][0]["to"] = "zeldris/galivelop-artifacts".into();
+    let fake = Fake {
+        list: Some(list),
+        ..Fake::default()
+    };
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let mut runner = start_at(Arc::new(fake), &place, (width as f32, height as f32));
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    assert!(shows(&runner, "zeldr\u{2026}op-ade"));
+    assert!(shows(&runner, "zeldr\u{2026}ifacts"));
+}
+
+/// How many boxes have `colour` as their background.
+fn painted(runner: &TestingRunner, colour: tokens::Rgb) -> usize {
+    let fill = Fill::from(colour.color());
+    runner
+        .find_many(|_, element| {
+            Rect::try_downcast(element)
+                .filter(|rect| rect.style.background == fill)
+                .map(|_| ())
+        })
+        .len()
+}
+
+/// The window of `client` where the system gives a theme or not; Freya says «light» in the tests.
+fn start_themed(client: Client, place: &Place, given: bool) -> TestingRunner {
+    let app = gvsd_app::themed(
+        Arc::new(AtomicBool::new(given)),
+        gvsd_app::app(client, Some(place.state())),
+    );
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+fn set_theme(runner: &mut TestingRunner, theme: PreferredTheme) {
+    runner.run_in(|| {
+        Platform::get()
+            .current_window()
+            .preferred_theme
+            .clone()
+            .set(theme)
+    });
+    runner.sync_and_update();
+    runner.sync_and_update();
+}
+
+#[test]
+fn the_window_follows_the_theme_of_the_system_while_it_runs() {
+    let place = Place::new("theme-system");
+    let client = Client::Ready(Arc::new(Fake::default()));
+    let mut runner = start_themed(client, &place, true);
+    assert!(painted(&runner, tokens::LIGHT.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::DARK.fondo), 0);
+    set_theme(&mut runner, PreferredTheme::Dark);
+    assert!(painted(&runner, tokens::DARK.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::LIGHT.fondo), 0);
+}
+
+#[test]
+fn without_a_theme_from_the_system_it_stays_dark() {
+    let place = Place::new("theme-none");
+    let client = Client::Ready(Arc::new(Fake::default()));
+    let runner = start_themed(client, &place, false);
+    assert!(painted(&runner, tokens::DARK.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::LIGHT.fondo), 0);
+}
+
+#[test]
+fn the_screen_without_gvsd_is_light_on_a_light_system() {
+    let place = Place::new("theme-missing");
+    let runner = start_themed(Client::Missing("gvsd".into()), &place, true);
+    assert!(painted(&runner, tokens::LIGHT.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::DARK.fondo), 0);
+}
+
+#[cfg(target_os = "linux")]
+mod portal_theme {
+    use gvsd_app::portal::{Portal, followed, portal_theme};
+    use mundy::ColorScheme;
+
+    use super::*;
+
+    #[test]
+    fn each_value_of_the_portal_gives_its_theme() {
+        assert_eq!(
+            portal_theme(ColorScheme::Light),
+            Some(PreferredTheme::Light)
+        );
+        assert_eq!(portal_theme(ColorScheme::Dark), Some(PreferredTheme::Dark));
+        assert_eq!(portal_theme(ColorScheme::NoPreference), None);
+    }
+
+    /// The window of `client` on Linux, over what `portal` says.
+    fn start_over(portal: Portal, client: Client, place: &Place) -> TestingRunner {
+        let app = gvsd_app::themed(
+            Arc::new(AtomicBool::new(true)),
+            followed(portal, gvsd_app::app(client, Some(place.state()))),
+        );
+        let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+        runner.sync_and_update();
+        runner.sync_and_update();
+        runner
+    }
+
+    /// The portal answers from its own thread, as the real one does.
+    fn answer(runner: &mut TestingRunner, portal: &Portal, scheme: ColorScheme) {
+        let portal = portal.clone();
+        std::thread::spawn(move || portal.set(scheme))
+            .join()
+            .expect("portal thread");
+        runner.sync_and_update();
+        runner.sync_and_update();
+    }
+
+    fn is_dark(runner: &TestingRunner) -> bool {
+        painted(runner, tokens::DARK.fondo) > 0 && painted(runner, tokens::LIGHT.fondo) == 0
+    }
+
+    fn is_light(runner: &TestingRunner) -> bool {
+        painted(runner, tokens::LIGHT.fondo) > 0 && painted(runner, tokens::DARK.fondo) == 0
+    }
+
+    #[test]
+    fn the_window_is_dark_until_the_portal_answers_and_then_follows_it() {
+        let place = Place::new("theme-portal");
+        let client = Client::Ready(Arc::new(Fake::default()));
+        let portal = Portal::default();
+        let mut runner = start_over(portal.clone(), client, &place);
+        assert!(is_dark(&runner));
+        answer(&mut runner, &portal, ColorScheme::Light);
+        assert!(is_light(&runner));
+        answer(&mut runner, &portal, ColorScheme::Dark);
+        assert!(is_dark(&runner));
+        answer(&mut runner, &portal, ColorScheme::Light);
+        answer(&mut runner, &portal, ColorScheme::NoPreference);
+        assert!(is_dark(&runner));
+    }
+
+    #[test]
+    fn an_answer_that_came_before_the_window_is_not_lost() {
+        let place = Place::new("theme-portal-early");
+        let portal = Portal::default();
+        portal.set(ColorScheme::Light);
+        let mut runner = start_over(portal.clone(), Client::Missing("gvsd".into()), &place);
+        runner.sync_and_update();
+        assert!(is_light(&runner));
+        answer(&mut runner, &portal, ColorScheme::Dark);
+        assert!(is_dark(&runner));
+    }
+
+    /// Smoke test against the real portal: it answers at least once, also with no portal or D-Bus.
+    #[test]
+    fn the_real_portal_answers_without_blocking() {
+        let started = Instant::now();
+        let portal = Portal::watch();
+        assert!(started.elapsed() < Duration::from_secs(1));
+        while portal.latest().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(30), "no answer");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        println!("portal: {:?}", portal.latest());
+    }
 }

@@ -30,6 +30,20 @@ pub fn content_width(window_width: f32) -> f32 {
     (window_width.max(MIN_WIDTH) - 2. * PADDING).max(0.)
 }
 
+/// `name` cut in the middle to what fits in `width` at `TEXT` in a monospace font (about 0.6 em a character): the
+/// Repos of one owner share their start and same-named ones their end, so both ends stay.
+pub fn elide_middle(name: &str, width: f32) -> String {
+    let fits = (width / (0.6 * TEXT)) as usize;
+    let length = name.chars().count();
+    if length <= fits {
+        return name.to_owned();
+    }
+    let kept = fits.saturating_sub(1);
+    let head: String = name.chars().take(kept / 2).collect();
+    let tail: String = name.chars().skip(length - (kept - kept / 2)).collect();
+    format!("{head}\u{2026}{tail}")
+}
+
 /// The widths of the columns of a line of the Buzón or the list, in the order of `shares` (fractions of the line).
 pub fn columns<const N: usize>(window_width: f32, shares: [f32; N]) -> [f32; N] {
     share_out(content_width(window_width), shares)
@@ -71,7 +85,7 @@ mod tests {
 
     #[test]
     fn the_id_keeps_its_width_and_the_rest_fills_the_line() {
-        for width in [700., 1280.] {
+        for width in [WINDOW_MIN_SIZE.0 as f32, WINDOW_SIZE.0 as f32] {
             let (id, rest) = id_and_columns(width, LIST_SHARES);
             assert_eq!(id, ID_WIDTH);
             let used = id + rest.iter().sum::<f32>() + SPACING * rest.len() as f32;

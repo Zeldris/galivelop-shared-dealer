@@ -13,6 +13,7 @@ from unittest import mock
 from gvsd import core, datarepo, git, ids, schemas
 from gvsd.datarepo import DataRepo, Write
 from gvsd.errors import GvsdError, Refused
+from tests import FOREGROUND_MAINTENANCE
 from tests.test_git import maintenance_children
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,6 +64,7 @@ class DataRepoTestCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, clean, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
+        (self.root / ".gitconfig").write_text(FOREGROUND_MAINTENANCE)
         self.remote = self.bare("data.git")
         self.sleeps = []
 
@@ -248,6 +250,7 @@ class WriteTest(DataRepoTestCase):
             (hooks / name).write_text("#!/bin/sh\nexit 1\n")
             (hooks / name).chmod(0o755)
         (self.root / ".gitconfig").write_text(
+            FOREGROUND_MAINTENANCE +
             f"[core]\n hooksPath = {hooks}\n autocrlf = true\n[commit]\n gpgsign = true\n[gpg]\n program = false\n")
         repo = self.ready()
         doc = event()
@@ -608,6 +611,22 @@ class NetworkAndCloneTest(DataRepoTestCase):
             a.read()
             a.write(adds(event()))
         self.assertEqual(maintenance_children(trace), [])
+
+
+class FixtureTest(DataRepoTestCase):
+    def test_no_git_of_a_fixture_outlives_the_test(self):
+        # Un mantenimiento desacoplado seguiría escribiendo mientras se borra la carpeta temporal (ENOTEMPTY).
+        work = self.root / "work"
+        git.run("init", "-q", str(work))
+        git.run("config", "user.name", "t", cwd=work)
+        git.run("config", "user.email", "t@invalid", cwd=work)
+        trace = self.root / "trace"
+        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
+            git.run("commit", "-q", "--allow-empty", "-m", "m", cwd=work)
+            git.run("push", "-q", self.remote, "HEAD:main", cwd=work)
+        children = maintenance_children(trace)
+        self.assertTrue(children)  # el del commit y el de receive-pack
+        self.assertEqual([argv for argv in children if "--detach" in argv], [])
 
 
 class ReadTest(DataRepoTestCase):
