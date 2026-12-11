@@ -38,7 +38,7 @@ Fuera: bandeja del sistema; abrir el mensaje concreto desde la Notificación; ve
 ## Change log
 
 - 2026-12-11: punto 1 hecho, `app/crates/gvsd-app/src/vigia.rs` (`round`, `Notified`, textos en `strings.rs`); la primera vuelta con estado vacío notifica todo en una sola Notificación. El commit `8683f66` quedó atribuido a APP-3 por la marca de tarea; los archivos son de VIG-1.
-- 2026-12-11: punto 2 hecho (`80a093c`), `vigia_run.rs`: bucle, cerrojo con `File::try_lock` de std (sin dependencias; un Vigía nuevo escribe su marca en `vigia.owner` y el viejo cede), ajustes en `vigia.json` (`{"enabled": bool, "minutes": n}`, lo que debe escribir Ajustes), estado en `vigia-notified.json`, registro `vigia.log`. `Launcher::inbox_no_refresh`. Notificador de momento a registro (`Notifier`). Sin probar: Windows (`try_lock`, `write_atomic`) y una vuelta real con Repos.
+- 2026-12-11: punto 2 hecho (`80a093c`), `vigia_run.rs`: bucle, cerrojo con `File::try_lock` de std (sin dependencias; un Vigía nuevo escribe su marca en `vigia.owner` y el viejo cede), ajustes en `vigia.json` (`{"enabled": bool, "minutes": n}`, lo que debe escribir Ajustes), estado en `vigia-notified.json`, registro `vigia.log`. `Launcher::inbox_no_refresh` en `app/crates/gvsd-client/src/launcher.rs`, porque el Vigía lee los Buzones de los demás Repos sin tocar la red. Notificador de momento a registro (`Notifier`). Sin probar: Windows (`try_lock`, `write_atomic`) y una vuelta real con Repos.
 
 ## Verification
 
