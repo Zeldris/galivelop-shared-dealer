@@ -1,4 +1,4 @@
-//! The `gvsd-app` binary: opens the window of GVSDealer.
+//! The `gvsd-app` binary: opens the window of GVSDealer, or runs the Vigía with `--vigia`.
 // Release builds on Windows open no console window (h6-instalador.md); debug builds keep it for the logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use freya::prelude::{LaunchConfig, launch};
@@ -58,11 +58,20 @@ fn main() -> std::process::ExitCode {
             return check_child_env();
         }
     }
+    // The Vigía: no window (ADR 0005).
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == gvsd_app::vigia_run::ARGUMENT)
+    {
+        return gvsd_app::vigia_run::main();
+    }
     let config = gvsd_app::tokens::FONTS
         .into_iter()
         .fold(LaunchConfig::new(), |config, (name, data)| {
             config.with_font(name, data)
         });
+    // Registers (or unregisters) the Vigía at login; a failure only goes to its log.
+    gvsd_app::autostart::sync_from_settings();
     launch(config.with_window(gvsd_app::window()));
     std::process::ExitCode::SUCCESS
 }

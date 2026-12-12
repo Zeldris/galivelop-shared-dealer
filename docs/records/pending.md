@@ -29,8 +29,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - CLI-1 (observación): `deliver --commit` o `--file` sin `--repo` y fuera de un checkout sigue diciendo «pass --repo» (`acting_reference` en `gvsd/cli.py`).
 - APP-2 (Windows): sin probar en Windows real los lanzadores `.cmd`/`sh` ni la comprobación de sus destinos (rutas con `%LOCALAPPDATA%` y `ñ`). Lo prueba la persona en un PC con Windows y el instalador NSIS. Igual la ruta completa de `gvsd` que da `setup::from_path` (APP-1): en Linux solo se prueba la función pura.
 - APP-1 (leve, ya estaba): `tools/start.sh --update` toma la última ejecución en verde aunque su artefacto haya caducado (30 días); `gh run download` falla y no prueba otra.
-- H6 bloque 1 (leve): `gvsd_home` de `home.rs` sin HOME/USERPROFILE (o vacío) da `.local/share/gvsd` relativo (y `~` = cwd) mientras Python cae a `expanduser("~")` y `abspath`; mismo respaldo y resultado siempre absoluto contra `cwd` (también la rama de `LOCALAPPDATA`).
-- H6 bloque 1 (leve): `home.rs` expande `~\x` también en Linux, donde `expanduser` de POSIX no lo hace, y no normaliza `..` como `abspath`; aceptar `~\` solo con `Os::Windows`.
 - H6 bloque 1 (leve): `temp()` de `gvsd-setup/tests/setup.rs` usa `/tmp/gvsd-setup-<pid>-<name>` predecible, con `remove_dir_all` y scripts ejecutables dentro; `CARGO_TARGET_TMPDIR` o carpeta única 700.
 - H6 bloque 1 (leve): la sonda de `python.rs` con Python 2 imprime una tupla, `parse` la rechaza y sale `NotFound` en vez de `TooOld` (la Preparación dice «instala» y no «actualiza»); sonda con `sys.stdout.write('%s %d.%d %s\n' % …)`.
 - H6 bloque 1 (leve): `tools/shot.sh`, el `trap` solo borra `$tmp`: si spectacle falla o la ventana no aparece en 120 s, la app lanzada con setsid queda abierta; `close_app` en el trap EXIT.
@@ -38,14 +36,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 paso 4 (leve): `tools/shot.sh` captura Mensajes y Detalle a los 3 s del clic, con la lista aún en «Cargando…» (Detalle hace clic en una fila que no existe): esperar a que acabe la carga (sondear con `xdotool`/captura, o un `sleep` mayor tras abrir Mensajes).
 - H6 bloque 1 (leve): `tools/shot.sh` y `tools/sheet.sh` sin test; `tests/test_sheet.py` sin pantalla (ffmpeg con 1, 2 y 3 imágenes, `SHEET_SCALE`, error de uso), omitido a la vista sin ffmpeg.
 - H6 bloque 1 (observación): `home.rs` deja ganar siempre un `APPDIR` heredado (un .deb abierto desde una terminal de una AppImage se cree binario suelto; probar también `/usr/lib/<exe>`); `copy_tree` de `cli.rs` sigue enlaces sin guarda (un bucle desborda la pila); misma versión = no se copia (en desarrollo la Deck sigue con la CLI vieja; marca de contenido o borrar a mano); `Command::new("python")` no encuentra shims `.bat` (pyenv-win), que la Preparación debería decir; `shot.sh` cierra cualquier ventana «GVSDealer», `spectacle -a` captura la ventana activa y los clics no escalan con HiDPI.
-- APP-3 (v0.3), H6 paso 3 (leve): `launcher_dir` (launcher.rs:26-36) da una ruta relativa sin `HOME` (Linux) o sin `LOCALAPPDATA` ni `USERPROFILE` (Windows) y escribe en `./.local/bin`; arreglo: devolver `Option`/`Result` y negarse (misma raíz que el pendiente de `home.rs`).
-- APP-3 (v0.3), H6 paso 3 (leve): un lanzador con el contenido bueno pero sin bit de ejecución se salta y se da por `Ok` (launcher.rs:202); arreglo: comparar también el modo o llamar siempre a `set_mode`.
-- APP-3 (v0.3), H6 paso 3 (leve): `find_on_path` (launcher.rs) acepta en Unix un archivo sin bit de ejecución (sale `Foreign` cuando el shell lo salta); arreglo: exigir `mode & 0o111`.
-- APP-3 (v0.3), H6 paso 3 (leve): en Windows, `find_on_path` mezcla la búsqueda con `PATHEXT` (cmd, PowerShell) y la búsqueda sin extensión (Git Bash); arreglo: hacerlas por separado e informar del conflicto de cada una.
 - H6 paso 3 (leve): `tools/cargo.sh:28,40`: con cargo pero sin `cc` ni la caja, el mensaje dice «cargo is missing» y se niega a correr `fmt`; arreglo: nombrar el enlazador `cc`.
 - H6 paso 3 (leve): `tests/launchers.rs:22-27`: `temp()` usa una ruta predecible en `/tmp` (mismo defecto que el pendiente de `setup.rs`); arreglo: `CARGO_TARGET_TMPDIR` o carpeta única con permisos 700.
 - H6 paso 3 (leve): `desktop.rs:53-58,70-73`: un carácter de control en el icono se achaca a la ruta de la AppImage; arreglo: validar el icono aparte.
-- APP-3 (v0.3), H6 paso 3 (leve): `write_atomic` (launcher.rs:141): el temporal solo lleva el pid, así que dos hilos chocan; arreglo: contador por llamada o `create_new`.
 - H6 paso 3 (observación): `desktop.rs` ignora `XDG_DATA_HOME`; `NotOnPath` usa el PATH del proceso de la app (una AppImage abierta desde el menú puede no ver `~/.local/bin`); `write_atomic` no hace `fsync` y sustituye un symlink; el matcher `^mcp__.*github.*__` de `settings.json` y `__pycache__/` repetido en `.gitignore` vienen del flujo v0.10.2 (propuesta al flujo).
 - H6 paso 4 (leve): `setup::System` (`facts`, `prepare`) sin prueba de humo contra el real: todos los tests usan un `Prepare` falso. Arreglo: `System.facts()` con `GVSD_HOME`/`PATH` temporales.
 - H6 paso 4 (leve): `setup.rs` ~296: sin carpeta personal, la sonda de Python corre en `temp_dir()` (/tmp va primera en `sys.path`). Arreglo: dar Python por no encontrado o usar una carpeta 700 propia.
@@ -70,3 +63,27 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión v0.2 (leve): `tools/publish-release.sh` usa `"${flags[@]}"` con `set -u`; en bash < 4.4 (macOS) una etiqueta final como `v0.2.0` daría «unbound variable».
 - Revisión v0.2 (leve): `tests/test_publish_release.py` sustituye `version.py` por un doble (nada prueba `--tag` y `--prerelease` reales) y no se omite donde faltan `bash` o `sha256sum`.
 - Revisión v0.2 (leve): `tests/test_datarepo.py` (mantenimiento en segundo plano) acepta un solo proceso hijo; no comprueba el lado del remoto.
+- Revisión VIG-1 (leve): el Vigía guarda cerrojo, estado y registro en `dirs::config_dir()/gvsd-app` (Roaming en Windows), no en `gvsd_home`; decidido así y apuntado en v0.3.md, falta ver si `GVSD_HOME` debe moverlos.
+- Revisión VIG-1 (leve): `gvsd_home` (`gvsd-setup/src/home.rs`) no normaliza `..` como `os.path.abspath` del CLI: con `GVSD_HOME=/a/enlace/../g` la app y el CLI resuelven carpetas distintas.
+- Revisión VIG-1 (leve): ninguna prueba corre `Source for Launcher` (`repo list` + `inbox`) contra el `gvsd` real sobre un repo de datos temporal; el test habría cazado el fallo de `--no-refresh`.
+- Revisión VIG-1 (leve): el registro `vigia.log` se reescribe entero sin cerrojo; dos Vigías a la vez pierden una línea.
+- Revisión VIG-1 (leve): en Windows `write_atomic` no reintenta el `rename` (antivirus, indexador) y `acquire` falla; el fallo del registro va a `eprintln`, que se pierde sin consola. Tampoco se ha comprobado que el instalador NSIS (VER-1) pueda sustituir `gvsd-app.exe` con el Vigía corriendo.
+- Revisión VIG-1 (leve): la espera cuenta ticks de 2 s, no reloj: tras suspender la Deck la siguiente vuelta puede tardar un intervalo entero. `repo list` y el primer `inbox` refrescan los dos (doble fetch por vuelta).
+- Revisión VIG-1 (leve): `autostart::sync` también registra en macOS (cae en la rama `.desktop`); limitar el XDG a `target_os = "linux"`.
+- Revisión VIG-1 (leve): la ventana no relee `vigia.json`: dos ventanas o una edición a mano se pisan con la copia vieja; releer antes de guardar y en `window_tick`.
+- Revisión VIG-1 (leve): `window_tick` pierde el foco ganado si hay una llamada en curso o se está fuera del Buzón, y `last_refresh` no lo mueve el refresco manual ni la carga inicial.
+- Revisión VIG-1 (leve): el temporizador de intervalo de la ventana corre fuera del Buzón y al volver puede dar un refresco doble.
+- Revisión VIG-1 (leve): `"minutes": 0` en `vigia.json` apaga el Vigía en `from_text` y el siguiente guardado cambia la frecuencia sin avisar.
+- Revisión VIG-1 (leve): el refresco de la ventana es solo del Repo activo; el diseño `docs/design/v0.3.md` (l.44-45) no dice «todos»: aclararlo en el diseño.
+- Revisión VIG-1 (leve): `cargo run` de desarrollo registra `target/debug/gvsd-app` en el autostart.
+- VER-1 (leve): sin `git` en el PATH el Vigía apunta el mismo error en cada vuelta (~288 al día); limitarlo a uno por comprobación.
+- VER-1 (leve): `updater.rs` sale con `process::exit(0)` desde el hilo del trabajo tras lanzar el instalador; `Installed::Restarting` solo se alcanza con un instalador inyectado. El Vigía en marcha no se detiene en Windows. El `.deb` descargado no se borra de `temp_dir()`.
+- VER-1 (leve): `update.json` guarda `newest` hasta la siguiente comprobación aunque ya se haya instalado; la app compara con la versión instalada.
+- Revisión VER-1 (leve): el hijo lanzado (AppImage nueva o instalador) hereda el entorno de la imagen vieja (`APPDIR`, `LD_LIBRARY_PATH`…); en Windows no se para el Vigía antes del instalador NSIS ("archivo en uso") y los `spawn` no se esperan.
+- Revisión VER-1 (leve): `exit(0)` del actualizador no comprueba trabajos en curso (`accept`, `reply`, `close`): bloquear Actualizar con una escritura en vuelo.
+- Revisión VER-1 (leve): `UpdateState::Done(_, Opened)` es terminal: si se cancela el instalador del sistema no hay reintento hasta reiniciar.
+- Revisión VER-1 (leve): `pick_package` toma la primera línea con el sufijo, sin comprobar arquitectura ni prefijo del producto.
+- Revisión VER-1 (leve): `production_functions_refuse_plain_http` solo comprueba `is_err()`; los `SHA256SUMS` de los tests son inventados, no una salida real de `tools/publish-release.sh`.
+- Revisión VER-1 (leve): `UpdateNotice` pinta con `acento` y sin icono salvo en `Failed` (`docs/marca.md`: estados con icono y texto).
+- Revisión VER-1 (nota): `SHA256SUMS` y el paquete salen de la misma Release, el hash no protege de una Release comprometida (no hay firma): dejarlo escrito en el diseño. Comprobar que `ureq` con `aws-lc-rs` no exige `cmake`/NASM en Windows.
+- Prueba VIG-1 en la Deck (leve): parar el Vigía con SIGTERM no deja línea de parada en `vigia.log`; la primera ronda con muchos Repos tarda ~2 min (un `gvsd inbox` por Repo, ~9 s) y una sola Notificación agrupa todo lo pendiente.

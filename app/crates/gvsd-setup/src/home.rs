@@ -23,41 +23,62 @@ impl Os {
 /// `%LOCALAPPDATA%\gvsd` on Windows (`%USERPROFILE%\AppData\Local` without it).
 pub fn gvsd_home(env: &dyn Fn(&str) -> Option<String>, os: Os, cwd: &Path) -> PathBuf {
     let get = |name: &str| env(name).filter(|value| !value.is_empty());
-    if let Some(raw) = get("GVSD_HOME") {
-        let user = || {
-            let variable = if os == Os::Windows {
-                "USERPROFILE"
-            } else {
-                "HOME"
-            };
-            get(variable).unwrap_or_default()
+    let variable = if os == Os::Windows {
+        "USERPROFILE"
+    } else {
+        "HOME"
+    };
+    // Like `_user_dir` in `gvsd/home.py`: the variable, else the system's answer (`expanduser("~")`).
+    #[allow(deprecated)]
+    let user = || {
+        get(variable)
+            .map(PathBuf::from)
+            .or_else(std::env::home_dir)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| cwd.to_path_buf())
+    };
+    let tilde_rest = |raw: &str| -> Option<String> {
+        let rest = raw.strip_prefix("~/");
+        let rest = match (rest, os) {
+            (None, Os::Windows) => raw.strip_prefix("~\\"),
+            _ => rest,
         };
+        rest.map(str::to_string)
+    };
+    let absolute = |path: PathBuf| {
+        if path.is_absolute() || (os == Os::Windows && windows_absolute(&path)) {
+            path
+        } else {
+            cwd.join(path)
+        }
+    };
+    if let Some(raw) = get("GVSD_HOME") {
         let expanded = if raw == "~" {
-            PathBuf::from(user())
-        } else if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-            PathBuf::from(user()).join(rest)
+            user()
+        } else if let Some(rest) = tilde_rest(&raw) {
+            user().join(rest)
         } else {
             PathBuf::from(raw)
         };
-        return if expanded.is_absolute() {
-            expanded
-        } else {
-            cwd.join(expanded)
-        };
+        return absolute(expanded);
     }
-    match os {
+    let dir = match os {
         Os::Windows => match get("LOCALAPPDATA") {
             Some(base) => PathBuf::from(base),
-            None => PathBuf::from(get("USERPROFILE").unwrap_or_default())
-                .join("AppData")
-                .join("Local"),
-        }
-        .join("gvsd"),
-        Os::Linux => PathBuf::from(get("HOME").unwrap_or_default())
-            .join(".local")
-            .join("share")
-            .join("gvsd"),
-    }
+            None => user().join("AppData").join("Local"),
+        },
+        Os::Linux => user().join(".local").join("share"),
+    };
+    absolute(dir).join("gvsd")
+}
+
+/// A Windows absolute path judged by its text (a Linux host's `is_absolute` does not know drives).
+fn windows_absolute(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let bytes = text.as_bytes();
+    text.starts_with('\\')
+        || text.starts_with('/')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 
 /// The `python` folder bundled with the app, or `None` (the bare binary carries no CLI).

@@ -37,7 +37,7 @@ VALID = {
 REPO = {"kind": "gvsd.repo/1", "repo": "zeldris/grun", "short": "grun", "added": AT, "subscriptions": ["zeldris/gart"]}
 ITEM = {"id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato", "status": "open",
         "role": "destination", "action": "ack", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t",
-        "created": AT, "updated": AT, "replies": 0}
+        "created": AT, "updated": AT, "replies": 0, "last_by": "zeldris/grun"}
 REPOS = {"kind": "gvsd.repos/1", "repos": [REPO]}
 INBOX = {"kind": "gvsd.inbox/1", "repo": "zeldris/gart", "at": AT, "items": [ITEM]}
 MESSAGE = {"kind": "gvsd.message/1", "id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato",

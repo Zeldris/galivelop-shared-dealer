@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.inbox/1",
-  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente. stale y synced solo van si el refresco fallo (como en gvsd.repos/1); ack solo con --ack: lo que hizo (action acked o unchanged, los mensajes con Acuse, commit y attempts, null si no hubo escritura).",
+  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente. stale y synced solo van si el refresco fallo (como en gvsd.repos/1); ack solo con --ack: lo que hizo (action acked o unchanged, los mensajes con Acuse, commit y attempts, null si no hubo escritura). last_by de cada item es el Repo del ultimo evento aplicado al mensaje (created, respuesta o transicion).",
   "type": "object",
   "required": [
     "kind",
@@ -165,6 +165,9 @@
         "replies": {
           "type": "integer",
           "minimum": 0
+        },
+        "last_by": {
+          "$ref": "#/$defs/repo"
         }
       },
       "required": [
@@ -179,7 +182,8 @@
         "title",
         "created",
         "updated",
-        "replies"
+        "replies",
+        "last_by"
       ],
       "additionalProperties": false,
       "allOf": [

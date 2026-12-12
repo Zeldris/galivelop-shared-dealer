@@ -82,6 +82,9 @@ fn the_inbox_reads_a_request_to_decide_and_a_notice_to_ack() {
         (&Status::Seen, &Role::Destination, &PendingAction::Decide)
     );
     assert_eq!(request.replies, 1);
+    // The request was last moved by its Destination (its reply), the notice by its Origin (its creation).
+    assert_eq!(request.last_by.as_deref(), Some("acme/gart"));
+    assert_eq!(notice.last_by.as_deref(), Some("acme/galivelop-grun"));
     assert_eq!(notice.channel, Channel::Notice);
     assert_eq!(notice.request_type, None);
     assert_eq!(notice.action, PendingAction::Ack);

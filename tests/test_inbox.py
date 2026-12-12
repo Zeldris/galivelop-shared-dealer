@@ -65,7 +65,15 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(item, {"id": self.M, "short": ids.short_id("request", self.M), "channel": "request",
                                 "request_type": "contrato", "status": "open", "role": "destination", "action": "ack",
                                 "from": ORIGIN, "to": DEST, "title": "t", "created": at(0), "updated": at(6),
-                                "replies": 2})
+                                "replies": 2, "last_by": DEST})
+
+    def test_last_by_is_the_repo_of_the_last_event(self):
+        self.assertEqual(self.only([created()], DEST)["last_by"], ORIGIN)
+        self.assertEqual(self.only([created(), ack()], DEST)["last_by"], DEST)
+        self.assertEqual(self.only([created(), ack(), ev("reply", 5, ORIGIN, {"text": "x"})], DEST)["last_by"], ORIGIN)
+        self.assertEqual(self.only([created(), ack(), accept(), deliver()], ORIGIN)["last_by"], DEST)
+        # Un evento ignorado no cambia quién movió el mensaje.
+        self.assertEqual(self.only([created(), ev("ack", 1, ORIGIN)], DEST)["last_by"], ORIGIN)
 
     def test_not_listed(self):
         self.assertIsNone(self.only([created(), ack()], ORIGIN))  # seen visto desde el Origen
