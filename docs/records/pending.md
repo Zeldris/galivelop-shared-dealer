@@ -86,3 +86,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión VER-1 (leve): `production_functions_refuse_plain_http` solo comprueba `is_err()`; los `SHA256SUMS` de los tests son inventados, no una salida real de `tools/publish-release.sh`.
 - Revisión VER-1 (leve): `UpdateNotice` pinta con `acento` y sin icono salvo en `Failed` (`docs/marca.md`: estados con icono y texto).
 - Revisión VER-1 (nota): `SHA256SUMS` y el paquete salen de la misma Release, el hash no protege de una Release comprometida (no hay firma): dejarlo escrito en el diseño. Comprobar que `ureq` con `aws-lc-rs` no exige `cmake`/NASM en Windows.
+- Prueba VIG-1 en la Deck (leve): parar el Vigía con SIGTERM no deja línea de parada en `vigia.log`; la primera ronda con muchos Repos tarda ~2 min (un `gvsd inbox` por Repo, ~9 s) y una sola Notificación agrupa todo lo pendiente.
