@@ -1,0 +1,37 @@
+# VIG-2 · Barrido de leves del Vigía y su autostart
+
+## Goal
+
+Limpiar los leves abiertos de `app/crates/gvsd-app/src/vigia.rs` y su autostart que dejaron la revisión y la prueba de VIG-1 y VER-1 (P2 de la retro del 2026-12-12). Para la v0.4 o la versión que elija la persona.
+
+## Scope
+
+Los diez leves de `docs/records/pending.md` (VIG-1/VER-1):
+1. `autostart::sync` registra también en macOS: limitar el XDG a `target_os = "linux"`.
+2. `"minutes": 0` en `vigia.json` apaga el Vigía y el siguiente guardado cambia la frecuencia sin avisar.
+3. `vigia.log` se reescribe entero sin cerrojo.
+4. `write_atomic` no reintenta el `rename` en Windows.
+5. La espera cuenta ticks de 2 s, no reloj.
+6. La ventana no relee `vigia.json` antes de guardar.
+7. `window_tick` pierde el foco ganado y el temporizador corre fuera del Buzón.
+8. `cargo run` de desarrollo registra `target/debug/gvsd-app` en el autostart.
+9. Sin `git` en el PATH el Vigía repite el mismo error en cada vuelta.
+10. SIGTERM no deja línea de parada en `vigia.log`.
+
+## Acceptance
+
+- [ ] Cada leve arreglado con su test y quitado de `pending.md`.
+
+## Files
+
+`app/crates/gvsd-app/src/vigia.rs`, `app/crates/gvsd-app/src/autostart.rs`, sus tests, `docs/records/pending.md`, `docs/handoff.md`.
+
+## Change log
+
+—
+
+## Verification
+
+—
+
+Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.
