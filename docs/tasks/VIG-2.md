@@ -28,7 +28,7 @@ Los diez leves de `docs/records/pending.md` (VIG-1/VER-1):
 
 ## Change log
 
-—
+- 2026-12-13: `Files` se amplía a `app/crates/gvsd-app/src/vigia_run.rs`, `model.rs` y `views.rs`: el código de los leves 2-7, 9 y 10 está ahí, no en `vigia.rs`.
 
 ## Verification
 
