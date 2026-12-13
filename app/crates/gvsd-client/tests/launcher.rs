@@ -286,7 +286,7 @@ fn a_call_past_its_limit_is_interrupted_so_it_ends_its_children() {
     let started = Instant::now();
     let failed = fake
         .launcher()
-        .with_timeout(Duration::from_millis(300))
+        .with_timeout(Duration::from_millis(2000))
         .list(&ListFilters::default())
         .expect_err("too slow");
     assert!(
@@ -296,7 +296,7 @@ fn a_call_past_its_limit_is_interrupted_so_it_ends_its_children() {
     );
     assert!(
         matches!(&failed, CallError::Timeout { limit, stderr }
-            if *limit == Duration::from_millis(300) && stderr == "refreshing\n"),
+            if *limit == Duration::from_millis(2000) && stderr == "refreshing\n"),
         "{failed:?}"
     );
     assert_eq!(failed.code(), "timeout");

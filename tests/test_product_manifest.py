@@ -15,8 +15,7 @@ ALLOWED = {"linux-x64": {"appimage", "deb", "script", "plugin"}, "windows-x64": 
 
 
 def load():
-    manifest = json.loads((ROOT / "galivelop-product.json").read_text(encoding="utf-8"))
-    return manifest, None
+    return json.loads((ROOT / "galivelop-product.json").read_text(encoding="utf-8"))
 
 
 def problems(m):
@@ -60,25 +59,25 @@ def problems(m):
 
 class ProductManifestTest(unittest.TestCase):
     def test_valid_against_marketplace_schema(self):
-        manifest, _ = load()
+        manifest = load()
         self.assertEqual([], problems(manifest))
 
     def test_schema_rejects_missing_language(self):
-        manifest, _ = load()
+        manifest = load()
         del manifest["description"]["gl"]
         self.assertEqual(["description"], problems(manifest))
 
     def test_rejects_nsis_on_linux(self):
-        manifest, _ = load()
+        manifest = load()
         manifest["platforms"]["linux-x64"].append({"type": "nsis", "asset": "x"})
         self.assertEqual(["linux-x64: tipo nsis"], problems(manifest))
 
     def test_icon_exists(self):
-        manifest, _ = load()
+        manifest = load()
         self.assertTrue((ROOT / manifest["icon"]).is_file())
 
     def test_each_asset_pattern_matches_exactly_one_file(self):
-        manifest, _ = load()
+        manifest = load()
         for platform, downloads in manifest["platforms"].items():
             for d in downloads:
                 rx = re.compile("^" + ".*".join(re.escape(p) for p in d["asset"].split("*")) + "$")
