@@ -182,6 +182,10 @@ pub struct InboxItem {
     pub updated: String,
     /// How many replies its thread has.
     pub replies: u64,
+    /// The Repo of the last event of the message (its creation, a reply or a move); `None` from a CLI older than
+    /// the field.
+    #[serde(default)]
+    pub last_by: Option<String>,
 }
 
 /// What `inbox --ack` wrote.
@@ -372,5 +376,16 @@ mod tests {
         )
         .expect("a write answer");
         assert_eq!((answer.commit, answer.attempts), (None, None));
+    }
+
+    #[test]
+    fn an_inbox_item_of_a_cli_without_last_by_reads() {
+        let item: InboxItem = serde_json::from_str(
+            r#"{"id":"m","short":"P-000001","channel":"request","request_type":"contrato","status":"open",
+                "role":"destination","action":"ack","from":"acme/a","to":"acme/b","title":"t",
+                "created":"c","updated":"u","replies":0}"#,
+        )
+        .expect("an inbox item");
+        assert_eq!(item.last_by, None);
     }
 }

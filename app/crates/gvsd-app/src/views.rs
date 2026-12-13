@@ -6,10 +6,11 @@ use gvsd_client::contract::{Channel, EventEntry, Status};
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
 use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
-use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen};
+use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen, UpdateState};
 use crate::setup::{Mark, Row};
 use crate::strings;
 use crate::tokens::{self, Palette, Rgb, palette};
+use crate::updater::Installed;
 
 /// The icon of «sin actualizar» (in amber).
 pub const MARK_STALE: &str = "▲";
@@ -121,6 +122,7 @@ impl Component for Bar {
             .child(tab(strings::TAB_REPOS, Screen::Repos))
             .child(tab(strings::TAB_INBOX, Screen::Inbox))
             .child(tab(strings::TAB_MESSAGES, Screen::Messages))
+            .child(tab(strings::TAB_SETTINGS, Screen::Settings))
             .child(button(strings::RELOAD, false, move || {
                 model.write().reload()
             }))
@@ -131,6 +133,60 @@ impl Component for Bar {
             .height(Size::px(tokens::BORDER))
             .background(palette().marcador.color());
         rect().width(Size::fill()).child(tabs).child(fillet)
+    }
+}
+
+/// The notice of a new version, under the bar on every view: the version and the button «Actualizar».
+#[derive(PartialEq)]
+pub struct UpdateNotice;
+
+impl Component for UpdateNotice {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let state = model.read().update().clone();
+        let (text, ink, button_text) = match &state {
+            UpdateState::None => return rect().into_element(),
+            UpdateState::Available(v) => (
+                strings::update_available(&v.to_string()),
+                palette().acento,
+                Some(strings::UPDATE_BUTTON),
+            ),
+            UpdateState::Downloading(_) => (
+                strings::UPDATE_DOWNLOADING.to_owned(),
+                palette().tinta_2,
+                None,
+            ),
+            UpdateState::Failed(v, error) => (
+                marked(
+                    MARK_ERROR,
+                    &format!(
+                        "{} {}",
+                        strings::update_available(&v.to_string()),
+                        strings::update_failed(error)
+                    ),
+                ),
+                palette().peligro,
+                Some(strings::UPDATE_RETRY),
+            ),
+            UpdateState::Done(_, Installed::Restarting) => {
+                (strings::UPDATE_RESTARTING.to_owned(), palette().ok, None)
+            }
+            UpdateState::Done(_, Installed::Opened) => {
+                (strings::UPDATE_OPENED.to_owned(), palette().ok, None)
+            }
+        };
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .padding((layout::PADDING / 2., layout::PADDING))
+            .spacing(SPACING)
+            .background(palette().superficie.color())
+            .child(para(text, TEXT_SMALL, ink))
+            .maybe_child(
+                button_text.map(|t| button(t, false, move || model.write().start_update())),
+            )
+            .into_element()
     }
 }
 
@@ -274,6 +330,63 @@ impl Component for ReposView {
                 )
             }))
             .child(scroll(layout::content_height(height, 0.), content))
+    }
+}
+
+/// Ajustes: the Vigía, on or off and how often it looks.
+#[derive(PartialEq)]
+pub struct SettingsView;
+
+impl Component for SettingsView {
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let read = model.read();
+        let settings = read.vigia();
+        let (mut on, mut less, mut more) = (model, model, model);
+        let switch = button(
+            if settings.enabled {
+                strings::VIGIA_ON_LABEL
+            } else {
+                strings::VIGIA_OFF_LABEL
+            },
+            settings.enabled,
+            move || on.write().set_vigia_enabled(!settings.enabled),
+        );
+        let minutes = i64::from(settings.minutes);
+        let every = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(SPACING)
+            .child(line(strings::VIGIA_EVERY, TEXT, palette().tinta))
+            .child(
+                button(strings::VIGIA_LESS, false, move || {
+                    less.write().set_vigia_minutes(minutes - 1)
+                })
+                .a11y_alt(strings::VIGIA_LESS_ALT),
+            )
+            .child(line(
+                strings::vigia_minutes(settings.minutes),
+                TEXT,
+                palette().tinta,
+            ))
+            .child(
+                button(strings::VIGIA_MORE, false, move || {
+                    more.write().set_vigia_minutes(minutes + 1)
+                })
+                .a11y_alt(strings::VIGIA_MORE_ALT),
+            );
+        rect()
+            .width(Size::fill())
+            .spacing(SPACING)
+            .child(heading(strings::TAB_SETTINGS.to_owned(), false, false))
+            .child(line(strings::VIGIA_TITLE, TEXT_TITLE, palette().tinta))
+            .child(para(strings::VIGIA_HELP, TEXT, palette().tinta_2))
+            .child(switch)
+            .child(every)
+            .maybe_child(
+                read.vigia_error()
+                    .map(|error| para(marked(MARK_ERROR, error), TEXT, palette().peligro)),
+            )
     }
 }
 

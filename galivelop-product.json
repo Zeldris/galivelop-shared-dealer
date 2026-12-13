@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "galivelop-shared-dealer",
+  "name": "GVSDealer",
+  "description": {
+    "es": "Coordina peticiones entre repositorios: guarda cada mensaje, lo entrega y sigue su estado hasta cerrarlo.",
+    "gl": "Coordina peticións entre repositorios: garda cada mensaxe, entrégaa e segue o seu estado ata pechala.",
+    "en": "Coordinates requests between repositories: stores each message, delivers it and tracks its state until closed."
+  },
+  "icon": "app/crates/gvsd-app/assets/icono-256.png",
+  "license": "MIT",
+  "website": "https://github.com/Zeldris/galivelop-shared-dealer",
+  "platforms": {
+    "linux-x64": [
+      { "type": "appimage", "asset": "gvsd-app_*_x86_64.AppImage" },
+      { "type": "deb", "asset": "gvsd-app_*_amd64.deb" }
+    ],
+    "windows-x64": [{ "type": "nsis", "asset": "gvsd-app_*_x64-setup.exe" }]
+  }
+}

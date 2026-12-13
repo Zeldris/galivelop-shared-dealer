@@ -37,6 +37,16 @@ fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
     move |name| map.get(name).cloned()
 }
 
+/// A stand-in `gvsd` a shell would run: with the execute bit on Unix.
+fn touch_exec(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 fn path_env(dirs: &[&Path]) -> String {
     dirs.iter()
         .map(|d| d.to_string_lossy().into_owned())
@@ -296,18 +306,22 @@ fn windows_lookup_follows_pathext_then_extensionless() {
     let (a, b) = (root.join("a"), root.join("b"));
     fs::create_dir_all(&a).unwrap();
     fs::create_dir_all(&b).unwrap();
-    fs::write(a.join("gvsd"), "").unwrap();
-    fs::write(a.join("gvsd.bat"), "").unwrap();
-    fs::write(b.join("gvsd.exe"), "").unwrap();
+    touch_exec(&a.join("gvsd"), "");
+    touch_exec(&a.join("gvsd.bat"), "");
+    touch_exec(&b.join("gvsd.exe"), "");
     let path = format!("{};{}", a.display(), b.display());
     assert_eq!(
         find_on_path(&path, Os::Windows, Some(".EXE;.BAT")),
         Some(a.join("gvsd.bat"))
     );
+    // Separate searches: cmd takes the PATHEXT one, Git Bash the extensionless one.
     assert_eq!(
         find_on_path(&path, Os::Windows, Some(".EXE")),
-        Some(a.join("gvsd"))
+        Some(b.join("gvsd.exe"))
     );
+    let both = lookup_on_path(&path, Os::Windows, Some(".EXE"));
+    assert_eq!(both.with_ext, Some(b.join("gvsd.exe")));
+    assert_eq!(both.bare, Some(a.join("gvsd")));
     assert_eq!(
         find_on_path(&b.display().to_string(), Os::Windows, None),
         Some(b.join("gvsd.exe"))
@@ -323,16 +337,16 @@ fn launcher_dir_per_platform() {
         ("USERPROFILE", r"C:\U"),
     ]);
     assert_eq!(
-        launcher_dir(&env, Os::Linux),
+        launcher_dir(&env, Os::Linux).unwrap(),
         PathBuf::from("/hm/u/.local/bin")
     );
     assert_eq!(
-        launcher_dir(&env, Os::Windows),
+        launcher_dir(&env, Os::Windows).unwrap(),
         PathBuf::from(r"C:\L").join("gvsd").join("bin")
     );
     let env = env_of(&[("USERPROFILE", r"C:\U")]);
     assert_eq!(
-        launcher_dir(&env, Os::Windows),
+        launcher_dir(&env, Os::Windows).unwrap(),
         PathBuf::from(r"C:\U")
             .join("AppData")
             .join("Local")
@@ -397,7 +411,7 @@ fn desktop_file_only_for_an_appimage() {
 #[test]
 fn relative_path_entries_are_skipped() {
     let dir = temp("relative");
-    fs::write(dir.join("gvsd"), "").unwrap();
+    touch_exec(&dir.join("gvsd"), "");
     // The same folder, named from the working folder of the tests.
     let up = "../".repeat(std::env::current_dir().unwrap().components().count());
     let dotted = PathBuf::from(format!("{up}{}", dir.strip_prefix("/").unwrap().display()));
@@ -407,4 +421,149 @@ fn relative_path_entries_are_skipped() {
         find_on_path(&path_env(&[&dotted, &dir]), Os::Linux, None),
         Some(dir.join("gvsd"))
     );
+}
+
+#[test]
+fn launcher_dir_refuses_without_the_home_variables() {
+    let none = env_of(&[]);
+    let empty = env_of(&[("HOME", ""), ("LOCALAPPDATA", ""), ("USERPROFILE", "")]);
+    for env in [&none as &dyn Fn(&str) -> Option<String>, &empty] {
+        let linux = launcher_dir(env, Os::Linux).unwrap_err();
+        assert!(linux.cause.contains("HOME is not set"), "{linux}");
+        let win = launcher_dir(env, Os::Windows).unwrap_err();
+        assert!(
+            win.cause
+                .contains("LOCALAPPDATA and USERPROFILE is not set"),
+            "{win}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn launcher_without_exec_bit_gets_the_mode_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp("nomode");
+    let bin = root.join("bin");
+    let env = env_of(&[("PATH", &bin.display().to_string())]);
+    let run = || {
+        install_launchers(
+            Path::new("/p/python3"),
+            Path::new("/c/1"),
+            &bin,
+            Os::Linux,
+            &env,
+        )
+        .unwrap()
+    };
+    run();
+    let file = bin.join("gvsd");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let outcome = run();
+    assert_eq!(
+        outcome.written,
+        std::slice::from_ref(&file),
+        "good content but 0644 is rewritten"
+    );
+    assert_eq!(outcome.state, LauncherState::Written);
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn find_on_path_skips_a_file_without_exec_bit() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp("noexec");
+    let (a, b) = (root.join("a"), root.join("b"));
+    write_script(&a.join("gvsd"), "x");
+    fs::set_permissions(a.join("gvsd"), fs::Permissions::from_mode(0o644)).unwrap();
+    write_script(&b.join("gvsd"), "x");
+    assert_eq!(
+        find_on_path(&path_env(&[&a, &b]), Os::Linux, None),
+        Some(b.join("gvsd"))
+    );
+    assert_eq!(find_on_path(&path_env(&[&a]), Os::Linux, None), None);
+}
+
+#[test]
+fn windows_lookup_reports_each_family_apart() {
+    use std::collections::HashSet;
+    let files: HashSet<PathBuf> = [r"/a/gvsd", r"/b/gvsd.cmd", r"/b/gvsd"]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    let runnable = |p: &Path| files.contains(p);
+    let found = lookup_on_path_with("/a;/b", Os::Windows, Some(".CMD"), &runnable);
+    assert_eq!(found.with_ext, Some(PathBuf::from("/b/gvsd.cmd")));
+    assert_eq!(found.bare, Some(PathBuf::from("/a/gvsd")));
+    let found = lookup_on_path_with("/a;/b", Os::Windows, Some(".EXE"), &runnable);
+    assert_eq!(found.with_ext, None);
+    assert_eq!(found.bare, Some(PathBuf::from("/a/gvsd")));
+    let found = lookup_on_path_with("/a:/b", Os::Linux, Some(".CMD"), &runnable);
+    assert_eq!(
+        found,
+        PathLookup {
+            with_ext: None,
+            bare: Some(PathBuf::from("/a/gvsd"))
+        }
+    );
+}
+
+#[test]
+fn windows_conflict_of_each_family_is_reported() {
+    // Ours in bin, but a foreign gvsd.cmd of another folder comes first for cmd only.
+    let root = temp("conflict");
+    let (bin, other) = (root.join("bin"), root.join("other"));
+    fs::create_dir_all(&other).unwrap();
+    touch_exec(&other.join("gvsd.cmd"), "foreign");
+    let env = env_of(&[
+        ("PATH", &format!("{};{}", other.display(), bin.display())),
+        ("PATHEXT", ".CMD"),
+    ]);
+    let outcome = install_launchers(
+        Path::new("/p/python3"),
+        Path::new("/c/1"),
+        &bin,
+        Os::Windows,
+        &env,
+    )
+    .unwrap();
+    assert_eq!(
+        outcome.state,
+        LauncherState::Foreign(other.join("gvsd.cmd"))
+    );
+}
+
+#[test]
+fn write_atomic_from_many_threads_never_shares_a_temporary() {
+    let root = temp("threads");
+    let target = root.join("out");
+    let handles: Vec<_> = (0..16)
+        .map(|n| {
+            let target = target.clone();
+            std::thread::spawn(move || {
+                for round in 0..20 {
+                    let body = format!("thread {n} round {round}\n").repeat(500);
+                    write_atomic(&target, body.as_bytes(), true).unwrap();
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    let text = fs::read_to_string(&target).unwrap();
+    let first = text.lines().next().unwrap();
+    assert!(
+        text.lines().all(|line| line == first),
+        "whole write of one thread"
+    );
+    let names: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["out"], "no temporary left");
 }

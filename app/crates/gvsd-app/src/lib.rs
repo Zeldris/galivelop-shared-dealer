@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use freya::prelude::*;
 use gvsd_client::Launcher;
 
+pub mod autostart;
 pub mod layout;
 pub mod model;
 #[cfg(target_os = "linux")]
@@ -14,7 +15,12 @@ pub mod setup;
 pub mod state;
 pub mod strings;
 pub mod tokens;
+pub mod update;
+pub mod update_check;
+pub mod updater;
 pub mod views;
+pub mod vigia;
+pub mod vigia_run;
 
 use model::{Model, Screen, SharedGvsd};
 use state::StateFile;
@@ -145,6 +151,31 @@ fn run_jobs(mut model: State<Model>) {
     }
 }
 
+/// How often the open window looks at its focus and at whether its refresh is due.
+const WINDOW_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Refreshes the Buzón of the open window when it gets the focus and every interval of the Vigía's frequency,
+/// by itself (it never talks to the Vigía). The model is written only when a refresh is due.
+fn watch_window(mut model: State<Model>) {
+    spawn_in_window(async move {
+        loop {
+            timer(WINDOW_LOOK).await;
+            let focused = *Platform::get().current_window().is_app_focused.peek();
+            let now = std::time::Instant::now();
+            let (due, changed) = {
+                let model = model.peek();
+                (
+                    model.window_refresh_due(focused, now),
+                    model.focus_changed(focused),
+                )
+            };
+            if due || changed {
+                model.write().window_tick(focused, now);
+            }
+        }
+    });
+}
+
 /// The root component of the window, over `client` and the state file it is given.
 pub fn app(client: Client, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
     move || match &client {
@@ -176,12 +207,14 @@ fn ready(client: &SharedGvsd, state_file: Option<&StateFile>) -> Element {
 fn root(model: State<Model>) -> Element {
     use_provide_context(move || model);
     use_side_effect(move || run_jobs(model));
+    use_hook(move || watch_window(model));
     let screen = match model.read().screen() {
         Screen::Prep => views::PrepView.into_element(),
         Screen::Repos => views::ReposView.into_element(),
         Screen::Inbox => views::InboxView.into_element(),
         Screen::Messages => views::MessagesView.into_element(),
         Screen::Detail => views::DetailView.into_element(),
+        Screen::Settings => views::SettingsView.into_element(),
     };
     let root = rect()
         .expanded()
@@ -189,6 +222,7 @@ fn root(model: State<Model>) -> Element {
         .color(tokens::palette().tinta.color());
     tokens::fonts(root, tokens::FUENTE_DATOS)
         .child(views::Bar)
+        .child(views::UpdateNotice)
         .child(
             rect()
                 .width(Size::fill())

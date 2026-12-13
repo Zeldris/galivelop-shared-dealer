@@ -12,6 +12,7 @@
 //! - install_cli: fresh copy; already there (nothing copied); other versions removed; leftover temp folder
 //!   removed; source missing -> error naming the path; nested files copied; eight instances at once end with one
 //!   complete copy and no temp folder; a cleanup that fails is a warning, not an error.
+//! - installed_cli: the complete copy of its version, never another version or a half one; it copies nothing.
 //! - python_launcher: runs `python3 -m gvsd --version` against this checkout through the Launcher, from the copy
 //!   (tests/planted.rs: never from the temporary folder); without python3 it skips in local and fails in the CI.
 
@@ -486,6 +487,19 @@ fn install_removes_other_versions_even_when_current_exists() {
 }
 
 #[test]
+fn installed_cli_finds_only_the_complete_copy_of_its_version() {
+    let dir = temp("inst-found");
+    let (src, home) = (source(&dir), dir.join("home"));
+    assert_eq!(installed_cli(&home, "1"), None);
+    install_cli(&src, &home, "1").unwrap();
+    assert_eq!(installed_cli(&home, "1"), Some(home.join("cli/1")));
+    assert_eq!(installed_cli(&home, "2"), None);
+    fs::create_dir_all(home.join("cli/3")).unwrap(); // without its package
+    assert_eq!(installed_cli(&home, "3"), None);
+    assert!(!home.join("cli/2").exists(), "it copies nothing");
+}
+
+#[test]
 fn install_by_several_instances_at_once_ends_with_one_complete_copy() {
     let dir = temp("inst-race");
     let (src, home) = (source(&dir), dir.join("home"));
@@ -572,4 +586,30 @@ fn launcher_has_leading_and_env() {
     assert_eq!(launcher.leading(), [OsStr::new("-m"), OsStr::new("gvsd")]);
     assert_eq!(launcher.env(), [("PYTHONPATH".into(), "/h/cli/1".into())]);
     assert_eq!(launcher.working_dir(), Some(&PathBuf::from("/h/cli/1")));
+}
+
+#[test]
+fn home_without_user_variable_is_absolute() {
+    let env = env_of(&[]);
+    let home = gvsd_home(&env, Os::Linux, Path::new("/w"));
+    assert!(home.is_absolute(), "not absolute: {home:?}");
+    assert!(home.ends_with(".local/share/gvsd"), "{home:?}");
+    let env = env_of(&[("HOME", "")]);
+    assert!(gvsd_home(&env, Os::Linux, Path::new("/w")).is_absolute());
+    let env = env_of(&[("GVSD_HOME", "~")]);
+    assert!(gvsd_home(&env, Os::Linux, Path::new("/w")).is_absolute());
+}
+
+#[test]
+fn home_tilde_backslash_only_on_windows() {
+    let env = env_of(&[("GVSD_HOME", "~\\g"), ("HOME", "/users/u")]);
+    assert_eq!(
+        gvsd_home(&env, Os::Linux, Path::new("/work")),
+        PathBuf::from("/work/~\\g")
+    );
+    let env = env_of(&[("GVSD_HOME", "~\\g"), ("USERPROFILE", "C:\\Users\\u")]);
+    assert_eq!(
+        gvsd_home(&env, Os::Windows, Path::new("/work")),
+        PathBuf::from("C:\\Users\\u").join("g")
+    );
 }

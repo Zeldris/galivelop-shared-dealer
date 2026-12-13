@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::cli::SetupError;
 use crate::home::Os;
@@ -20,21 +21,29 @@ const SH_CODE: &str = "import sys; sys.path[:] = [p for p in sys.path if p]; imp
 
 /// The folder of the launchers: `~/.local/bin` on Linux, `%LOCALAPPDATA%\gvsd\bin` on Windows
 /// (`%USERPROFILE%\AppData\Local` without it). Not moved by `GVSD_HOME`: it is the folder that goes on the PATH.
-pub fn launcher_dir(env: &dyn Fn(&str) -> Option<String>, os: Os) -> PathBuf {
+/// Without `HOME` (Linux) or without both Windows variables it refuses: a relative folder would write into the
+/// working folder of whoever launched the app.
+pub fn launcher_dir(env: &dyn Fn(&str) -> Option<String>, os: Os) -> Result<PathBuf, SetupError> {
     let get = |name: &str| env(name).filter(|value| !value.is_empty());
-    match os {
-        Os::Linux => PathBuf::from(get("HOME").unwrap_or_default())
+    let refuse = |names: &str| SetupError {
+        path: PathBuf::from(names),
+        cause: format!("{names} is not set: the launcher folder cannot be told"),
+    };
+    Ok(match os {
+        Os::Linux => PathBuf::from(get("HOME").ok_or_else(|| refuse("HOME"))?)
             .join(".local")
             .join("bin"),
         Os::Windows => match get("LOCALAPPDATA") {
             Some(base) => PathBuf::from(base),
-            None => PathBuf::from(get("USERPROFILE").unwrap_or_default())
-                .join("AppData")
-                .join("Local"),
+            None => PathBuf::from(
+                get("USERPROFILE").ok_or_else(|| refuse("LOCALAPPDATA and USERPROFILE"))?,
+            )
+            .join("AppData")
+            .join("Local"),
         }
         .join("gvsd")
         .join("bin"),
-    }
+    })
 }
 
 /// `text` between single quotes for `sh`, each `'` as `'\''` (never `printf %q`: bash-only, see APP-1).
@@ -168,6 +177,8 @@ fn is_copy(folder: &Path) -> bool {
     folder.join("gvsd").join("__init__.py").is_file()
 }
 
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 /// Writes `content` to `path` through a sibling temporary file renamed at the end; `0755` on Unix.
 pub fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<(), SetupError> {
     let fail = |path: &Path, error: io::Error| SetupError {
@@ -180,7 +191,9 @@ pub fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<(),
         .file_name()
         .unwrap_or(OsStr::new("file"))
         .to_string_lossy();
-    let temp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    // Unique per call: two threads of one process (the pid) must not share the temporary file.
+    let count = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temp = dir.join(format!(".{name}.{}.{count}.tmp", std::process::id()));
     let result = fs::write(&temp, content)
         .and_then(|()| set_mode(&temp, executable))
         .and_then(|()| fs::rename(&temp, path))
@@ -201,6 +214,20 @@ fn set_mode(path: &Path, executable: bool) -> io::Result<()> {
 #[cfg(not(unix))]
 fn set_mode(_path: &Path, _executable: bool) -> io::Result<()> {
     Ok(())
+}
+
+/// Whether `path` is a file a shell would run: on Unix with an execute bit (a shell skips the others); elsewhere any file.
+fn is_runnable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
 }
 
 /// What the Preparación row says about `gvsd` on the PATH.
@@ -243,7 +270,7 @@ pub fn install_launchers(
     for (name, content) in launchers(python, cli_dir, os, env) {
         let path = dir.join(name);
         match fs::read(&path) {
-            Ok(current) if current == content.as_bytes() => continue,
+            Ok(current) if current == content.as_bytes() && is_runnable(&path) => continue,
             Ok(_) if !is_ours(&path) => {
                 foreign.get_or_insert(path);
                 continue;
@@ -261,31 +288,31 @@ pub fn install_launchers(
         written.push(path);
     }
     let path_var = env("PATH").unwrap_or_default();
-    let first = find_on_path(&path_var, os, env("PATHEXT").as_deref());
-    let state = match (first, foreign) {
-        (Some(found), _) if !is_ours(&found) => LauncherState::Foreign(found),
-        (_, Some(found)) => LauncherState::Foreign(found),
-        (Some(found), None) if !found.parent().is_some_and(|p| same_dir(p, dir, os)) => {
-            LauncherState::Shadowed(found)
+    // Windows: `cmd` and PowerShell (PATHEXT) and Git Bash (no extension) can each find another `gvsd`; each one counts.
+    let found: Vec<PathBuf> = lookup_on_path(&path_var, os, env("PATHEXT").as_deref()).all();
+    let done = || {
+        if written.is_empty() {
+            LauncherState::Ok
+        } else {
+            LauncherState::Written
         }
-        (Some(found), None) if found.parent().is_some_and(|p| same_dir(p, dir, os)) => {
-            if written.is_empty() {
-                LauncherState::Ok
-            } else {
-                LauncherState::Written
-            }
-        }
-        _ if path_has_dir(&path_var, dir, os) => {
-            if written.is_empty() {
-                LauncherState::Ok
-            } else {
-                LauncherState::Written
-            }
-        }
-        _ => LauncherState::NotOnPath {
+    };
+    let state = if let Some(other) = found.iter().find(|f| !is_ours(f)) {
+        LauncherState::Foreign(other.clone())
+    } else if let Some(other) = foreign {
+        LauncherState::Foreign(other)
+    } else if let Some(first) = found
+        .iter()
+        .find(|f| !f.parent().is_some_and(|p| same_dir(p, dir, os)))
+    {
+        LauncherState::Shadowed(first.clone())
+    } else if !found.is_empty() || path_has_dir(&path_var, dir, os) {
+        done()
+    } else {
+        LauncherState::NotOnPath {
             dir: dir.to_path_buf(),
             hint: (os == Os::Linux).then(|| LINUX_PATH_HINT.to_string()),
-        },
+        }
     };
     Ok(LauncherOutcome { state, written })
 }
@@ -298,34 +325,78 @@ fn separator(os: Os) -> char {
     }
 }
 
-/// The first `gvsd` a shell finds walking `path_var`. Relative entries (`.`) are skipped: they mean another folder
-/// for each process, one of them the temporary folder the app calls from. Windows: in each folder, each `PATHEXT` extension (as `cmd`
-/// does; `.COM;.EXE;.BAT;.CMD` without it), then the extensionless one (as Git Bash does).
-pub fn find_on_path(path_var: &str, os: Os, pathext: Option<&str>) -> Option<PathBuf> {
-    let extensions: Vec<String> = match os {
-        Os::Linux => vec![String::new()],
+/// What each family of shells finds as `gvsd` on the PATH.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PathLookup {
+    /// Windows `cmd` and PowerShell: `gvsd` plus an extension of `PATHEXT` (`.COM;.EXE;.BAT;.CMD` without it).
+    pub with_ext: Option<PathBuf>,
+    /// Linux shells, and Git Bash on Windows: the extensionless `gvsd`.
+    pub bare: Option<PathBuf>,
+}
+
+impl PathLookup {
+    /// What was found, `with_ext` first.
+    pub fn all(&self) -> Vec<PathBuf> {
+        self.with_ext
+            .iter()
+            .chain(self.bare.iter())
+            .cloned()
+            .collect()
+    }
+}
+
+/// The `gvsd` each family of shells finds walking `path_var`; `runnable` says whether a candidate is a file the shell
+/// would run (the OS part, so the logic is tested on any system). Relative entries (`.`) are skipped: they mean another
+/// folder for each process, one of them the temporary folder the app calls from. Windows: the `PATHEXT` search and
+/// the extensionless one are separate, each with its own first hit.
+pub fn lookup_on_path_with(
+    path_var: &str,
+    os: Os,
+    pathext: Option<&str>,
+    runnable: &dyn Fn(&Path) -> bool,
+) -> PathLookup {
+    let folders: Vec<&Path> = path_var
+        .split(separator(os))
+        .filter(|entry| Path::new(entry).is_absolute())
+        .map(Path::new)
+        .collect();
+    let bare = folders
+        .iter()
+        .map(|folder| folder.join("gvsd"))
+        .find(|candidate| runnable(candidate));
+    let with_ext = match os {
+        Os::Linux => None,
         Os::Windows => {
             let list = pathext
                 .filter(|value| !value.is_empty())
                 .unwrap_or(".COM;.EXE;.BAT;.CMD");
-            let mut all: Vec<String> = list
+            let extensions: Vec<String> = list
                 .split(';')
                 .filter(|ext| !ext.is_empty())
                 .map(str::to_ascii_lowercase)
                 .collect();
-            all.push(String::new());
-            all
+            folders
+                .iter()
+                .flat_map(|folder| {
+                    extensions
+                        .iter()
+                        .map(move |ext| folder.join(format!("gvsd{ext}")))
+                })
+                .find(|candidate| runnable(candidate))
         }
     };
-    path_var
-        .split(separator(os))
-        .filter(|entry| Path::new(entry).is_absolute())
-        .flat_map(|entry| {
-            extensions
-                .iter()
-                .map(move |ext| Path::new(entry).join(format!("gvsd{ext}")))
-        })
-        .find(|candidate| candidate.is_file())
+    PathLookup { with_ext, bare }
+}
+
+/// [`lookup_on_path_with`] against the real disk.
+pub fn lookup_on_path(path_var: &str, os: Os, pathext: Option<&str>) -> PathLookup {
+    lookup_on_path_with(path_var, os, pathext, &is_runnable)
+}
+
+/// The first `gvsd` found: the `PATHEXT` one on Windows (what `cmd` runs), else the extensionless one.
+pub fn find_on_path(path_var: &str, os: Os, pathext: Option<&str>) -> Option<PathBuf> {
+    let lookup = lookup_on_path(path_var, os, pathext);
+    lookup.with_ext.or(lookup.bare)
 }
 
 /// Folder equality as the platform sees it: Windows ignores case and the trailing `\` or `/`.

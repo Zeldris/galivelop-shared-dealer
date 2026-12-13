@@ -123,6 +123,7 @@ class Message:
     version: Optional[str] = None  # solo Anuncio
     waiting: bool = False  # calculado al final: hay una Espera sin cumplir
     replies: List[Reply] = field(default_factory=list)
+    last_by: Optional[str] = None  # el Repo del último evento aplicado (`created`, respuesta o transición)
 
     @property
     def effective_status(self) -> Optional[str]:
@@ -201,7 +202,7 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         msg = Message(
             id=ev["message"], channel=channel, request_type=data.get("request_type"), origin=repo,
             to=data.get("to"), title=data["title"], status=PUBLISHED if channel == "announcement" else "open",
-            created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"))
+            created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo)
         result.messages[msg.id] = msg
         if channel == "announcement":
             announced = normalize_published(data["version"])
@@ -218,7 +219,7 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         if repo not in (msg.origin, msg.to):
             return WRONG_REPO, "solo el Origen o el Destino responden en el Hilo"
         msg.replies.append(Reply(repo, ev["actor"]["kind"], ev["at"], data["text"]))
-        msg.updated = ev["at"]
+        msg.updated, msg.last_by = ev["at"], repo
         return None
     table = _REQUEST_TABLE if msg.channel == "request" else _NOTICE_TABLE
     sources, target, role, person_only = table[kind]
@@ -237,5 +238,5 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         msg.delivery = dict(data["delivery"])
     if target is not None:
         msg.status = target
-    msg.updated = ev["at"]
+    msg.updated, msg.last_by = ev["at"], repo
     return None

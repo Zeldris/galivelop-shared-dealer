@@ -687,3 +687,111 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) mundy 0.2.3 como dependencia directa (ya está en Cargo.lock por Freya)
 - Answer: a
 - Answered: 2026-12-11
+
+## Q-77
+- Refs: P-wffbca
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿Aceptas la Petición P-wffbca de galivelop-marketplace (galivelop-product.json en la raíz, dentro de una release estable)? a) sí, con la v0.3.0; b) sí, con una v0.2.1 solo para esto; c) rechazarla
+- Recommendation: a) aceptarla y entregarla con la release v0.3.0 (manifiesto propuesto, validado contra su esquema; SHA256SUMS ya se publica)
+- Answer: a
+- Answered: 2026-12-11
+
+## Q-78
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: Nombre en el glosario: «Aviso» ya es un Canal. ¿La ventana del sistema se llama «Notificación» y el proceso en segundo plano «Vigía»? a) sí; b) otros nombres
+- Recommendation: a) «Notificación» (ventana del sistema que enseña la app) y «Vigía» (el proceso sin ventana que vigila el Buzón), al glosario; «aviso de escritorio» deja de usarse
+- Answer: a
+- Answered: 2026-12-11
+
+## Q-79
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿Quién vigila el Buzón con la app cerrada? a) solo la app abierta; b) la app sigue viva en la bandeja al cerrar la ventana; c) un Vigía sin ventana que arranca al iniciar sesión
+- Recommendation: c) un Vigía sin ventana (el mismo binario con --vigia) que arranca al iniciar sesión, sin icono en la bandeja; la ventana solo refresca su vista
+- Answer: c
+- Answered: 2026-12-11
+
+## Q-80
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿Cada cuánto mira el Vigía el remoto? (5 min por defecto, ajustable, con opción de apagarlo)
+- Recommendation: cada 5 min por defecto (ls-remote; fetch solo si cambió), ajustable de 1 a 60 o apagado en Ajustes
+- Answer: ok (5 min, ajustable 1-60 o apagado)
+- Answered: 2026-12-11
+
+## Q-81
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿Qué provoca una Notificación? (entradas y cambios de acción en el Buzón, agrupadas; sin Acuse automático)
+- Recommendation: cada entrada o cambio de acción en el Buzón de cualquier Repo del Repo de datos; varias juntas en una sola Notificación; nunca da Acuse; lo ya notificado, en un archivo local de gvsd home
+- Answer: ok
+- Answered: 2026-12-11
+
+## Q-82
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: Versión nueva: ¿de dónde se saca y qué hace la app? a) solo avisar con enlace a la Release; b) avisar y, con un botón, descargar, verificar e instalar; c) actualizarse sola
+- Recommendation: b) git ls-remote --tags del repo público una vez al día, solo etiquetas estables; Notificación y aviso en la app con botón que descarga el instalador, comprueba SHA256SUMS y lo abre (AppImage: se sustituye y reinicia)
+- Answer: b
+- Answered: 2026-12-11
+
+## Q-83
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿El Vigía viene encendido al actualizar a la 0.3? a) sí, con interruptor en Ajustes; b) apagado hasta que la persona lo active
+- Recommendation: a) encendido por defecto al abrir la 0.3 por primera vez, con interruptor en Ajustes
+- Answer: a
+- Answered: 2026-12-11
+
+## Q-84
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: Modo Juego de la Deck: las Notificaciones del escritorio no se ven ahí (lo que se comprobará en la Deck). ¿Lo aceptamos como límite de la v0.3?
+- Recommendation: sí: en modo Juego no se ven; al volver al Escritorio o abrir la app se ven las novedades; se comprueba en la Deck
+- Answer: ok
+- Answered: 2026-12-11
+
+## Q-85
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿Qué dice la Notificación? a) Origen y título de cada mensaje (hasta 3, «y N más»); b) solo el número de novedades, sin títulos (por si se ve con la pantalla bloqueada)
+- Recommendation: a) Origen y título de cada mensaje, hasta 3, y «y N más»
+- Answer: a
+- Answered: 2026-12-11
+
+## Q-86
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: Con la ventana abierta: ¿se refresca sola al recibir el foco y cada vuelta, sin hablar con el Vigía, y el Vigía notifica igual?
+- Recommendation: sí: la ventana se refresca al recibir el foco y con la misma frecuencia mientras está abierta; el Vigía notifica aunque esté abierta
+- Answer: ok
+- Answered: 2026-12-11
+
+## Q-87
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: ¿Tareas y orden: APP-3 → VIG-1 → VER-1 → MKT-1, y las comprobaciones a mano de la v0.2 (tema claro, fuentes en Windows) antes de cerrar?
+- Recommendation: sí: APP-3 (leves de lanzadores) → VIG-1 (Vigía y Notificación) → VER-1 (versión nueva y botón) → MKT-1 (manifiesto, en el cierre), con las comprobaciones a mano pendientes de la v0.2 antes de cerrar
+- Answer: ok
+- Answered: 2026-12-11
+
+## Q-88
+- Refs: APP-3
+- Status: answered
+- Asked: 2026-12-11
+- Question: Dos dependencias de Rust nuevas: notify-rust (Notificaciones) y ureq con rustls (descargar la Release). ¿Las metemos? La alternativa a ureq es llamar al curl del sistema (lo traen la Deck y Windows 10+)
+- Recommendation: sí, ureq + rustls y notify-rust, con versión fijada
+- Answer: ok (notify-rust y ureq con rustls)
+- Answered: 2026-12-11

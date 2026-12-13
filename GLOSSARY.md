@@ -79,3 +79,15 @@ _Avoid_: respuesta, resolución, fix
 **Espera de versión**:
 Condición de una Petición que se cumple cuando un Repo publica una versión igual o superior a la indicada.
 _Avoid_: bloqueo, dependencia
+
+## La app
+
+**Vigía**:
+El proceso de la app sin ventana que arranca al iniciar sesión, mira el remoto del Repo de datos cada cierto tiempo
+y enseña una Notificación cuando cambia el Buzón. No da Acuse ni escribe en el Repo de datos.
+_Avoid_: demonio, servicio, segundo plano
+
+**Notificación**:
+La ventana del sistema operativo que enseña la app (el Vigía) cuando un mensaje entra en el Buzón o cambia lo que
+pide, o cuando hay una versión nueva de la app. No es un mensaje: no se guarda en el Repo de datos.
+_Avoid_: aviso, alerta
