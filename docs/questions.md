@@ -861,12 +861,16 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-96
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-13
 - Question: Revisión EQP-1..3, medio 2: la app y el Vigía lanzan la CLI fuera del checkout y solo leen el user.email global (con correo solo local: no_email en cada ronda). ¿Cómo se arregla? a) la CLI lee el correo del clon del Repo de datos con git -C (cae al global) y NO_EMAIL_HELP dice --global [recomendado]; b) solo cambiar el texto de ayuda a --global; c) la app pasa el correo explícito.
+- Answer: a
+- Answered: 2026-12-13
 
 ## Q-97
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-13
 - Question: Revisión EQP-1..3, medio 6: con permisos activos, repo add, nombres cortos y subscribe no exigen ser Miembro (repos/ no lleva actor). ¿Qué hacemos? a) exigir Miembro (admin, o receives/sends sobre ese Repo) y dar not_permitted/no_email [recomendado]; b) dejar repos/ fuera de los permisos en v0.4 y escribirlo en v0.4.md.
+- Answer: a
+- Answered: 2026-12-13
