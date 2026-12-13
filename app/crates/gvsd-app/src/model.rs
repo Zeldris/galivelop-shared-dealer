@@ -330,6 +330,8 @@ pub struct Model {
     /// Whether the window had the focus at the last look, and when the window last refreshed by itself.
     focused: bool,
     last_refresh: Instant,
+    /// A focus gained in the Buzón that could not refresh yet (a call was running): it refreshes when it can.
+    focus_pending: bool,
 }
 
 /// Whether the open window refreshes the Buzón now: when it just got the focus or when `since_last` reaches
@@ -431,6 +433,7 @@ impl Model {
             current: updater::current().to_owned(),
             focused: true,
             last_refresh: Instant::now(),
+            focus_pending: false,
         };
         model.refresh_update();
         if model.preparer.is_some() {
@@ -653,6 +656,10 @@ impl Model {
     pub fn go(&mut self, screen: Screen) {
         self.opening = false;
         self.screen = screen;
+        if screen == Screen::Inbox {
+            // The interval counts from the moment the Buzón is on screen, not from before it was left.
+            self.last_refresh = Instant::now();
+        }
         let idle = match screen {
             Screen::Prep => false,
             Screen::Repos => matches!(self.repos, Load::Idle),
@@ -674,6 +681,10 @@ impl Model {
         if self.view_loading() {
             return;
         }
+        if self.screen == Screen::Inbox {
+            // A manual refresh also moves the clock of the interval.
+            self.last_refresh = Instant::now();
+        }
         let request = match self.screen {
             Screen::Prep => {
                 self.recheck();
@@ -694,7 +705,7 @@ impl Model {
     pub fn window_refresh_due(&self, focused: bool, now: Instant) -> bool {
         self.screen == Screen::Inbox
             && refresh_due(
-                focused && !self.focused,
+                (focused && !self.focused) || self.focus_pending,
                 now.saturating_duration_since(self.last_refresh),
                 Duration::from_secs(u64::from(self.vigia.minutes) * 60),
                 self.view_loading(),
@@ -708,11 +719,27 @@ impl Model {
 
     /// The look of the window at `now`: refreshes the Buzón if it is due (same call as the manual refresh).
     pub fn window_tick(&mut self, focused: bool, now: Instant) {
+        // The frequency may have been edited by hand or by another window.
+        self.reread_vigia();
         if self.window_refresh_due(focused, now) {
-            self.last_refresh = now;
             self.reload();
+            self.last_refresh = now;
+            self.focus_pending = false;
+        } else if self.screen == Screen::Inbox {
+            // Gained while a call was running: it is served when the call ends.
+            self.focus_pending |= focused && !self.focused;
+        }
+        if !focused {
+            self.focus_pending = false;
         }
         self.focused = focused;
+    }
+
+    /// Reads `vigia.json` again into the settings of the window.
+    fn reread_vigia(&mut self) {
+        if let Some(dir) = &self.vigia_dir {
+            self.vigia = dir.load_settings();
+        }
     }
 
     /// Whether the call of the view on screen is still running.
@@ -782,27 +809,26 @@ impl Model {
 
     /// Turns the Vigía on or off.
     pub fn set_vigia_enabled(&mut self, enabled: bool) {
-        self.change_vigia(Settings {
-            enabled,
-            ..self.vigia
-        });
+        self.change_vigia(|settings| settings.enabled = enabled);
     }
 
     /// Sets the frequency, from 1 to 60 minutes (anything else is cut to them).
     pub fn set_vigia_minutes(&mut self, minutes: i64) {
-        self.change_vigia(Settings {
-            minutes: clamp_minutes(minutes),
-            ..self.vigia
-        });
+        self.change_vigia(|settings| settings.minutes = clamp_minutes(minutes));
     }
 
     /// Saves `settings` in `vigia.json` and follows them at login; the Vigía running reads the file again.
-    fn change_vigia(&mut self, settings: Settings) {
+    /// `change` applies over the file as it is now, not over the copy of the window: a hand edit or another window
+    /// is not overwritten for the field that was not touched.
+    fn change_vigia(&mut self, change: impl FnOnce(&mut Settings)) {
         self.vigia_error = None;
         let Some(dir) = &self.vigia_dir else {
-            self.vigia = settings;
+            change(&mut self.vigia);
             return;
         };
+        self.vigia = dir.load_settings();
+        let mut settings = self.vigia;
+        change(&mut settings);
         if let Err(error) = dir.save_settings(settings) {
             self.vigia_error = Some(strings::vigia_settings_failed(&error));
             return;
@@ -1145,11 +1171,79 @@ mod tests {
         assert!(!model.has_jobs());
         // Answered, the default five minutes count from the last refresh, with the Vigía off or on.
         model.inbox = Load::Idle;
+        model.focus_pending = false;
         model.vigia.enabled = false;
         model.window_tick(true, start + Duration::from_secs(3 + 299));
         assert!(!model.has_jobs());
         model.window_tick(true, start + Duration::from_secs(3 + 300));
         assert_eq!(model.take_jobs().len(), 1);
+    }
+
+    #[test]
+    fn a_focus_gained_during_a_call_refreshes_when_it_ends() {
+        let mut model = model();
+        model.screen = Screen::Inbox;
+        model.repo = Some("acme/gart".into());
+        model.inbox = Load::Idle;
+        model.reload();
+        let _ = model.take_jobs();
+        assert!(model.view_loading());
+        let start = Instant::now();
+        model.last_refresh = start;
+        model.window_tick(false, start + Duration::from_secs(1));
+        model.window_tick(true, start + Duration::from_secs(2));
+        assert!(!model.has_jobs());
+        model.inbox = Load::Idle;
+        model.window_tick(true, start + Duration::from_secs(3));
+        assert_eq!(model.take_jobs().len(), 1, "the focus was not lost");
+        model.inbox = Load::Idle;
+        model.window_tick(true, start + Duration::from_secs(4));
+        assert!(!model.has_jobs(), "served once");
+    }
+
+    #[test]
+    fn the_interval_counts_from_a_manual_refresh_and_from_entering_the_inbox() {
+        let mut model = model();
+        model.repo = Some("acme/gart".into());
+        let old = Instant::now() - Duration::from_secs(3600);
+        model.screen = Screen::Inbox;
+        model.last_refresh = old;
+        model.inbox = Load::Idle;
+        model.reload();
+        assert!(model.last_refresh > old, "manual refresh");
+        model.screen = Screen::Messages;
+        model.last_refresh = old;
+        model.go(Screen::Inbox);
+        assert!(model.last_refresh > old, "back in the Buzón");
+    }
+
+    #[test]
+    fn the_window_reads_vigia_json_again_before_saving_and_on_each_look() {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-reread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut model = Model::load(
+            Arc::new(Fake::default()),
+            Some(StateFile::new(dir.join("state.json"))),
+        );
+        model.autostart = |_| Ok(());
+        model.launcher = || Ok(());
+        std::fs::create_dir_all(&dir).expect("folder");
+        std::fs::write(
+            dir.join("vigia.json"),
+            "{\"enabled\": true, \"minutes\": 30}\n",
+        )
+        .expect("hand edit");
+        model.set_vigia_enabled(false);
+        let text = std::fs::read_to_string(dir.join("vigia.json")).expect("saved");
+        assert_eq!(text, "{\"enabled\": false, \"minutes\": 30}\n");
+        std::fs::write(
+            dir.join("vigia.json"),
+            "{\"enabled\": false, \"minutes\": 12}\n",
+        )
+        .expect("hand edit");
+        model.window_tick(false, Instant::now());
+        assert_eq!(model.vigia().minutes, 12);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

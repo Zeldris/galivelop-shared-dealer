@@ -69,9 +69,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión VIG-1 (leve): el registro `vigia.log` se reescribe entero sin cerrojo; dos Vigías a la vez pierden una línea.
 - Revisión VIG-1 (leve): en Windows `write_atomic` no reintenta el `rename` (antivirus, indexador) y `acquire` falla; el fallo del registro va a `eprintln`, que se pierde sin consola. Tampoco se ha comprobado que el instalador NSIS (VER-1) pueda sustituir `gvsd-app.exe` con el Vigía corriendo.
 - Revisión VIG-1 (leve): la espera cuenta ticks de 2 s, no reloj: tras suspender la Deck la siguiente vuelta puede tardar un intervalo entero. `repo list` y el primer `inbox` refrescan los dos (doble fetch por vuelta).
-- Revisión VIG-1 (leve): la ventana no relee `vigia.json`: dos ventanas o una edición a mano se pisan con la copia vieja; releer antes de guardar y en `window_tick`.
-- Revisión VIG-1 (leve): `window_tick` pierde el foco ganado si hay una llamada en curso o se está fuera del Buzón, y `last_refresh` no lo mueve el refresco manual ni la carga inicial.
-- Revisión VIG-1 (leve): el temporizador de intervalo de la ventana corre fuera del Buzón y al volver puede dar un refresco doble.
 - Revisión VIG-1 (leve): `"minutes": 0` en `vigia.json` apaga el Vigía en `from_text` y el siguiente guardado cambia la frecuencia sin avisar.
 - Revisión VIG-1 (leve): el refresco de la ventana es solo del Repo activo; el diseño `docs/design/v0.3.md` (l.44-45) no dice «todos»: aclararlo en el diseño.
 - VER-1 (leve): sin `git` en el PATH el Vigía apunta el mismo error en cada vuelta (~288 al día); limitarlo a uno por comprobación.
