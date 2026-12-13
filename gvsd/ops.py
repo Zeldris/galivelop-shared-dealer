@@ -316,9 +316,12 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
                 raise Refused("unknown_member", f"{target} is not a member: this data repo has no members yet; "
                                                 f"run `gvsd members add` first")
             owners = _owners(snapshot)
+            own = snapshot.members.get(author)  # un documento sin entrada válida no pierde su historial
+            last = _last_at(own)
+            if last is not None and at <= last:
+                at = _after(last)  # `replay` ordena por `at`: `first` no puede quedar antes de lo ya escrito
             first = {"at": at, "by": author, "admin": True, "receives": [f"{o}/*" for o in owners],
                      "sends": [{"from": f"{a}/*", "to": f"{b}/*"} for a in owners for b in owners]}
-            own = snapshot.members.get(author)  # un documento sin entrada válida no pierde su historial
             files[team.path(author)] = {"kind": "gvsd.member/1", "email": author,
                                         "history": [*(own["history"] if own else []), first]}
             at = _after(at)
@@ -601,10 +604,12 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         document = inbox.build_inbox(before, repo, at)
         events = []
         pending = []
+        if any(item["action"] == "ack" for item in document["items"]):
+            _registered(repo, snapshot)  # antes de autorizar: el orden de errores no cambia
         for item in document["items"]:
             if item["action"] != "ack":
                 continue
-            event = _event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
+            event = _event(chosen.get(item["id"]) or ids.new_ulid(), item["id"], "ack", at, repo, actor, {})
             found = before.messages[item["id"]]
             try:
                 authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
@@ -612,11 +617,11 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
                 if refused.code != team.NOT_PERMITTED:
                     raise
                 continue  # lo ve (p. ej. por `sends`) pero no puede acusarlo: se salta
+            chosen[item["id"]] = event["id"]
             pending.append(item)
             events.append(event)
         if not pending:
             raise Unchanged(f"nothing to acknowledge in the inbox of {repo}", document)
-        _registered(repo, snapshot)
         after = core.compute([*snapshot.events, *events], before.published)
         known = {ignored.event for ignored in before.ignored}
         new = {event["id"] for event in events}

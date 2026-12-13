@@ -257,3 +257,14 @@ class FirstAddKeepsHistory(unittest.TestCase):
         self.assertEqual(history[0], old, "the old entry must stay")
         self.assertEqual((len(history), history[-1]["admin"], history[-1]["by"]), (2, True, "ana@example.org"))
         self.assertTrue(outcome["activated"])
+
+
+class FirstAddWithFutureHistory(unittest.TestCase):
+    def test_first_entry_goes_after_an_older_entry_with_a_later_at(self):
+        old = entry("2027-01-01T00:00:00.000Z", "someone@example.org", False, ["acme/x"])
+        snapshot = Snapshot([], {"acme/x": {}}, {"ana@example.org": member("ana@example.org", old)}, [], None,
+                            False, None)
+        write = ops.members_change("add", "ana@example.org", "bob@example.net", {},
+                                   now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
+        history = write.files[members.path("ana@example.org")]["history"]
+        self.assertGreater(history[-1]["at"], old["at"], "first must replay after the old entry")

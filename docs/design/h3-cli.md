@@ -182,7 +182,7 @@ si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
   `receives` sobre el Repo que actúa (cambia lo que le llega). Sin `members/`, ni se pide el correo.
 - **Leer (`inbox`, `list`, `show`, `inbox --ack`; `check` no se filtra):** con permisos activos solo se ven los mensajes
   que `members.can_see` permite al correo: Petición o Aviso, si recibe en su Destino (`receives`) o puede enviar del
-  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Repo origen o recibir en él. Lo demás se calcula
+  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Origen o recibir en un Repo suscrito al Origen. Lo demás se calcula
   como si no existiera (salvo las versiones publicadas: cuentan todos los Anuncios, también los ocultos, para que una
   Espera dé el mismo estado a todos) (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
   acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
