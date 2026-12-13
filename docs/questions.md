@@ -795,3 +795,52 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: sí, ureq + rustls y notify-rust, con versión fijada
 - Answer: ok (notify-rust y ureq con rustls)
 - Answered: 2026-12-11
+
+## Q-89
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Dónde viven los miembros y sus permisos?
+- Recommendation: En el Repo de datos, un archivo versionado (p. ej. members/<correo-normalizado>.json, gvsd.member/1) que se cambia con eventos como todo lo demás; sin servidor ni cuentas propias
+
+## Q-90
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Cómo se identifica la persona que actúa en cada evento?
+- Recommendation: El correo de git (user.email) de quien escribe el evento; se guarda en actor.email. Se apunta lo que dice git, igual que con actor.person: no es identidad verificada
+
+## Q-91
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Qué forma tienen los permisos por correo?
+- Recommendation: Dos listas por correo: receives (Repos cuyas Peticiones y Avisos ve) y sends (pares «desde Repo → a Repo» que puede enviar); un comodín «org/*» para los miembros de la organización
+
+## Q-92
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Qué pasa con lo que un correo no puede ver o hacer?
+- Recommendation: Lo que no se permite se oculta en lectura (inbox, app) y se rechaza en escritura con un código claro (not_permitted); gvsd check informa del evento ajeno a los permisos; sin cifrado, según lo aceptado
+
+## Q-93
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Quién puede cambiar los permisos?
+- Recommendation: Quien administra el equipo es el correo con permiso admin en members; solo ese puede cambiar permisos; el primero es quien hace gvsd init
+
+## Q-94
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Qué cambia en la app y en el aviso sin abrir sesión?
+- Recommendation: Sin cambio en la app de escritorio salvo mostrar la persona en cada evento y filtrar por permisos; el aviso sin abrir sesión ya lo da el Vigía de la v0.3
+
+## Q-95
+- Refs: V0.4
+- Status: open
+- Asked: 2026-12-13
+- Question: ¿Entran MARCA-3 y VIG-2 en la v0.4?
+- Recommendation: Sí, entran MARCA-3 y VIG-2 como tareas aparte, antes de las de Equipos, para cerrar lo ya pedido
