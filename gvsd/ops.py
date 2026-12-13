@@ -35,8 +35,16 @@ Clock = Callable[[], str]
 Confirm = Callable[[str, Snapshot], Mapping[str, str]]
 
 
+# El correo de git de quien escribe, pedido solo si hace falta (con permisos activos): `None` si no hay.
+EmailSource = Callable[[], Optional[str]]
+
+
 def no_versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
     return {}
+
+
+def no_email() -> Optional[str]:
+    return None
 
 
 class Unchanged(Exception):
@@ -81,15 +89,18 @@ def _repo_file(repo: str) -> str:
         raise GvsdError("usage", str(exc)) from exc
 
 
-def add_repo(reference: str, short: Optional[str], now: str, outcome: Dict[str, Any]) -> Op:
+def add_repo(reference: str, short: Optional[str], now: str, outcome: Dict[str, Any], *,
+             email: EmailSource = no_email) -> Op:
     """`repo add`: da de alta `reference` (`owner/nombre` o corto ya dado de alta) con `short` (o el de por defecto).
 
     Ya dado de alta: sin `short`, o con el mismo, `Unchanged`; con otro, se cambia conservando `added` y
-    `subscriptions`. Un corto que usa otro Repo: `Refused` con `duplicate`.
+    `subscriptions`. Un corto que usa otro Repo: `Refused` con `duplicate`. Con permisos activos, solo un Miembro
+    admin o con `receives` o `sends` sobre ese Repo (`authorize_repo`); `email()` da su correo.
     """
     def op(snapshot: Snapshot) -> Write:
         repo = context.resolve_repo(reference, snapshot.repos)
         outcome.update(repo=repo)
+        authorize_repo(snapshot, repo, email, now, "register or rename", either_side=True)
         existing = snapshot.repos.get(repo)
         wanted = check_short(short) if short is not None else \
             existing["short"] if existing else check_short(default_short(repo))
@@ -110,16 +121,19 @@ def add_repo(reference: str, short: Optional[str], now: str, outcome: Dict[str, 
     return op
 
 
-def subscribe(acting: str, target: str, remove: bool, outcome: Dict[str, Any]) -> Op:
+def subscribe(acting: str, target: str, remove: bool, outcome: Dict[str, Any], *,
+              email: EmailSource = no_email, now: Clock = ids.now_instant) -> Op:
     """`subscribe [--remove]`: el Repo que actúa (`acting`) recibe, o deja de recibir, los Anuncios de `target`.
 
     Los dos se dan como `owner/nombre` o corto. Al añadir, los dos tienen que estar dados de alta (`unknown_repo`,
-    con la orden que falta); al quitar, solo el que actúa. Ya como se pide, `Unchanged`.
+    con la orden que falta); al quitar, solo el que actúa. Ya como se pide, `Unchanged`. Con permisos activos, solo
+    un Miembro admin o con `receives` o `sends` sobre el Repo que actúa (`authorize_repo`).
     """
     def op(snapshot: Snapshot) -> Write:
         repo = context.resolve_repo(acting, snapshot.repos)
         goal = context.resolve_repo(target, snapshot.repos)
         outcome.update(repo=repo, target=goal)
+        authorize_repo(snapshot, repo, email, now(), "change the subscriptions of")
         document = snapshot.repos.get(repo)
         if document is None:
             raise Refused("unknown_repo", f"{repo} is not registered: run `gvsd repo add {repo}` first")
@@ -144,8 +158,12 @@ def subscribe(acting: str, target: str, remove: bool, outcome: Dict[str, Any]) -
 
 # --- Equipos (`docs/design/v0.4.md`) ---
 
-NO_EMAIL_HELP = ("this data repo has permissions (members/) and git gives no user.email: set it with "
-                 "`git config user.email you@example.com`")
+# Dónde lee gvsd el correo (`cli._git_email`): el de la carpeta de trabajo de git en la que corre (local o global);
+# fuera de una (la app, el Vigía), el del clon del Repo de datos, que cae al global si no tiene uno propio.
+EMAIL_HELP = ("set it with `git config --global user.email you@example.com` (gvsd reads the user.email of the git "
+              "checkout it runs in; outside one, as from the app or the watcher, the one of its clone of the data "
+              "repo, which falls back to the global one)")
+NO_EMAIL_HELP = f"this data repo has permissions (members/) and git gives no user.email: {EMAIL_HELP}"
 
 
 def _timeline(snapshot: Snapshot, at: str) -> Optional[team.Timeline]:
@@ -161,19 +179,47 @@ def authorize(snapshot: Snapshot, event: Mapping[str, Any], data: Optional[Mappi
     `data` y `origin` son los del `created` del mensaje (los del propio evento si él lo es); la regla es la de
     `members.denied`, la misma con la que `check` informa de lo ya escrito.
     """
-    timeline = _timeline(snapshot, event["at"])
-    if timeline is None:
-        return
     email = event["actor"].get("email")
-    if not email:
-        raise Refused(team.NO_EMAIL, NO_EMAIL_HELP)
-    perms = timeline.at(email, event["at"])
+    perms = _member_perms(snapshot, lambda: email, event["at"])
     if perms is None:
-        raise Refused(team.NOT_PERMITTED, f"{email} is not a member of this data repo: an admin adds them with "
-                                          f"`gvsd members add {email}`")
+        return
     reason = team.denied(perms, event, data, origin)
     if reason:
         raise Refused(team.NOT_PERMITTED, f"{email} is not permitted: {reason}")
+
+
+def _member_perms(snapshot: Snapshot, email: EmailSource, at: str) -> Optional[team.Permissions]:
+    """Los permisos de quien escribe en `at`; `None` si no hay permisos activos (y entonces no se pide el correo).
+
+    Activos: sin correo, `no_email`; un correo que no es Miembro, `not_permitted`.
+    """
+    timeline = _timeline(snapshot, at)
+    if timeline is None:
+        return None
+    who = email()
+    if not who:
+        raise Refused(team.NO_EMAIL, NO_EMAIL_HELP)
+    perms = timeline.at(who, at)
+    if perms is None:
+        raise Refused(team.NOT_PERMITTED, f"{who} is not a member of this data repo: an admin adds them with "
+                                          f"`gvsd members add {who}`")
+    return perms
+
+
+def authorize_repo(snapshot: Snapshot, repo: str, email: EmailSource, at: str, what: str, *,
+                   either_side: bool = False) -> None:
+    """Con permisos activos (Q-97), `repos/<repo>` solo lo cambia un Miembro admin o con `receives` o `sends` sobre
+    `repo`; si no, `not_permitted` (o `no_email`). Sin permisos, nada.
+
+    `sends` cuenta con `repo` de origen; con `either_side`, también de destino (`repo add`: quien envía a un Repo lo
+    da de alta para poder enviarle). `subscribe` cambia lo que llega al Repo que actúa: solo de origen.
+    """
+    perms = _member_perms(snapshot, email, at)
+    if perms is None or perms.admin or perms.can_receive(repo) or perms.can_send_from(repo) \
+            or (either_side and any(team.matches(b, repo) for _, b in perms.sends)):
+        return
+    raise Refused(team.NOT_PERMITTED, f"{email()} is not permitted to {what} {repo}: it takes an admin, or a member "
+                                      f"that receives or sends on {repo}")
 
 
 def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
@@ -247,8 +293,8 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
                 except ValueError as exc:
                     raise GvsdError("usage", f"not a usable email for a member: {exc}") from exc
         if not by:
-            raise GvsdError(team.NO_EMAIL, "git gives no user.email and members are changed in the name of that "
-                                           "email: set it with `git config user.email you@example.com`")
+            raise GvsdError(team.NO_EMAIL, f"git gives no user.email and members are changed in the name of that "
+                                           f"email: {EMAIL_HELP}")
         author = team.normalize(by)
         at = now()
         timeline = team.replay(snapshot.members.values())

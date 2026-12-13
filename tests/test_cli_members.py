@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from gvsd import git, members
+from gvsd import git, home, members
 from tests.test_cli_messages import MessagesTestCase
 
 ALICE, BOB = "alice@example.org", "bob@example.org"
@@ -67,7 +67,19 @@ class FirstAddTest(MembersTestCase):
     def test_first_add_without_email_is_no_email(self):
         self.as_(self.admin, None)
         message = self.refusal("no_email", "members", "add", BOB, cwd=self.admin)
-        self.assertIn("git config user.email", message)
+        self.assertIn("git config --global user.email", message)
+
+    def test_without_members_reads_never_ask_git_for_the_email(self):
+        self.send()
+        self.as_(self.gart, "dev/ops@example.org")  # no vale como correo: leerlo daría `usage`
+        for command in (("inbox",), ("list", "--all")):
+            self.succeeds(*command, cwd=self.gart)
+        self.as_(self.gart, None)
+
+    def test_without_members_repo_add_and_subscribe_need_no_email(self):
+        self.as_(self.grun, None)
+        self.succeeds("repo", "add", "acme/new", cwd=self.grun)
+        self.succeeds("subscribe", "gart", cwd=self.grun)
 
     def test_adding_yourself_first(self):
         document = self.succeeds("members", "add", ALICE, cwd=self.admin)
@@ -117,10 +129,60 @@ class AccessTest(MembersTestCase):
     def test_no_email_with_active_permissions_says_how_to_fix_it(self):
         self.as_(self.grun, None)
         message = self.refusal("no_email", "notify", "gart", "--title", "t", cwd=self.grun)
-        self.assertIn("git config user.email", message)
+        self.assertIn("git config --global user.email", message)
         for command in (("inbox",), ("list",), ("show", "P-000000")):
-            self.assertIn("git config user.email", self.refusal("no_email", *command, cwd=self.grun))
+            self.assertIn("git config --global user.email", self.refusal("no_email", *command, cwd=self.grun))
         self.as_(self.grun, ALICE)
+
+    def test_outside_a_checkout_the_email_of_the_data_repo_clone_counts(self):
+        # La app y el Vigía lanzan la CLI fuera de un checkout: vale el correo local del clon del Repo de datos.
+        plain = self.root / "plain"
+        plain.mkdir()
+        message = self.refusal("no_email", "notify", "gart", "--repo", "grun", "--title", "t", cwd=plain)
+        self.assertIn("git config --global user.email", message)
+        self.assertIn("clone of the data repo", message)
+        git.run("config", "user.email", BOB, cwd=home.clone_path(self.root / "gvsd", self.remote))
+        self.assertEqual(self.succeeds("inbox", "--repo", "gart", cwd=plain)["items"], [])
+        sent = self.succeeds("notify", "grun", "--repo", "gart", "--title", "t", cwd=plain)
+        self.pushed += 1
+        created = [e for e in self.events() if e["message"] == sent["message"]]
+        self.assertEqual([e["actor"]["email"] for e in created], [BOB])
+        # dentro de un checkout manda el suyo, como hasta ahora
+        mine = self.succeeds("notify", "gart", "--title", "t", cwd=self.grun)["message"]
+        self.pushed += 1
+        self.assertEqual([e["actor"]["email"] for e in self.events() if e["message"] == mine], [ALICE])
+
+    def test_repo_add_and_subscribe_need_a_member(self):
+        self.as_(self.grun, "eve@example.org")
+        message = self.refusal("not_permitted", "repo", "add", "acme/new", cwd=self.grun)
+        self.assertIn("eve@example.org is not a member", message)
+        self.assertIn("eve@example.org is not a member",
+                      self.refusal("not_permitted", "subscribe", "gart", cwd=self.grun))
+        self.as_(self.grun, None)
+        self.assertIn("git config --global user.email", self.refusal("no_email", "repo", "add", "acme/new",
+                                                                     cwd=self.grun))
+        self.refusal("no_email", "subscribe", "gart", cwd=self.grun)
+        # Bob recibe en gart y envía de gart a grun: nada sobre acme/new ni sobre lo que llega a grun
+        self.as_(self.grun, BOB)
+        message = self.refusal("not_permitted", "repo", "add", "acme/new", cwd=self.grun)
+        self.assertIn(f"{BOB} is not permitted to register or rename acme/new", message)
+        message = self.refusal("not_permitted", "subscribe", "gart", cwd=self.grun)
+        self.assertIn(f"{BOB} is not permitted to change the subscriptions of acme/galivelop-grun", message)
+        self.as_(self.grun, ALICE)
+
+    def test_repo_add_and_subscribe_by_members(self):
+        # Bob: receives sobre gart (renombrarlo, suscribirlo) y envía a grun (puede darlo de alta)
+        self.assertEqual(self.succeeds("repo", "add", "gart", "--short", "g2", cwd=self.gart)["action"], "changed")
+        self.pushed += 1
+        self.assertEqual(self.succeeds("subscribe", "grun", "--repo", "g2", cwd=self.gart)["action"], "added")
+        self.pushed += 1
+        self.assertEqual(self.succeeds("repo", "add", "grun", "--short", "gr", cwd=self.gart)["action"], "changed")
+        self.pushed += 1
+        # Alice, admin: cualquiera
+        self.assertEqual(self.succeeds("repo", "add", "acme/new", cwd=self.grun)["action"], "added")
+        self.pushed += 1
+        self.assertEqual(self.succeeds("subscribe", "new", "--repo", "gr", cwd=self.grun)["action"], "added")
+        self.pushed += 1
 
     def test_reading_only_shows_what_the_email_allows(self):
         mine = self.succeeds("send", "gart", "--type", "otro", "--title", "to gart", cwd=self.grun)["message"]

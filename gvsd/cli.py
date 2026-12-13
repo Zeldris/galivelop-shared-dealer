@@ -321,6 +321,8 @@ class _Call:
                  cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
         self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
         self.stdin = stdin
+        self.email: Optional[str] = None
+        self.email_read = False  # `_git_email` lee git una sola vez por orden
         self.exit_code = 0  # `check` sale con 1 si hay problemas, con su documento en stdout
 
 
@@ -365,7 +367,8 @@ def _run_repo_add(call: _Call) -> Output:
             raise GvsdError("usage", "the repo to register is empty")
     outcome: Dict[str, Any] = {}
     try:
-        result = call.repo.write(ops.add_repo(reference, options.short, ids.now_instant(), outcome))
+        result = call.repo.write(ops.add_repo(reference, options.short, ids.now_instant(), outcome,
+                                              email=lambda: _git_email(call)))
     except ops.Unchanged as unchanged:
         document = {"repo": unchanged.document["repo"], "short": unchanged.document["short"],
                     "action": "unchanged", **_written(None)}
@@ -407,7 +410,8 @@ def _run_subscribe(call: _Call) -> Output:
     acting = context.acting_reference(options.repo, call.cwd)
     outcome: Dict[str, Any] = {}
     try:
-        result = call.repo.write(ops.subscribe(acting, options.target, options.remove, outcome))
+        result = call.repo.write(ops.subscribe(acting, options.target, options.remove, outcome,
+                                               email=lambda: _git_email(call)))
     except ops.Unchanged as unchanged:
         document = {"repo": outcome["repo"], "subscription": outcome["target"], "action": "unchanged",
                     "subscriptions": unchanged.document["subscriptions"], **_written(None)}
@@ -460,16 +464,36 @@ def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
 
 
 def _git_email(call: _Call) -> Optional[str]:
-    """El `user.email` de git de la carpeta (en minúsculas); `None` si no hay; `usage` si no es un correo válido."""
+    """El `user.email` de git (en minúsculas); `None` si no hay; `usage` si no es un correo válido.
+
+    Dentro de una carpeta de trabajo de git, el suyo (local o global), como hasta ahora. Fuera de una (la app y el
+    Vigía lanzan la CLI desde cualquier sitio), el del clon del Repo de datos (Q-96), que cae al global si el clon
+    no tiene uno propio. Se lee una vez por orden.
+    """
+    if call.email_read:
+        return call.email
     try:
-        result = git.run("config", "user.email", cwd=call.cwd, check=False)
+        result = git.run("config", "user.email", cwd=_email_folder(call), check=False)
     except git.GitError:
-        return None
-    email = result.stdout.strip().lower() if result.returncode == 0 else ""
+        result = None
+    email = result.stdout.strip().lower() if result is not None and result.returncode == 0 else ""
     if email and not team.valid(email):
         raise GvsdError("usage", f"git's user.email {email!r} is not a valid email for gvsd (no spaces, and none of "
-                                 f"/ \\ : * ? \" < > |): fix it with `git config user.email you@example.com`")
-    return email or None
+                                 f"/ \\ : * ? \" < > |): fix it with `git config --global user.email you@example.com`")
+    call.email, call.email_read = email or None, True
+    return call.email
+
+
+def _email_folder(call: _Call) -> str | os.PathLike:
+    """La carpeta cuyo `git config user.email` vale: la de trabajo si es de git; si no, el clon del Repo de datos."""
+    try:
+        inside = git.run("rev-parse", "--is-inside-work-tree", cwd=call.cwd, check=False)
+    except git.GitError:
+        inside = None
+    if inside is not None and inside.returncode == 0 and inside.stdout.strip() == "true":
+        return call.cwd
+    clone = getattr(call.repo, "clone", None)
+    return clone if clone is not None and Path(clone).is_dir() else call.cwd
 
 
 def _actor(call: _Call, kind: str = "agent") -> Dict[str, str]:
@@ -623,8 +647,8 @@ def _read(call: _Call, *, filtered: bool = True) -> Tuple[Snapshot, core.Result,
     if snapshot.stale:
         _warn_stale(call, snapshot)
     at = ids.now_instant()
-    if filtered:  # lo que el correo de git puede ver; sin `members/`, todo
-        email = _git_email(call)
+    if filtered:  # lo que el correo de git puede ver; sin `members/`, todo (y sin leer el correo)
+        email = _git_email(call) if snapshot.members else None
         found = _versions(call, refresh=refresh)
         snapshot, result = ops.compute_visible(snapshot, email, at, found(snapshot))
         return snapshot, result, at
