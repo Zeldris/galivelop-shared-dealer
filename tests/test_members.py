@@ -2,7 +2,8 @@ import json
 import unittest
 from pathlib import Path
 
-from gvsd import members, schemas
+from gvsd import core, ids, members, ops, schemas
+from gvsd.datarepo import Snapshot
 from tests.test_core import DEST, MSG, ORIGIN, OTHER, at, created, ev
 
 ADMIN = "ana@example.org"
@@ -144,3 +145,59 @@ class Audit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneEmailPattern(unittest.TestCase):
+    def test_both_schemas_and_the_code_share_one_pattern(self):
+        folder = Path(__file__).parent.parent / "gvsd" / "schemas"
+        event = json.loads((folder / "gvsd.event.1.schema.json").read_text(encoding="utf-8"))
+        message = json.loads((folder / "gvsd.message.1.schema.json").read_text(encoding="utf-8"))
+        member_ = json.loads((folder / "gvsd.member.1.schema.json").read_text(encoding="utf-8"))
+        found = [event["properties"]["actor"]["properties"]["email"],
+                 message["properties"]["events"]["items"]["properties"]["actor"]["properties"]["email"],
+                 member_["$defs"]["email"]]
+        for spec in found:
+            self.assertEqual((spec["pattern"], spec["maxLength"]), (members.EMAIL_PATTERN, members.EMAIL_MAX))
+
+    def test_what_breaks_a_windows_file_name_is_not_an_email(self):
+        for bad in ("a|b@example.org", "a:b@example.org", "a*b@example.org", "a?b@example.org", 'a"b@example.org',
+                    "a<b@example.org", "a>b@example.org", "dev/ops@example.org", "dev\\ops@example.org"):
+            self.assertFalse(members.valid(bad), bad)
+            self.assertNotEqual(schemas.validate(signed(created(), bad)), [], bad)
+            self.assertNotEqual(schemas.validate(member(bad, entry(T0, bad, True))), [], bad)
+            with self.assertRaisesRegex(ValueError, "not a valid email"):
+                members.path(bad)
+
+    def test_a_reserved_windows_name_has_no_member_path(self):
+        with self.assertRaisesRegex(ValueError, "Windows cannot use"):
+            members.path("con.x@example.org")
+
+    def test_the_same_file_for_two_emails_is_known(self):
+        self.assertEqual(members.path("x@y__at__example.org"), members.path("x__at__y@example.org"))
+
+
+class HiddenAnnouncement(unittest.TestCase):
+    """Una Espera cumplida solo por un Anuncio que el correo no ve cuenta igual para él que para los demás."""
+
+    def snapshot(self):
+        act = {"kind": "agent", "via": "cli", "email": "ext@example.org"}
+        events = [
+            ops._event(ids.new_ulid(), "01J00000000000000000000001", "created", "2026-12-13T10:00:00.000Z", "acme/c",
+                       act, {"channel": "announcement", "title": "v1", "version": "1.0"}),
+            ops._event(ids.new_ulid(), "01J00000000000000000000002", "created", "2026-12-13T10:00:01.000Z", "ext/x",
+                       act, {"channel": "request", "request_type": "otro", "to": "acme/b", "title": "t",
+                             "wait": {"repo": "acme/c", "version": "1.0"}}),
+        ]
+        adm = member("adm@example.org", entry("2026-12-13T09:00:00.000Z", "adm@example.org", True, ["acme/*"]))
+        ext = member("ext@example.org", entry("2026-12-13T09:00:01.000Z", "adm@example.org", False, ["ext/x"],
+                                              [("ext/x", "acme/b")]))
+        return Snapshot(events, {}, {"adm@example.org": adm, "ext@example.org": ext}, [], None, False, None)
+
+    def test_the_state_does_not_depend_on_who_looks(self):
+        snapshot, mid = self.snapshot(), "01J00000000000000000000002"
+        at_ = "2026-12-13T11:00:00.000Z"
+        everyone = core.compute(snapshot.events, {}).messages[mid].effective_status
+        self.assertEqual(everyone, "open")
+        seen, result = ops.compute_visible(snapshot, "ext@example.org", at_)
+        self.assertNotIn("01J00000000000000000000001", result.messages)  # el Anuncio sigue oculto
+        self.assertEqual(result.messages[mid].effective_status, everyone)

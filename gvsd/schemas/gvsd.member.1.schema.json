@@ -73,7 +73,7 @@
   "$defs": {
     "email": {
       "type": "string",
-      "pattern": "^[^@\\s/\\\\A-Z]+@[^@\\s/\\\\A-Z]+$",
+      "pattern": "^[^@\\s/\\\\:*?\"<>|A-Z]+@[^@\\s/\\\\:*?\"<>|A-Z]+$",
       "maxLength": 200
     },
     "target": {

@@ -95,6 +95,13 @@ def event_path(message: str, event_id: str, event: str) -> str:
     return path
 
 
+def _member_path_or_none(email: str) -> Optional[str]:
+    try:
+        return team.path(email)
+    except ValueError:
+        return None
+
+
 def repo_path(repo: str) -> str:
     """`repos/<owner>__<nombre>.json`, en minúsculas: dos grafías del mismo Repo dan el mismo archivo (Q-28)."""
     repo = repo.lower()
@@ -325,6 +332,11 @@ class DataRepo:
                 # `a__b/c` y `a/b__c` dan el mismo nombre de archivo.
                 for other in snapshot.repos:
                     if other != document["repo"] and repo_path(other) == path:
+                        raise _bad_write(f"{path} already belongs to {other}")
+            if kind == "gvsd.member/1":
+                # `x@y__at__z` y `x__at__y@z` dan el mismo nombre de archivo.
+                for other in snapshot.members:
+                    if other != document["email"] and _member_path_or_none(other) == path:
                         raise _bad_write(f"{path} already belongs to {other}")
         return write
 

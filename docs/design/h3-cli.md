@@ -158,6 +158,11 @@ si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
 | `members remove <correo>` | entrada `removed: true` en su historial |
 | `members list` | `{"active", "members": [{email, admin, receives, sends}]}` con lo vigente ahora |
 
+- **Un solo patrón de correo** (`members.EMAIL_PATTERN`, el de los esquemas `gvsd.event/1`, `gvsd.member/1` y
+  `gvsd.message/1`): minúsculas, sin espacios ni `/ \ : * ? " < > |` (el correo da nombre a `members/<correo>.json`, que
+  tiene que valer en Windows: sin nombres reservados como `con.x@…`). Un `user.email` de git que no lo cumple da
+  `usage` («not a valid email»), no se descarta en silencio; un correo de Miembro inválido, `usage`. Dos correos que
+  dan el mismo archivo (`x@y__at__z` y `x__at__y@z`) no pueden ser Miembros a la vez: el segundo `add` da `duplicate`.
 - Cada cambio añade una entrada a `history` (`at`, `by` = `user.email` de git). Solo un admin cambia Miembros
   (`not_permitted`); no se deja un Repo de datos sin admin (`not_allowed`).
 - **El primer `members add`** de un Repo de datos sin `members/` escribe antes (un ms) al autor como admin
@@ -169,7 +174,8 @@ si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
 - **Leer (`inbox`, `list`, `show`, `inbox --ack`; `check` no se filtra):** con permisos activos solo se ven los mensajes
   que `members.can_see` permite al correo: Petición o Aviso, si recibe en su Destino (`receives`) o puede enviar del
   Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Repo origen o recibir en él. Lo demás se calcula
-  como si no existiera (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
+  como si no existiera (salvo las versiones publicadas: cuentan todos los Anuncios, también los ocultos, para que una
+  Espera dé el mismo estado a todos) (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
   acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
 
 ### Versiones publicadas (Q-35)

@@ -459,17 +459,17 @@ def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
     return views.written_document(outcome, result), [views.written_line(outcome, result)]
 
 
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+")
-
-
 def _git_email(call: _Call) -> Optional[str]:
-    """El `user.email` de git de la carpeta (en minúsculas), o `None` si no hay o no es un correo."""
+    """El `user.email` de git de la carpeta (en minúsculas); `None` si no hay; `usage` si no es un correo válido."""
     try:
         result = git.run("config", "user.email", cwd=call.cwd, check=False)
     except git.GitError:
         return None
     email = result.stdout.strip().lower() if result.returncode == 0 else ""
-    return email if _EMAIL.fullmatch(email) and len(email) <= 200 else None
+    if email and not team.valid(email):
+        raise GvsdError("usage", f"git's user.email {email!r} is not a valid email for gvsd (no spaces, and none of "
+                                 f"/ \\ : * ? \" < > |): fix it with `git config user.email you@example.com`")
+    return email or None
 
 
 def _actor(call: _Call, kind: str = "agent") -> Dict[str, str]:
@@ -624,7 +624,10 @@ def _read(call: _Call, *, filtered: bool = True) -> Tuple[Snapshot, core.Result,
         _warn_stale(call, snapshot)
     at = ids.now_instant()
     if filtered:  # lo que el correo de git puede ver; sin `members/`, todo
-        snapshot = ops.restrict(snapshot, _git_email(call), at)
+        email = _git_email(call)
+        found = _versions(call, refresh=refresh)
+        snapshot, result = ops.compute_visible(snapshot, email, at, found(snapshot))
+        return snapshot, result, at
     found = _versions(call, refresh=refresh)
     return snapshot, core.compute(snapshot.events, found(snapshot)), at
 
@@ -662,8 +665,8 @@ def _run_inbox_ack(call: _Call) -> Output:
     found = _versions(call)
     op = ops.ack_all(acting, _actor(call), outcome, versions=found)
     snapshot = call.repo.read()
-    result = core.compute(ops.restrict(snapshot, _git_email(call), ids.now_instant()).events,
-                          found(snapshot))  # solo para los Anuncios: un Acuse no los cambia
+    _, result = ops.compute_visible(snapshot, _git_email(call), ids.now_instant(),
+                                    found(snapshot))  # solo para los Anuncios: un Acuse no los cambia
     stale = snapshot.stale
     try:
         _prefetch(found)(snapshot, op)  # la red, fuera del candado; `Unchanged` sale aquí sin escribir
@@ -679,8 +682,7 @@ def _run_inbox_ack(call: _Call) -> Output:
     elif snapshot.stale:  # la escritura trajo el remoto y la lectura previa no: los Anuncios salen del clon al día
         try:
             snapshot = call.repo.read(refresh=False)
-            result = core.compute(ops.restrict(snapshot, _git_email(call), ids.now_instant()).events,
-                                  found(snapshot))
+            _, result = ops.compute_visible(snapshot, _git_email(call), ids.now_instant(), found(snapshot))
         except GvsdError as exc:  # lo escrito, escrito está: no es un error de la orden
             call.warn(f"the announcements shown may be old: {exc.message}")
     document = views.with_stale(dict(build), stale, snapshot.synced)

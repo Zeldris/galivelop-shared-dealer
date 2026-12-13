@@ -108,6 +108,12 @@ class AccessTest(MembersTestCase):
         reply = self.succeeds("notify", "grun", "--title", "back", cwd=self.gart)
         self.assertEqual(reply["status"], "open")
 
+    def test_show_with_an_email_follows_its_schema(self):
+        sent = self.succeeds("send", "gart", "--type", "otro", "--title", "t", cwd=self.grun)
+        self.pushed += 1
+        document = self.validated(self.succeeds("show", sent["message"], cwd=self.grun), "gvsd.message/1")
+        self.assertEqual(document["events"][0]["actor"]["email"], ALICE)
+
     def test_no_email_with_active_permissions_says_how_to_fix_it(self):
         self.as_(self.grun, None)
         message = self.refusal("no_email", "notify", "gart", "--title", "t", cwd=self.grun)
@@ -206,6 +212,26 @@ class ChangeTest(MembersTestCase):
         self.error("usage", "members", "add", "eve@example.org", "--receives", "Not A Repo", cwd=self.admin)
         self.error("usage", "members", "add", "not-an-email", cwd=self.admin)
         self.assert_no_commit()
+
+    def test_two_emails_never_share_a_member_file(self):
+        self.succeeds("members", "add", "x@y__at__example.org", cwd=self.admin)
+        self.pushed += 1
+        message = self.refusal("duplicate", "members", "add", "x__at__y@example.org", cwd=self.admin)
+        self.assertIn("already belongs to x@y__at__example.org", message)
+
+    def test_emails_that_break_a_windows_checkout_are_refused(self):
+        for bad in ("a|b@example.org", "con.x@example.org", "a:b@example.org"):
+            message = self.refusal("usage", "members", "add", bad, cwd=self.admin)
+            self.assertIn("not a usable email", message, bad)
+
+    def test_an_invalid_git_email_is_reported_as_invalid(self):
+        self.as_(self.admin, "dev/ops@example.org")
+        message = self.refusal("usage", "members", "add", "eve@example.org", cwd=self.admin)
+        self.assertIn("user.email", message)
+        self.assertIn("not a valid email", message)
+        self.assertNotIn("set it", message)
+        self.assertIn("not a valid email", self.refusal("usage", "inbox", cwd=self.admin))
+        self.as_(self.admin, ALICE)
 
     def test_text_output(self):
         code, out, err = self.run_cli("members", "list", cwd=self.admin)

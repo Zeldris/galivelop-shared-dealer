@@ -194,6 +194,19 @@ def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
 
 
+def compute_visible(snapshot: Snapshot, email: Optional[str], at: str,
+                    published: Optional[Mapping[str, Iterable[str]]] = None) -> Tuple[Snapshot, core.Result]:
+    """`restrict` y el estado de lo que se ve, con las versiones publicadas de TODOS los Anuncios, también los ocultos.
+
+    Si no, una Espera cumplida solo por un Anuncio que `email` no ve saldría `waiting` para él y `open` para los demás.
+    """
+    restricted = restrict(snapshot, email, at)
+    if restricted is snapshot:
+        return snapshot, core.compute(snapshot.events, published)
+    everything = core.compute(snapshot.events, published).published
+    return restricted, core.compute(restricted.events, everything)
+
+
 def parse_sends(items: Iterable[str]) -> list:
     """`DESDE:A` -> `{"from", "to"}`; si no tiene esa forma, `usage`."""
     pairs = []
@@ -227,6 +240,12 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
     target = team.normalize(email)
 
     def op(snapshot: Snapshot) -> Write:
+        for who in (target, by and team.normalize(by)):
+            if who:
+                try:
+                    team.path(who)
+                except ValueError as exc:
+                    raise GvsdError("usage", f"not a usable email for a member: {exc}") from exc
         if not by:
             raise GvsdError(team.NO_EMAIL, "git gives no user.email and members are changed in the name of that "
                                            "email: set it with `git config user.email you@example.com`")
@@ -249,6 +268,10 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             now_perms = timeline.at(author, at)
             if now_perms is None or not now_perms.admin:
                 raise Refused(team.NOT_PERMITTED, f"{author} is not an admin: only an admin changes the members")
+        for other in snapshot.members:
+            if other != target and team.path(other) == team.path(target):
+                raise Refused("duplicate", f"{team.path(target)} already belongs to {other}: {target} would "
+                                           f"overwrite their file")
         current = snapshot.members.get(target)
         # `activated`: el documento del autor recién creado es el vigente si el objetivo es él mismo.
         history = list(files[team.path(target)]["history"]) if team.path(target) in files else             list(current["history"]) if current else []
@@ -511,8 +534,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         repo = context.resolve_repo(acting, snapshot.repos)  # el alta solo se exige si hay algo que escribir
         published = versions(snapshot)
         at = now()
-        snapshot = restrict(snapshot, actor.get("email"), at)  # solo se acusa lo que se ve
-        before = core.compute(snapshot.events, published)
+        snapshot, before = compute_visible(snapshot, actor.get("email"), at, published)  # solo se acusa lo que se ve
         document = inbox.build_inbox(before, repo, at)
         pending = [item for item in document["items"] if item["action"] == "ack"]
         if not pending:
@@ -523,7 +545,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         for event in events:
             found = before.messages[event["message"]]
             authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
-        after = core.compute([*snapshot.events, *events], published)
+        after = core.compute([*snapshot.events, *events], before.published)
         known = {ignored.event for ignored in before.ignored}
         new = {event["id"] for event in events}
         for ignored in after.ignored:

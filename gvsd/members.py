@@ -9,6 +9,7 @@ las informa (`not_admin`). Los permisos de un correo en un instante son los de s
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
@@ -18,14 +19,38 @@ NO_EMAIL = "no_email"
 
 _AT = "__at__"
 
+# El único patrón de correo: lo usan `valid`, `cli._git_email` y los esquemas gvsd.event/1 y gvsd.member/1 (un test
+# comprueba que coinciden). Sin espacios, sin `/ \\ : * ? " < > |` (el correo da nombre a un archivo de Windows) y en
+# minúsculas (el correo se normaliza).
+EMAIL_PATTERN = r'^[^@\s/\\:*?"<>|A-Z]+@[^@\s/\\:*?"<>|A-Z]+$'
+EMAIL_MAX = 200
+_EMAIL = re.compile(EMAIL_PATTERN)
+_DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?", re.IGNORECASE)
+_MAX_NAME = 255
+
 
 def normalize(email: str) -> str:
     return email.strip().lower()
 
 
-def path(email: str) -> str:
-    """`members/<correo con @ como __at__>.json`, en minúsculas."""
+def valid(email: str) -> bool:
+    return isinstance(email, str) and len(email) <= EMAIL_MAX and _EMAIL.fullmatch(email) is not None
+
+
+def _raw_path(email: str) -> str:
     return f"members/{normalize(email).replace('@', _AT)}.json"
+
+
+def path(email: str) -> str:
+    """`members/<correo con @ como __at__>.json`, en minúsculas; `ValueError` si no es un correo o si su nombre de
+    archivo no vale en Windows (como `datarepo.repo_path`)."""
+    email = normalize(email)
+    if not valid(email):
+        raise ValueError(f"not a valid email: {email!r}")
+    file_name = _raw_path(email)[len("members/"):]
+    if _DEVICE.fullmatch(file_name) or len(file_name) > _MAX_NAME:
+        raise ValueError(f"the email {email!r} gives a file name that Windows cannot use: {file_name!r}")
+    return f"members/{file_name}"
 
 
 def matches(pattern: str, repo: str) -> bool:
@@ -109,7 +134,7 @@ def replay(documents: Iterable[Any]) -> Timeline:
             valid = by == who and perms is not None and perms.admin
             why = "el primer Miembro tiene que ser admin y darse de alta a sí mismo"
         if not valid:
-            timeline.ignored.append(Problem(NOT_ADMIN, f"cambio de {email} ignorado: {why}", path=path(email)))
+            timeline.ignored.append(Problem(NOT_ADMIN, f"cambio de {email} ignorado: {why}", path=_raw_path(email)))
             continue
         timeline.entries.setdefault(who, []).append((at, perms))
         timeline.since = timeline.since or at
