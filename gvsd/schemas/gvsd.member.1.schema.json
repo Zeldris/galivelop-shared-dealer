@@ -1,0 +1,88 @@
+{
+  "$id": "gvsd.member/1",
+  "$comment": "Un Miembro del Repo de datos de GVSDealer: un correo y su historial de Permisos. Cada cambio añade una entrada (at, by); la última dice lo vigente y las anteriores, lo que había en cada instante.",
+  "type": "object",
+  "required": [
+    "kind",
+    "email",
+    "history"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.member/1"
+    },
+    "email": {
+      "$ref": "#/$defs/email"
+    },
+    "history": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "by",
+          "admin",
+          "receives",
+          "sends"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/$defs/instant"
+          },
+          "by": {
+            "$ref": "#/$defs/email"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "admin": {
+            "type": "boolean"
+          },
+          "receives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/target"
+            }
+          },
+          "sends": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "from",
+                "to"
+              ],
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/target"
+                },
+                "to": {
+                  "$ref": "#/$defs/target"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "email": {
+      "type": "string",
+      "pattern": "^[^@\\s/\\\\A-Z]+@[^@\\s/\\\\A-Z]+$",
+      "maxLength": 200
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*/([a-z0-9][a-z0-9._-]*|\\*)$"
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}

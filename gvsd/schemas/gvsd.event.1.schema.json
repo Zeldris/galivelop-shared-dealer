@@ -52,6 +52,11 @@
         },
         "via": {
           "$ref": "#/$defs/text"
+        },
+        "email": {
+          "type": "string",
+          "pattern": "^[^@\\s]+@[^@\\s]+$",
+          "maxLength": 200
         }
       },
       "required": [

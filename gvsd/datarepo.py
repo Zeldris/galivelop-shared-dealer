@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
-from gvsd import git, home as homes, ids, lock, privacy, schemas
+from gvsd import git, home as homes, ids, lock, members as team, privacy, schemas
 from gvsd.errors import GvsdError
 
 MARK = "gvsd-data.json"
@@ -49,6 +49,7 @@ _REPO = re.compile(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*")
 _ULID = ids.ULID_PATTERN.strip("^$")
 _EVENT_PATH = re.compile(rf"messages/{_ULID}/{_ULID}-[a-z]+\.json")
 _REPO_PATH = re.compile(r"repos/[A-Za-z0-9][A-Za-z0-9._-]*\.json")
+_MEMBER_PATH = re.compile(r"members/[^/\\]+\.json")
 # Nombres de dispositivo de Windows: reservados también con cualquier extensión.
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?", re.IGNORECASE)
 _MAX_NAME = 255
@@ -58,6 +59,7 @@ _MAX_NAME = 255
 class Snapshot:
     events: List[dict]
     repos: Dict[str, dict]  # `owner/nombre` -> documento gvsd.repo/1
+    members: Dict[str, dict]  # correo -> documento gvsd.member/1 (vacío en los Repos de datos de antes de la v0.4)
     problems: List[Tuple[str, str]]  # (ruta, motivo)
     synced: Optional[str]
     stale: bool
@@ -293,6 +295,8 @@ class DataRepo:
                 kind = "gvsd.event/1"
             elif _REPO_PATH.fullmatch(path):
                 kind = "gvsd.repo/1"
+            elif _MEMBER_PATH.fullmatch(path):
+                kind = "gvsd.member/1"
             else:
                 raise _bad_write(f"{path!r} is not a path an operation may write")
             problems = schemas.validate(document)
@@ -301,6 +305,8 @@ class DataRepo:
             try:
                 if kind == "gvsd.event/1":
                     expected = event_path(document["message"], document["id"], document["event"])
+                elif kind == "gvsd.member/1":
+                    expected = team.path(document["email"])
                 else:
                     expected = repo_path(document["repo"])
             except ValueError as exc:
@@ -375,6 +381,7 @@ class DataRepo:
     def _snapshot(self, tree: Mapping[str, str], stale: bool) -> Snapshot:
         events: List[dict] = []
         repos: Dict[str, dict] = {}
+        people: Dict[str, dict] = {}
         problems: List[Tuple[str, str]] = []
         names = _by_folded_name(tree)
         for path in sorted(tree):
@@ -383,8 +390,9 @@ class DataRepo:
             parts = path.split("/")
             is_repo = len(parts) == 2 and parts[0] == "repos"
             is_event = len(parts) == 3 and parts[0] == "messages"
+            is_member = len(parts) == 2 and parts[0] == "members"
             # U+FFFD: un nombre que no es UTF-8.
-            if not (is_repo or is_event) or not path.endswith(".json") or tree[path] not in _REGULAR \
+            if not (is_repo or is_event or is_member) or not path.endswith(".json") or tree[path] not in _REGULAR \
                     or "�" in path:
                 problems.append((path, UNKNOWN_FILE))
                 continue
@@ -398,6 +406,13 @@ class DataRepo:
                     events.append(document)
                 else:
                     problem = MISPLACED
+            elif problem is None and is_member:
+                if schemas.validate(document) or document["kind"] != "gvsd.member/1":
+                    problem = INVALID
+                elif path == team.path(document["email"]):
+                    people[document["email"]] = document
+                else:
+                    problem = MISPLACED
             elif problem is None:
                 if schemas.validate(document) or document["kind"] != "gvsd.repo/1":
                     problem = INVALID
@@ -407,7 +422,7 @@ class DataRepo:
                     problem = MISPLACED
             if problem:
                 problems.append((path, problem))
-        return Snapshot(events, repos, problems, self._synced(), stale, self._tip())
+        return Snapshot(events, repos, people, problems, self._synced(), stale, self._tip())
 
     # --- el clon ---
 
