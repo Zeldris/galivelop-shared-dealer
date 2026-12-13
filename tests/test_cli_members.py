@@ -211,8 +211,14 @@ class AccessTest(MembersTestCase):
         self.succeeds("members", "add", "eve@example.org", "--sends", "acme/galivelop-grun:acme/gart", cwd=self.admin)
         self.pushed += 1
         self.as_(self.gart, "eve@example.org")  # ve la petición (envía grun->gart) pero no recibe en gart
-        message = self.refusal("not_permitted", "inbox", "--ack", cwd=self.gart)
-        self.assertIn("no puede recibir en acme/gart", message)
+        code, out, err = self.run_cli("inbox", "--ack", "--json", cwd=self.gart)
+        self.assertEqual((code, err), (0, ""), out)  # no se para con not_permitted: lo que no puede acusar se salta
+        self.assertNotIn("not_permitted", out)
+        self.assert_no_commit()
+        shown = json.loads(out)
+        self.assertEqual(shown["ack"]["action"], "unchanged")
+        self.assertEqual(shown["ack"]["messages"], [])
+        self.assertEqual([i["action"] for i in self.succeeds("inbox", cwd=self.gart)["items"]], ["ack"])
         self.as_(self.gart, BOB)
 
 

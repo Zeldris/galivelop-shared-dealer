@@ -593,15 +593,24 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         at = now()
         snapshot, before = compute_visible(snapshot, actor.get("email"), at, published)  # solo se acusa lo que se ve
         document = inbox.build_inbox(before, repo, at)
-        pending = [item for item in document["items"] if item["action"] == "ack"]
+        events = []
+        pending = []
+        for item in document["items"]:
+            if item["action"] != "ack":
+                continue
+            event = _event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
+            found = before.messages[item["id"]]
+            try:
+                authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
+            except Refused as refused:
+                if refused.code != team.NOT_PERMITTED:
+                    raise
+                continue  # lo ve (p. ej. por `sends`) pero no puede acusarlo: se salta
+            pending.append(item)
+            events.append(event)
         if not pending:
             raise Unchanged(f"nothing to acknowledge in the inbox of {repo}", document)
         _registered(repo, snapshot)
-        events = [_event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
-                  for item in pending]
-        for event in events:
-            found = before.messages[event["message"]]
-            authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         after = core.compute([*snapshot.events, *events], before.published)
         known = {ignored.event for ignored in before.ignored}
         new = {event["id"] for event in events}
