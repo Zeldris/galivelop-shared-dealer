@@ -24,7 +24,7 @@ Los diez leves de `docs/records/pending.md` (VIG-1/VER-1):
 
 ## Files
 
-`app/crates/gvsd-app/src/vigia.rs`, `app/crates/gvsd-app/src/vigia_run.rs`, `app/crates/gvsd-app/src/autostart.rs`, `app/crates/gvsd-app/src/model.rs`, `app/crates/gvsd-app/src/views.rs`, sus tests, `docs/records/pending.md`, `docs/handoff.md`.
+`app/crates/gvsd-app/src/strings.rs` (solo `VIGIA_SIGNAL`), `app/crates/gvsd-app/src/vigia.rs`, `app/crates/gvsd-app/src/vigia_run.rs`, `app/crates/gvsd-app/src/autostart.rs`, `app/crates/gvsd-app/src/model.rs`, `app/crates/gvsd-app/src/views.rs`, sus tests, `docs/records/pending.md`, `docs/handoff.md`.
 
 ## Change log
 
