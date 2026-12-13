@@ -27,7 +27,7 @@ el catálogo cuando su última release estable lleva un `galivelop-product.json`
 ## Change log
 
 - 2026-12-12: `galivelop-product.json` y `tests/test_product_manifest.py` (reglas del esquema `d71f8d9` a mano: el validador de gart no admite `not`/`if`). Falta la Entrega tras publicar v0.3.0.
-- 2026-12-13: versión 0.3.0 y notas `docs/releases/v0.3.0.md` en `claude/v0.3-release` (PR #19 ya fusionado en `main`): el tag exige que la versión coincida (`tools/version.py`).
+- 2026-12-13: versión 0.3.0 (`gvsd/__init__.py`, `app/Cargo.toml`, `app/crates/gvsd-app/Cargo.toml`, `app/Cargo.lock`, `README.md`, `RELEASE_ASSETS`) y notas `docs/releases/v0.3.0.md` en `claude/v0.3-release` (PR #19 ya fusionado en `main`): el tag exige que la versión coincida (`tools/version.py`).
 
 ## Verification
 
