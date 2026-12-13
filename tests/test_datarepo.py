@@ -666,6 +666,30 @@ class ReadTest(DataRepoTestCase):
             "repos/zeldris__ev.json": "invalid",
         })
 
+    def test_members_are_read_and_written_like_the_rest(self):
+        ana = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": [
+            {"at": AT, "by": "ana@example.org", "admin": True, "receives": [], "sends": []}]}
+        where = "members/ana__at__example.org.json"
+        repo = self.ready()
+        self.assertEqual(repo.read().members, {})  # un Repo de datos de antes de la v0.4
+        repo.write(lambda snapshot: datarepo.Write({where: ana}, "members add"))
+        self.assertEqual(repo.read().members, {"ana@example.org": ana})
+        changed = dict(ana, history=ana["history"] * 2)
+        repo.write(lambda snapshot: datarepo.Write({where: changed}, "members set"))  # un Miembro sí se reescribe
+        self.assertEqual(len(repo.read().members["ana@example.org"]["history"]), 2)
+        self.assertIn("does not match its document", self.fails(
+            "bad_write", repo.write, lambda snapshot: datarepo.Write({"members/otro.json": ana}, "x")))
+
+    def test_bad_member_files_are_problems(self):
+        ana = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": []}
+        self.seed({"members/ana__at__example.org.json": ana, "members/otro.json": dict(ana, history=[{
+            "at": AT, "by": "a@b.c", "admin": True, "receives": [], "sends": []}]), "members/x/y.json": ana})
+        snapshot = self.open().read()
+        self.assertEqual(snapshot.members, {})
+        self.assertEqual(dict(snapshot.problems), {
+            "members/ana__at__example.org.json": "invalid", "members/otro.json": "misplaced",
+            "members/x/y.json": "unknown_file"})
+
     def test_paths_differing_only_in_case_are_not_read(self):
         doc = event()
         lower = path_of(doc)

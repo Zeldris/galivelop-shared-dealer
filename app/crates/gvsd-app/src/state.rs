@@ -5,12 +5,21 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::tokens::ThemeChoice;
+
 /// The remembered state.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppState {
     /// The last Repo chosen, `owner/name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// The theme chosen in Ajustes; `System` follows the system.
+    #[serde(default, skip_serializing_if = "is_system")]
+    pub theme: ThemeChoice,
+}
+
+fn is_system(theme: &ThemeChoice) -> bool {
+    *theme == ThemeChoice::System
 }
 
 /// The file of the state; the tests give one of their own.

@@ -80,10 +80,12 @@ class MessagesTestCase(ReposTestCase):
     def state(self, message):
         return self.result().messages[message].effective_status
 
-    def hand(self, message, event, repo, data, at=None, actor="agent"):
+    def hand(self, message, event, repo, data, at=None, actor="agent", email=None):
         """Un evento escrito sin la CLI (lo que aún no tiene orden en B2: `deliver`, `announce`)."""
         document = {"kind": "gvsd.event/1", "id": ids.new_ulid(), "message": message, "event": event,
                     "at": at or ids.now_instant(), "repo": repo, "actor": {"kind": actor, "via": "test"}, "data": data}
+        if email:
+            document["actor"]["email"] = email
         repo_of_data = DataRepo.open(self.remote, env=self.env, cwd=self.root, query=self.query)
         path = datarepo.event_path(message, document["id"], event)
         repo_of_data.write(lambda snapshot: Write({path: document}, f"test {event}"))

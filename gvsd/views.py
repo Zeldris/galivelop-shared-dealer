@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from gvsd import core, datarepo, ids
+from gvsd import core, datarepo, ids, members
 from gvsd.datarepo import Snapshot, WriteResult
 
 _SHORT_COMMIT = 7
@@ -234,6 +234,9 @@ def check_document(snapshot: Snapshot, result: core.Result, stale: bool) -> Dict
             if repo not in snapshot.repos:
                 problems.append({"event": event["id"], "code": UNREGISTERED,
                                  "message": f"the {role} {repo} is not registered: run `gvsd repo add {repo}`"})
+    problems += [{key: value for key, value in (("event", item.event), ("path", item.path), ("code", item.code),
+                                                ("message", item.message)) if value is not None}
+                 for item in members.audit(snapshot.members.values(), snapshot.events)]
     for repo, entry in sorted(snapshot.repos.items()):
         for target in entry["subscriptions"]:
             if target not in snapshot.repos:

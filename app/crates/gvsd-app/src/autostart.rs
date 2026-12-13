@@ -108,22 +108,49 @@ fn current_program() -> Result<PathBuf, String> {
     Ok(program(std::env::var_os("APPIMAGE").as_deref(), &exe))
 }
 
+/// Whether `os` (a value of `std::env::consts::OS`) registers with the XDG autostart: only Linux does.
+fn uses_xdg(os: &str) -> bool {
+    os == "linux"
+}
+
+/// Whether `program` is a development build (`cargo run`: a `target/debug` or `target/<triple>/debug` folder), which
+/// must not be registered at login: it would start a binary that the next `cargo clean` deletes.
+fn is_dev_build(program: &Path) -> bool {
+    let parts: Vec<_> = program.components().map(|c| c.as_os_str()).collect();
+    parts.iter().enumerate().any(|(i, part)| {
+        *part == OsStr::new("target")
+            && parts[i + 1..]
+                .iter()
+                .take(2)
+                .any(|next| *next == OsStr::new("debug"))
+    })
+}
+
 /// Registers (`enabled`) or unregisters the Vigía at login on this system.
 pub fn sync(enabled: bool) -> Result<(), String> {
     let program = current_program()?;
     checked_path(&program)?;
     #[cfg(target_os = "windows")]
     {
+        if enabled && is_dev_build(&program) {
+            return Ok(());
+        }
         windows_run(enabled.then(|| run_value(&program)))
     }
     #[cfg(not(target_os = "windows"))]
     {
         let config = dirs::config_dir().ok_or("sin carpeta de configuración")?;
-        apply_desktop(
-            &autostart_dir(&config),
-            enabled.then_some(program.as_path()),
-        )
+        sync_xdg(enabled, &program, std::env::consts::OS, &config)
     }
+}
+
+/// The XDG registration of `program` under `config`: only on Linux (`os`), and never a development build.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn sync_xdg(enabled: bool, program: &Path, os: &str, config: &Path) -> Result<(), String> {
+    if !uses_xdg(os) || (enabled && is_dev_build(program)) {
+        return Ok(());
+    }
+    apply_desktop(&autostart_dir(config), enabled.then_some(program))
 }
 
 /// Whether the Vigía is registered at login now.
@@ -296,6 +323,34 @@ mod tests {
             spaced.contains("Exec=\"/opt/u/My Apps/GVSD.AppImage\" --vigia\n"),
             "{spaced}"
         );
+    }
+
+    #[test]
+    fn only_linux_uses_xdg_and_a_dev_build_is_not_registered() {
+        assert!(uses_xdg("linux"));
+        assert!(!uses_xdg("macos"));
+        assert!(is_dev_build(Path::new("/h/r/app/target/debug/gvsd-app")));
+        assert!(is_dev_build(Path::new(
+            "/h/r/target/x86_64-unknown-linux-gnu/debug/gvsd-app"
+        )));
+        assert!(!is_dev_build(Path::new("/opt/u/GVSD.AppImage")));
+        assert!(!is_dev_build(Path::new("/h/target/release/gvsd-app")));
+    }
+
+    #[test]
+    fn sync_registers_only_a_real_build_on_linux() {
+        let config = temp("sync");
+        let file = autostart_dir(&config).join(DESKTOP_FILE);
+        let dev = Path::new("/h/r/app/target/debug/gvsd-app");
+        sync_xdg(true, dev, "linux", &config).unwrap();
+        assert!(!file.exists(), "a development build is not registered");
+        sync_xdg(true, Path::new("/x/app"), "macos", &config).unwrap();
+        assert!(!file.exists(), "macOS has no XDG autostart");
+        sync_xdg(true, Path::new("/x/app"), "linux", &config).unwrap();
+        assert!(file.exists());
+        sync_xdg(false, dev, "linux", &config).unwrap();
+        assert!(!file.exists(), "turning it off always removes it");
+        let _ = std::fs::remove_dir_all(&config);
     }
 
     #[test]

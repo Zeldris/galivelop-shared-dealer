@@ -44,8 +44,8 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
 ## Eventos (`gvsd.event/1`)
 
 Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (ULID del mensaje), `event` (tipo),
-`at` (instante), `repo` (Repo que actúa), `actor` (`{"kind": "agent"|"person", "via": "<sesión o herramienta>"}`)
-y `data` (objeto, según el tipo).
+`at` (instante), `repo` (Repo que actúa), `actor` (`{"kind": "agent"|"person", "via": "<sesión o herramienta>"}`, más `email` opcional desde la v0.4: el
+`user.email` de git, ver [`v0.4.md`](v0.4.md)) y `data` (objeto, según el tipo).
 
 | `event` | Canal | `data` |
 |---|---|---|

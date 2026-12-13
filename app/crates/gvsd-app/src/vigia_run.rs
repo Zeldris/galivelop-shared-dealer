@@ -4,7 +4,8 @@
 //! Everything it keeps lives in the folder of the app (`dirs::config_dir()/gvsd-app/`, next to `state.json`):
 //! - `vigia.json`, its settings (`{"enabled": bool, "minutes": n}`), written by Ajustes; see [`minutes`].
 //! - `vigia-notified.json`, what was already notified ([`Notified`]), written atomically after each round.
-//! - `vigia.log`, its log: errors, Notificaciones, start and stop; rewritten atomically, its last [`LOG_LINES`].
+//! - `vigia.log`, its log: errors, Notificaciones, start and stop; a line is appended (so two Vigías lose none) and
+//!   the file is cut to its last [`LOG_LINES`] when it grows past [`LOG_CUT_BYTES`].
 //! - `vigia.lock` and `vigia.owner`, the single-instance lock (see [`acquire`]).
 use std::cell::RefCell;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -39,8 +40,44 @@ pub const MIN_MINUTES: u32 = 1;
 pub const MAX_MINUTES: u32 = 60;
 /// How many lines the log keeps.
 pub const LOG_LINES: usize = 1000;
+/// The size of the log from which it is cut to its last [`LOG_LINES`].
+pub const LOG_CUT_BYTES: u64 = 256 * 1024;
+/// How many times a file is written (the `rename` of Windows fails while an antivirus or the indexer has the file)
+/// and the pause between tries.
+#[cfg(windows)]
+const WRITE_TRIES: u32 = 5;
+#[cfg(not(windows))]
+const WRITE_TRIES: u32 = 1;
+const WRITE_PAUSE: Duration = Duration::from_millis(100);
 /// How often a waiting Vigía looks at its settings and at whether it was replaced.
 pub const TICK: Duration = Duration::from_secs(2);
+
+/// Runs `write` up to `tries` times, with `pause` between them, and gives the last error.
+fn retrying<E>(
+    tries: u32,
+    pause: Duration,
+    sleep: &mut dyn FnMut(Duration),
+    mut write: impl FnMut() -> Result<(), E>,
+) -> Result<(), E> {
+    let mut left = tries.max(1);
+    loop {
+        left -= 1;
+        match write() {
+            Err(_) if left > 0 => sleep(pause),
+            other => return other,
+        }
+    }
+}
+
+/// `gvsd_setup::write_atomic`, tried again a few times on Windows.
+fn write_atomic(path: &Path, content: &[u8]) -> Result<(), gvsd_setup::SetupError> {
+    retrying(
+        WRITE_TRIES,
+        WRITE_PAUSE,
+        &mut |pause| std::thread::sleep(pause),
+        || gvsd_setup::write_atomic(path, content, false),
+    )
+}
 
 /// The folder of the app, where the Vigía keeps its files; the tests give one of their own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,12 +111,8 @@ impl VigiaDir {
 
     /// Saves the settings atomically; the Vigía running reads them again by itself every [`TICK`].
     pub fn save_settings(&self, settings: Settings) -> Result<(), String> {
-        gvsd_setup::write_atomic(
-            &self.path(SETTINGS_FILE),
-            settings.to_json().as_bytes(),
-            false,
-        )
-        .map_err(|error| error.to_string())
+        write_atomic(&self.path(SETTINGS_FILE), settings.to_json().as_bytes())
+            .map_err(|error| error.to_string())
     }
 
     /// What was notified; a missing or unreadable file is the empty state.
@@ -91,20 +124,36 @@ impl VigiaDir {
 
     pub fn save_notified(&self, notified: &Notified) -> Result<(), String> {
         let text = notified.to_json() + "\n";
-        gvsd_setup::write_atomic(&self.path(NOTIFIED_FILE), text.as_bytes(), false)
-            .map_err(|error| error.to_string())
+        write_atomic(&self.path(NOTIFIED_FILE), text.as_bytes()).map_err(|error| error.to_string())
     }
 
-    /// Adds a line with the time to the log, keeping its last [`LOG_LINES`]. A log that cannot be written goes to
-    /// stderr: nothing else stops for it.
+    /// Adds a line with the time to the log (appended: another Vigía writing at the same time loses nothing) and,
+    /// past [`LOG_CUT_BYTES`], keeps its last [`LOG_LINES`]. A log that cannot be written goes to stderr: nothing
+    /// else stops for it.
     pub fn log(&self, text: &str) {
+        use std::io::Write;
         let path = self.path(LOG_FILE);
-        let old = fs::read_to_string(&path).unwrap_or_default();
-        let content = with_line(&old, &format!("{} {text}", utc_stamp(SystemTime::now())));
-        if let Err(error) = gvsd_setup::write_atomic(&path, content.as_bytes(), false) {
+        let line = format!("{} {text}\n", utc_stamp(SystemTime::now()));
+        let appended = fs::create_dir_all(&self.dir)
+            .and_then(|()| OpenOptions::new().create(true).append(true).open(&path))
+            .and_then(|mut file| file.write_all(line.as_bytes()));
+        if let Err(error) = appended {
             eprintln!("gvsd-app --vigia: {text} (log: {error})");
+            return;
+        }
+        if fs::metadata(&path).is_ok_and(|meta| meta.len() > LOG_CUT_BYTES)
+            && let Ok(old) = fs::read_to_string(&path)
+        {
+            let _ = write_atomic(&path, last_lines(&old).as_bytes());
         }
     }
+}
+
+/// The last [`LOG_LINES`] of `text`.
+pub fn last_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(LOG_LINES);
+    lines[start..].join("\n") + "\n"
 }
 
 /// `old` with `line` at the end, without its first lines past [`LOG_LINES`].
@@ -116,8 +165,9 @@ pub fn with_line(old: &str, line: &str) -> String {
 
 /// The frequency of the content of the settings file, in minutes, or `None` when the Vigía is off.
 ///
-/// Off: `"enabled": false` or `"minutes": 0`. Otherwise `minutes` from [`MIN_MINUTES`] to [`MAX_MINUTES`] (more is
-/// [`MAX_MINUTES`]); no file, no `minutes` or anything unreadable is [`DEFAULT_MINUTES`]: on by default (decision 2).
+/// Off: `"enabled": false`. Otherwise `minutes` from [`MIN_MINUTES`] to [`MAX_MINUTES`] (more is [`MAX_MINUTES`]);
+/// no file, no `minutes`, `0` (it is not a frequency) or anything unreadable is [`DEFAULT_MINUTES`]: on by default
+/// (decision 2).
 pub fn minutes(text: Option<&str>) -> Option<u32> {
     let Some(settings) = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
     else {
@@ -127,7 +177,7 @@ pub fn minutes(text: Option<&str>) -> Option<u32> {
         return None;
     }
     match settings.get("minutes").and_then(serde_json::Value::as_u64) {
-        Some(0) => None,
+        Some(0) => Some(DEFAULT_MINUTES),
         Some(n) => Some(
             u32::try_from(n)
                 .unwrap_or(MAX_MINUTES)
@@ -339,6 +389,18 @@ pub fn one_round(
     before: &Notified,
     log: &mut dyn FnMut(&str),
 ) -> Notified {
+    one_round_until(source, notifier, before, log, &|| false)
+}
+
+/// [`one_round`] that looks at `stop` between Repos: once it is true the rest are skipped and `before` is kept, so a
+/// signal does not wait for the whole round.
+pub fn one_round_until(
+    source: &dyn Source,
+    notifier: &dyn Notifier,
+    before: &Notified,
+    log: &mut dyn FnMut(&str),
+    stop: &dyn Fn() -> bool,
+) -> Notified {
     let repos = match source.repos() {
         Ok(repos) => repos,
         Err(error) => {
@@ -346,16 +408,17 @@ pub fn one_round(
             return before.clone();
         }
     };
-    let inboxes: Vec<(String, Result<Inbox, String>)> = repos
-        .into_iter()
-        .map(|repo| {
-            let inbox = source.inbox(&repo);
-            if let Err(error) = &inbox {
-                log(&strings::vigia_inbox_failed(&repo, error));
-            }
-            (repo, inbox)
-        })
-        .collect();
+    let mut inboxes: Vec<(String, Result<Inbox, String>)> = Vec::new();
+    for repo in repos {
+        if stop() {
+            return before.clone();
+        }
+        let inbox = source.inbox(&repo);
+        if let Err(error) = &inbox {
+            log(&strings::vigia_inbox_failed(&repo, error));
+        }
+        inboxes.push((repo, inbox));
+    }
     let round = round(&inboxes, before);
     if let Some(notification) = &round.notification
         && let Err(error) = notifier.notify(notification)
@@ -407,7 +470,7 @@ pub fn acquire(
     token: &str,
     sleep: &mut dyn FnMut(Duration),
 ) -> io::Result<Option<Lock>> {
-    acquire_with(dir, token, sleep, &mut File::try_lock)
+    acquire_with(dir, token, sleep, &mut File::try_lock, &term::requested)
 }
 
 fn acquire_with(
@@ -415,6 +478,7 @@ fn acquire_with(
     token: &str,
     sleep: &mut dyn FnMut(Duration),
     try_lock: &mut dyn FnMut(&File) -> Result<(), TryLockError>,
+    stop: &dyn Fn() -> bool,
 ) -> io::Result<Option<Lock>> {
     fs::create_dir_all(&dir.dir)?;
     let file = OpenOptions::new()
@@ -425,7 +489,7 @@ fn acquire_with(
         .open(dir.path(LOCK_FILE))?;
     let owner = dir.path(OWNER_FILE);
     let previous = fs::read_to_string(&owner).ok();
-    gvsd_setup::write_atomic(&owner, format!("{token}\n").as_bytes(), false)
+    write_atomic(&owner, format!("{token}\n").as_bytes())
         .map_err(|error| io::Error::other(error.to_string()))?;
     loop {
         match try_lock(&file) {
@@ -437,6 +501,11 @@ fn acquire_with(
             }
         }
         if replaced(&owner, token) {
+            return Ok(None);
+        }
+        if stop() {
+            // The system asked it to end while it waited: the one that runs goes on.
+            give_back(&owner, token, previous.as_deref());
             return Ok(None);
         }
         sleep(TICK);
@@ -459,7 +528,7 @@ fn give_back(owner: &Path, token: &str, previous: Option<&str>) {
     }
     match previous {
         Some(text) => {
-            let _ = gvsd_setup::write_atomic(owner, text.as_bytes(), false);
+            let _ = write_atomic(owner, text.as_bytes());
         }
         None => {
             let _ = fs::remove_file(owner);
@@ -474,27 +543,67 @@ pub enum Stop {
     Off,
     /// A newer Vigía took the place.
     Replaced,
+    /// The system asked it to end (SIGTERM).
+    Signal,
+}
+
+/// What the loop needs from the machine: waiting, the clock and whether it was asked to end; the tests give their own.
+pub struct Env<'a> {
+    pub sleep: &'a mut dyn FnMut(Duration),
+    /// The time: the wait is measured with it, not by counting [`TICK`]s (a suspended machine does not sleep them).
+    pub clock: &'a dyn Fn() -> SystemTime,
+    pub stop: &'a dyn Fn() -> bool,
+}
+
+/// Passes to `log` the errors of the check of the version once while they are the same: without `git` in the PATH
+/// every round would write the same line.
+#[derive(Default)]
+struct OnceLogged(Option<String>);
+
+impl OnceLogged {
+    /// Runs `check` with a log that skips the error it already gave in the previous round; a round without error
+    /// forgets it.
+    fn round(&mut self, log: &mut dyn FnMut(&str), check: impl FnOnce(&mut dyn FnMut(&str))) {
+        let mut last = None;
+        check(&mut |text| {
+            if self.0.as_deref() != Some(text) {
+                log(text);
+            }
+            last = Some(text.to_string());
+        });
+        self.0 = last;
+    }
 }
 
 /// The loop: a round, then a wait of the frequency of the settings, read again every [`TICK`] (a change applies at
-/// once; off ends it), as is whether a newer Vigía took the place. `sleep` waits; the tests give one of their own.
+/// once; off ends it), as is whether a newer Vigía took the place or the system asked it to end.
 pub fn run(
     dir: &VigiaDir,
     lock: &Lock,
     source: &dyn Source,
     notifier: &dyn Notifier,
     tags: &dyn TagSource,
-    sleep: &mut dyn FnMut(Duration),
+    env: &mut Env,
 ) -> Stop {
     let mut notified = dir.load_notified();
+    let mut check_error = OnceLogged::default();
     loop {
+        if (env.stop)() {
+            return Stop::Signal;
+        }
         if lock.replaced() {
             return Stop::Replaced;
         }
         if dir.minutes().is_none() {
             return Stop::Off;
         }
-        let after = one_round(source, notifier, &notified, &mut |text| dir.log(text));
+        let after = one_round_until(
+            source,
+            notifier,
+            &notified,
+            &mut |text| dir.log(text),
+            env.stop,
+        );
         if after != notified {
             match dir.save_notified(&after) {
                 Ok(()) => notified = after,
@@ -505,28 +614,79 @@ pub fn run(
                 }
             }
         }
-        update_check::check(
-            dir,
-            tags,
-            notifier,
-            env!("CARGO_PKG_VERSION"),
-            SystemTime::now(),
-            &mut |text| dir.log(text),
-        );
-        let mut waited = Duration::ZERO;
+        if (env.stop)() {
+            return Stop::Signal;
+        }
+        check_error.round(&mut |text| dir.log(text), |log| {
+            update_check::check(
+                dir,
+                tags,
+                notifier,
+                env!("CARGO_PKG_VERSION"),
+                SystemTime::now(),
+                log,
+            );
+        });
+        let mut started = (env.clock)();
+        let mut last = started;
         loop {
             let Some(minutes) = dir.minutes() else {
                 return Stop::Off;
             };
-            if waited >= Duration::from_secs(u64::from(minutes) * 60) {
+            let wait = Duration::from_secs(u64::from(minutes) * 60);
+            let now = (env.clock)();
+            if now < last {
+                // The wall clock went back: the count starts again from here.
+                started = now;
+            }
+            last = now;
+            if now.duration_since(started).unwrap_or_default() >= wait {
                 break;
             }
-            sleep(TICK);
-            waited += TICK;
+            (env.sleep)(TICK);
+            if (env.stop)() {
+                return Stop::Signal;
+            }
             if lock.replaced() {
                 return Stop::Replaced;
             }
         }
+    }
+}
+
+/// Whether the system asked this process to end (SIGTERM or SIGINT), see [`catch`].
+#[cfg(unix)]
+mod term {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static REQUESTED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "C" {
+        fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+
+    extern "C" fn handler(_: i32) {
+        REQUESTED.store(true, Ordering::SeqCst);
+    }
+
+    /// SIGINT and SIGTERM (2 and 15 on Linux and macOS) only set a flag the loop looks at.
+    pub fn catch() {
+        for signum in [2, 15] {
+            // SAFETY: `handler` only stores in an atomic, which is allowed in a signal handler.
+            unsafe { signal(signum, handler) };
+        }
+    }
+
+    pub fn requested() -> bool {
+        REQUESTED.load(Ordering::SeqCst)
+    }
+}
+
+#[cfg(not(unix))]
+mod term {
+    pub fn catch() {}
+    pub fn requested() -> bool {
+        false
     }
 }
 
@@ -541,11 +701,16 @@ pub fn main() -> ExitCode {
         dir.log(strings::VIGIA_OFF);
         return ExitCode::SUCCESS;
     }
+    term::catch();
     let mut sleep = |duration| std::thread::sleep(duration);
     let lock = match acquire(&dir, &token(), &mut sleep) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
-            dir.log(strings::VIGIA_REPLACED);
+            dir.log(if term::requested() {
+                strings::VIGIA_SIGNAL
+            } else {
+                strings::VIGIA_REPLACED
+            });
             return ExitCode::SUCCESS;
         }
         Err(error) => {
@@ -566,11 +731,16 @@ pub fn main() -> ExitCode {
         &source,
         &Logged(&dir, SystemNotifier),
         &update_check::GitTags,
-        &mut sleep,
+        &mut Env {
+            sleep: &mut sleep,
+            clock: &SystemTime::now,
+            stop: &term::requested,
+        },
     );
     dir.log(match stop {
         Stop::Off => strings::VIGIA_OFF,
         Stop::Replaced => strings::VIGIA_REPLACED,
+        Stop::Signal => strings::VIGIA_SIGNAL,
     });
     ExitCode::SUCCESS
 }
@@ -901,7 +1071,7 @@ mod tests {
     }
 
     #[test]
-    fn the_frequency_is_five_by_default_from_one_to_sixty_and_zero_is_off() {
+    fn the_frequency_is_five_by_default_from_one_to_sixty_and_zero_is_the_default() {
         assert_eq!(minutes(None), Some(5));
         assert_eq!(minutes(Some("not json")), Some(5));
         assert_eq!(minutes(Some("{}")), Some(5));
@@ -911,7 +1081,8 @@ mod tests {
         assert_eq!(minutes(Some(r#"{"minutes": 60}"#)), Some(60));
         assert_eq!(minutes(Some(r#"{"minutes": 61}"#)), Some(60));
         assert_eq!(minutes(Some(r#"{"minutes": 99999999999}"#)), Some(60));
-        assert_eq!(minutes(Some(r#"{"minutes": 0}"#)), None);
+        // 0 is not a frequency: it neither turns the Vigía off nor is saved as another one without saying.
+        assert_eq!(minutes(Some(r#"{"minutes": 0}"#)), Some(5));
         assert_eq!(minutes(Some(r#"{"enabled": false, "minutes": 10}"#)), None);
         assert_eq!(
             minutes(Some(r#"{"enabled": true, "minutes": 10}"#)),
@@ -959,9 +1130,13 @@ mod tests {
         let running = acquire(&temp.0, "old 1", &mut |_| panic!("free"))
             .expect("io")
             .expect("the lock");
-        let broken = acquire_with(&temp.0, "new 2", &mut |_| panic!("no wait"), &mut |_| {
-            Err(TryLockError::Error(io::Error::other("lock broken")))
-        })
+        let broken = acquire_with(
+            &temp.0,
+            "new 2",
+            &mut |_| panic!("no wait"),
+            &mut |_| Err(TryLockError::Error(io::Error::other("lock broken"))),
+            &|| false,
+        )
         .expect_err("the lock fails");
         assert_eq!(broken.to_string(), "lock broken");
         assert!(!running.replaced());
@@ -973,9 +1148,13 @@ mod tests {
 
         // Without a Vigía before it, the owner file goes.
         let fresh = TempDir::new("lock-error-fresh");
-        acquire_with(&fresh.0, "new 2", &mut |_| {}, &mut |_| {
-            Err(TryLockError::Error(io::Error::other("lock broken")))
-        })
+        acquire_with(
+            &fresh.0,
+            "new 2",
+            &mut |_| {},
+            &mut |_| Err(TryLockError::Error(io::Error::other("lock broken"))),
+            &|| false,
+        )
         .expect_err("the lock fails");
         assert!(!fresh.0.path(OWNER_FILE).exists());
 
@@ -1000,14 +1179,24 @@ mod tests {
             .expect("the lock");
         let source = two_repos();
         let notifier = FakeNotifier::default();
-        let mut slept = Duration::ZERO;
-        let stop = run(dir, &lock, &source, &notifier, &NoTags, &mut |duration| {
-            slept += duration;
+        let clock = Clock::new();
+        let mut sleep = |duration| {
+            clock.advance(duration);
             // Two rounds, then off in the middle of the second wait.
-            if slept == Duration::from_secs(90) {
+            if clock.elapsed() == Duration::from_secs(90) {
                 fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
             }
-        });
+        };
+        let slept = || clock.elapsed();
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &notifier,
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| false),
+        );
+        let slept = slept();
         assert_eq!(stop, Stop::Off);
         assert_eq!(slept, Duration::from_secs(90));
         let rounds = source
@@ -1024,11 +1213,301 @@ mod tests {
         assert!(log.lines().all(|line| line.ends_with("acme/a: sin red")));
 
         fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("on");
-        let stop = run(dir, &lock, &source, &notifier, &NoTags, &mut |_| {
-            fs::write(dir.path(OWNER_FILE), "newer 2\n").expect("owner");
-        });
+        let mut sleep = |_| fs::write(dir.path(OWNER_FILE), "newer 2\n").expect("owner");
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &notifier,
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| false),
+        );
         assert_eq!(stop, Stop::Replaced);
         assert_eq!(notifier.shown.borrow().len(), 1);
+    }
+
+    /// A clock that only moves when the test says so (what the fake sleep advances).
+    struct Clock {
+        base: SystemTime,
+        passed: Cell<Duration>,
+    }
+
+    impl Clock {
+        fn new() -> Self {
+            Self {
+                base: SystemTime::now(),
+                passed: Cell::new(Duration::ZERO),
+            }
+        }
+        fn advance(&self, by: Duration) {
+            self.passed.set(self.passed.get() + by);
+        }
+        fn elapsed(&self) -> Duration {
+            self.passed.get()
+        }
+        fn back(&self, by: Duration) {
+            self.passed.set(self.passed.get() - by);
+        }
+        fn now(&self) -> SystemTime {
+            self.base + self.passed.get()
+        }
+        fn env<'a>(
+            &'a self,
+            sleep: &'a mut dyn FnMut(Duration),
+            stop: &'a dyn Fn() -> bool,
+        ) -> Env<'a> {
+            // Leaked on purpose (tests only): the field wants a reference that lives as long as `'a`.
+            Env {
+                sleep,
+                clock: Box::leak(Box::new(move || self.now())),
+                stop,
+            }
+        }
+    }
+
+    #[test]
+    fn the_wait_follows_the_clock_not_the_count_of_ticks() {
+        let temp = TempDir::new("clock");
+        let dir = &temp.0;
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 5}"#).expect("settings");
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let source = two_repos();
+        let clock = Clock::new();
+        let mut sleeps = 0;
+        let mut sleep = |_| {
+            sleeps += 1;
+            // The machine was suspended for ten minutes during the first tick.
+            clock.advance(Duration::from_secs(600));
+            if sleeps == 2 {
+                fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
+            }
+        };
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &FakeNotifier::default(),
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| false),
+        );
+        assert_eq!(stop, Stop::Off);
+        let rounds = source
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| *c == "repo list")
+            .count();
+        assert_eq!(
+            rounds, 2,
+            "the second round came after one tick, not after 150"
+        );
+    }
+
+    /// A source of tags that is not there (no `git` in the PATH).
+    struct NoGit;
+
+    impl TagSource for NoGit {
+        fn ls_remote(&self) -> Result<String, String> {
+            Err("git: not found".into())
+        }
+    }
+
+    #[test]
+    fn the_same_check_error_is_logged_once_and_again_after_a_good_round() {
+        let temp = TempDir::new("nogit");
+        let dir = &temp.0;
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("settings");
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let source = FakeSource {
+            repos: Some(vec![]),
+            ..FakeSource::default()
+        };
+        let clock = Clock::new();
+        let mut rounds = 0;
+        let mut sleep = |duration| {
+            clock.advance(duration);
+            if clock.elapsed() >= Duration::from_secs(60 * 3 - 2) {
+                fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
+            }
+            rounds += 1;
+        };
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &FakeNotifier::default(),
+            &NoGit,
+            &mut clock.env(&mut sleep, &|| false),
+        );
+        assert_eq!(stop, Stop::Off);
+        assert!(rounds > 60);
+        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
+        let errors = log.lines().filter(|l| l.contains("git: not found")).count();
+        assert_eq!(errors, 1, "{log}");
+    }
+
+    #[test]
+    fn a_wall_clock_that_goes_back_restarts_the_count() {
+        let temp = TempDir::new("clock-back");
+        let dir = &temp.0;
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("settings");
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let source = two_repos();
+        let clock = Clock::new();
+        clock.advance(Duration::from_secs(7200));
+        let mut sleeps = 0;
+        let mut sleep = |_| {
+            sleeps += 1;
+            if sleeps == 1 {
+                clock.advance(Duration::from_secs(50));
+            } else if sleeps == 2 {
+                // Back an hour: the 50 s already counted do not carry over.
+                clock.back(Duration::from_secs(3600));
+            } else {
+                clock.advance(Duration::from_secs(30));
+            }
+            if sleeps == 4 {
+                fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
+            }
+        };
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &FakeNotifier::default(),
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| false),
+        );
+        assert_eq!(stop, Stop::Off);
+        let rounds = source
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| *c == "repo list")
+            .count();
+        assert_eq!(rounds, 1, "no second round: 30 + 30 s after the jump back");
+    }
+
+    #[test]
+    fn a_signal_stops_between_repos_and_while_waiting_for_the_lock() {
+        let source = two_repos();
+        let seen = Cell::new(0);
+        let stop = || {
+            seen.set(seen.get() + 1);
+            seen.get() > 1
+        };
+        let before = Notified::default();
+        let after = one_round_until(
+            &source,
+            &FakeNotifier::default(),
+            &before,
+            &mut |_| {},
+            &stop,
+        );
+        assert_eq!(after, before);
+        let inboxes = source
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| c.starts_with("inbox"))
+            .count();
+        assert_eq!(inboxes, 1, "{:?}", source.calls.borrow());
+
+        let temp = TempDir::new("signal-lock");
+        let waited = acquire_with(
+            &temp.0,
+            "new 2",
+            &mut |_| panic!("no wait"),
+            &mut |_| Err(TryLockError::WouldBlock),
+            &|| true,
+        )
+        .expect("io");
+        assert!(waited.is_none());
+    }
+
+    #[test]
+    fn a_signal_ends_the_loop() {
+        let temp = TempDir::new("signal");
+        let dir = &temp.0;
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let clock = Clock::new();
+        let asked = Cell::new(false);
+        let mut sleep = |duration| {
+            clock.advance(duration);
+            asked.set(true);
+        };
+        let stop = run(
+            dir,
+            &lock,
+            &two_repos(),
+            &FakeNotifier::default(),
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| asked.get()),
+        );
+        assert_eq!(stop, Stop::Signal);
+    }
+
+    #[test]
+    fn a_write_is_tried_again_after_a_pause_and_gives_the_last_error() {
+        let mut pauses = Vec::new();
+        let mut calls = 0;
+        let ok = retrying(3, Duration::from_millis(7), &mut |p| pauses.push(p), || {
+            calls += 1;
+            if calls < 3 { Err("busy") } else { Ok(()) }
+        });
+        assert_eq!((ok, calls), (Ok(()), 3));
+        assert_eq!(pauses, [Duration::from_millis(7); 2]);
+        let mut calls = 0;
+        let err = retrying(2, Duration::ZERO, &mut |_| {}, || {
+            calls += 1;
+            Err::<(), _>(format!("error {calls}"))
+        });
+        assert_eq!(err, Err("error 2".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_log_is_appended_not_rewritten() {
+        use std::io::Write;
+        let temp = TempDir::new("append");
+        let dir = &temp.0;
+        dir.log("first");
+        // Another Vigía has the file open: a rewrite by rename would leave its next line in a deleted file.
+        let mut other = OpenOptions::new()
+            .append(true)
+            .open(dir.path(LOG_FILE))
+            .expect("open");
+        dir.log("second");
+        other.write_all(b"other\n").expect("write");
+        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 3, "{log}");
+        assert!(lines[0].ends_with("first") && lines[1].ends_with("second") && lines[2] == "other");
+    }
+
+    #[test]
+    fn a_log_past_its_size_is_cut_to_its_last_lines() {
+        let temp = TempDir::new("cut");
+        let dir = &temp.0;
+        let long = "x".repeat(1000);
+        let old: String = (0..LOG_LINES + 400)
+            .map(|n| format!("{n} {long}\n"))
+            .collect();
+        assert!(old.len() as u64 > LOG_CUT_BYTES);
+        fs::write(dir.path(LOG_FILE), old).expect("log");
+        dir.log("last");
+        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
+        assert_eq!(log.lines().count(), LOG_LINES);
+        assert!(log.lines().last().is_some_and(|l| l.ends_with("last")));
+        assert!(log.starts_with("401 "), "{}", &log[..10]);
     }
 
     #[test]
@@ -1050,7 +1529,10 @@ mod tests {
         let off = Settings::from_text(Some(r#"{"enabled": false, "minutes": 15}"#));
         assert_eq!((off.enabled, off.minutes), (false, 15));
         assert_eq!(Settings::from_text(Some(r#"{"minutes": 900}"#)).minutes, 60);
-        assert!(!Settings::from_text(Some(r#"{"minutes": 0}"#)).enabled);
+        assert_eq!(
+            Settings::from_text(Some(r#"{"minutes": 0}"#)),
+            Settings::default()
+        );
         assert_eq!(clamp_minutes(-3), 1);
         assert_eq!(clamp_minutes(0), 1);
         assert_eq!(clamp_minutes(61), 60);

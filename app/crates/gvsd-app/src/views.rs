@@ -9,7 +9,7 @@ use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
 use crate::model::{Action, ActionKind, DraftField, Load, Model, Screen, UpdateState};
 use crate::setup::{Mark, Row};
 use crate::strings;
-use crate::tokens::{self, Palette, Rgb, palette};
+use crate::tokens::{self, Palette, Rgb, ThemeChoice, palette};
 use crate::updater::Installed;
 
 /// The icon of «sin actualizar» (in amber).
@@ -375,10 +375,35 @@ impl Component for SettingsView {
                 })
                 .a11y_alt(strings::VIGIA_MORE_ALT),
             );
+        let mut themes = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(SPACING);
+        for choice in ThemeChoice::ALL {
+            let mut model = model;
+            themes = themes.child(button(
+                match choice {
+                    ThemeChoice::System => strings::THEME_SYSTEM,
+                    ThemeChoice::Light => strings::THEME_LIGHT,
+                    ThemeChoice::Dark => strings::THEME_DARK,
+                },
+                read.theme() == choice,
+                move || model.write().set_theme(choice),
+            ));
+        }
         rect()
             .width(Size::fill())
             .spacing(SPACING)
             .child(heading(strings::TAB_SETTINGS.to_owned(), false, false))
+            .child(line(strings::THEME_TITLE, TEXT_TITLE, palette().tinta))
+            .child(themes)
+            .maybe_child(read.save_error().map(|error| {
+                para(
+                    marked(MARK_ERROR, &strings::not_remembered(error)),
+                    TEXT,
+                    palette().peligro,
+                )
+            }))
             .child(line(strings::VIGIA_TITLE, TEXT_TITLE, palette().tinta))
             .child(para(strings::VIGIA_HELP, TEXT, palette().tinta_2))
             .child(switch)
@@ -631,7 +656,11 @@ fn event_line(event: &EventEntry) -> Rect {
         words.push(repo.clone());
     }
     if let Some(actor) = &event.actor {
-        words.push(format!("{} ({})", actor.kind.as_str(), actor.via));
+        words.push(strings::actor(
+            actor.kind.as_str(),
+            &actor.via,
+            actor.email.as_deref(),
+        ));
     }
     let outcome = if event.applied {
         strings::APPLIED.to_owned()

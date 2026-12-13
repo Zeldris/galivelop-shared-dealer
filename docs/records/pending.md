@@ -66,17 +66,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión VIG-1 (leve): el Vigía guarda cerrojo, estado y registro en `dirs::config_dir()/gvsd-app` (Roaming en Windows), no en `gvsd_home`; decidido así y apuntado en v0.3.md, falta ver si `GVSD_HOME` debe moverlos.
 - Revisión VIG-1 (leve): `gvsd_home` (`gvsd-setup/src/home.rs`) no normaliza `..` como `os.path.abspath` del CLI: con `GVSD_HOME=/a/enlace/../g` la app y el CLI resuelven carpetas distintas.
 - Revisión VIG-1 (leve): ninguna prueba corre `Source for Launcher` (`repo list` + `inbox`) contra el `gvsd` real sobre un repo de datos temporal; el test habría cazado el fallo de `--no-refresh`.
-- Revisión VIG-1 (leve): el registro `vigia.log` se reescribe entero sin cerrojo; dos Vigías a la vez pierden una línea.
-- Revisión VIG-1 (leve): en Windows `write_atomic` no reintenta el `rename` (antivirus, indexador) y `acquire` falla; el fallo del registro va a `eprintln`, que se pierde sin consola. Tampoco se ha comprobado que el instalador NSIS (VER-1) pueda sustituir `gvsd-app.exe` con el Vigía corriendo.
-- Revisión VIG-1 (leve): la espera cuenta ticks de 2 s, no reloj: tras suspender la Deck la siguiente vuelta puede tardar un intervalo entero. `repo list` y el primer `inbox` refrescan los dos (doble fetch por vuelta).
-- Revisión VIG-1 (leve): `autostart::sync` también registra en macOS (cae en la rama `.desktop`); limitar el XDG a `target_os = "linux"`.
-- Revisión VIG-1 (leve): la ventana no relee `vigia.json`: dos ventanas o una edición a mano se pisan con la copia vieja; releer antes de guardar y en `window_tick`.
-- Revisión VIG-1 (leve): `window_tick` pierde el foco ganado si hay una llamada en curso o se está fuera del Buzón, y `last_refresh` no lo mueve el refresco manual ni la carga inicial.
-- Revisión VIG-1 (leve): el temporizador de intervalo de la ventana corre fuera del Buzón y al volver puede dar un refresco doble.
-- Revisión VIG-1 (leve): `"minutes": 0` en `vigia.json` apaga el Vigía en `from_text` y el siguiente guardado cambia la frecuencia sin avisar.
+- Revisión VIG-1 (leve): no se ha comprobado que el instalador NSIS (VER-1) pueda sustituir `gvsd-app.exe` con el Vigía corriendo; el fallo del registro va a `eprintln`, que se pierde sin consola.
+- Revisión VIG-1 (leve): `repo list` y el primer `inbox` refrescan los dos (doble fetch por vuelta).
 - Revisión VIG-1 (leve): el refresco de la ventana es solo del Repo activo; el diseño `docs/design/v0.3.md` (l.44-45) no dice «todos»: aclararlo en el diseño.
-- Revisión VIG-1 (leve): `cargo run` de desarrollo registra `target/debug/gvsd-app` en el autostart.
-- VER-1 (leve): sin `git` en el PATH el Vigía apunta el mismo error en cada vuelta (~288 al día); limitarlo a uno por comprobación.
 - VER-1 (leve): `updater.rs` sale con `process::exit(0)` desde el hilo del trabajo tras lanzar el instalador; `Installed::Restarting` solo se alcanza con un instalador inyectado. El Vigía en marcha no se detiene en Windows. El `.deb` descargado no se borra de `temp_dir()`.
 - VER-1 (leve): `update.json` guarda `newest` hasta la siguiente comprobación aunque ya se haya instalado; la app compara con la versión instalada.
 - Revisión VER-1 (leve): el hijo lanzado (AppImage nueva o instalador) hereda el entorno de la imagen vieja (`APPDIR`, `LD_LIBRARY_PATH`…); en Windows no se para el Vigía antes del instalador NSIS ("archivo en uso") y los `spawn` no se esperan.
@@ -86,5 +78,15 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión VER-1 (leve): `production_functions_refuse_plain_http` solo comprueba `is_err()`; los `SHA256SUMS` de los tests son inventados, no una salida real de `tools/publish-release.sh`.
 - Revisión VER-1 (leve): `UpdateNotice` pinta con `acento` y sin icono salvo en `Failed` (`docs/marca.md`: estados con icono y texto).
 - Revisión VER-1 (nota): `SHA256SUMS` y el paquete salen de la misma Release, el hash no protege de una Release comprometida (no hay firma): dejarlo escrito en el diseño. Comprobar que `ureq` con `aws-lc-rs` no exige `cmake`/NASM en Windows.
-- Prueba VIG-1 en la Deck (leve): parar el Vigía con SIGTERM no deja línea de parada en `vigia.log`; la primera ronda con muchos Repos tarda ~2 min (un `gvsd inbox` por Repo, ~9 s) y una sola Notificación agrupa todo lo pendiente.
+- Prueba VIG-1 en la Deck (leve): la primera ronda con muchos Repos tarda ~2 min (un `gvsd inbox` por Repo, ~9 s) y una sola Notificación agrupa todo lo pendiente.
 - Para la v0.4 (2026-12-12): `MARCA-3` (interruptor de tema Sistema/Claro/Oscuro en la app) y `VIG-2` (diez leves del Vigía); ver `docs/tasks/`. Lo pidió la persona; nada de ello va en la v0.3.
+- Revisión VIG-2 (leve): la ventana no relee una frecuencia editada a mano: `reread_vigia` solo corre en `window_tick` y `watch_window` (`lib.rs`) solo lo llama si `due || changed`, con `minutes` viejo; releer por mtime en `watch_window` antes de `window_refresh_due`.
+- Revisión VIG-2 (leve): `set_theme` → `remember()` rellena `save_error` y Ajustes muestra «No se pudo recordar el Repo elegido» (`views.rs`, `strings::not_remembered`); usar un texto neutro o un error aparte para el tema.
+- Revisión VIG-2 (leve): en macOS `autostart::registered()` aún mira el `.desktop` XDG de la v0.3, `sync` ya no lo toca y `start_with` no lanza el Vigía; que `registered()` exija `uses_xdg(OS)` o borrar el archivo viejo.
+- Revisión VIG-2 (nota): el corte del registro (`vigia_run.rs`, `write_atomic` sin cerrojo) puede perder una línea con dos Vigías, y el comentario dice que no; `OnceLogged` recuerda solo el último error de la ronda (latente); `LOG_CUT_BYTES` y `LOG_LINES` independientes pueden reescribir el archivo en cada línea; `tokens::palette()` suscribe cada componente a todo el modelo.
+- VIG-2 sin probar en máquina real: SIGTERM en la Deck, reintento en Windows y el reloj tras suspender (la espera ahora usa `SystemTime`).
+- Revisión EQP-1..3 (leve): `members_change` (`ops.py`): `replay` ordena por `at`, no por la posición en `history`; con el reloj de un admin adelantado, el cambio de otro admin posterior no tiene efecto hasta pasar ese instante; poner el `at` nuevo ≥ 1 ms tras la última entrada del objetivo y del autor.
+- Revisión EQP-1..3 (leve): `ack_all` / `can_see`: quien solo tiene `sends A:B` ve en el Buzón de B items con `action: ack` que no puede acusar y `inbox --ack` se para en el primero con `not_permitted`; saltarlos o quitarles la acción.
+- Revisión EQP-1..3 (leve): `can_see` de Anuncios mira el Origen, no el suscriptor: un Miembro de fuera con `receives: [acme/gart]` no ve los Anuncios de los Repos a los que gart está suscrito; confirmar con la persona.
+- Revisión EQP-1..3 (leve): con `members/` presente pero sin entrada válida, el primer `add` sustituye el documento del autor por `[first]` y pierde su historial; añadir `first` al `history` existente.
+- Revisión EQP-1..3 (nota): `_git_email` se evalúa en cada lectura aunque no haya `members/` (cortocircuitar si `snapshot.members` está vacío); línea de `history` rota en `ops.py:~267`; un no Miembro ve un Buzón vacío sin aviso; `check` podría avisar de un primer admin que no casa con el historial de git; notas de la v0.4: clientes v0.3 ven `members/*.json` como archivo desconocido.

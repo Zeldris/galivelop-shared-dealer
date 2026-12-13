@@ -3,8 +3,9 @@ import os
 import unittest
 from unittest import mock
 
-from gvsd import datarepo, ids
+from gvsd import datarepo, ids, members
 from tests.test_cli_messages import SHORT, MessagesTestCase
+from tests.test_members import entry, member
 from tests.test_versions import recording
 
 ULID_A = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -346,6 +347,46 @@ class CheckTest(ReadTestCase):
         self.assertEqual((code, document), (0, {"ok": True, "problems": [], "stale": False}))
         code, out, err = self.run_cli("check")
         self.assertEqual((code, out, err), (0, "gvsd: check ok: no problems\n", ""))
+
+    def seed_members(self, *documents):
+        self.seed({members.path(d["email"]): d for d in documents}, mark=False)
+        self.pushed += 1
+
+    def test_without_members_nothing_changes_for_signed_or_unsigned_events(self):
+        message = self.send()["message"]
+        self.hand(message, "reply", "acme/gart", {"text": "x"}, actor="person")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_event_without_email_once_permissions_are_active(self):
+        self.send()  # sin members/ todavía: se escribe sin correo
+        self.seed_members(member("ana@example.org", entry(OLD, "ana@example.org", True)))
+        [problem] = self.problems()
+        self.assertEqual(problem["code"], "no_email")
+        self.assertIn("event", problem)
+
+    def test_event_outside_the_permissions_of_its_email(self):
+        message = self.send()["message"]
+        self.seed_members(member("ana@example.org", entry(OLD, "ana@example.org", True)),
+                          member("bob@example.net", entry(OLD, "ana@example.org", False, ["acme/gart"])))
+        by_bob = self.hand(message, "reply", "acme/gart", {"text": "ok"}, email="bob@example.net")
+        by_ana = self.hand(message, "withdraw", "acme/galivelop-grun", {}, email="bob@example.net")
+        problems = {p["event"]: p for p in self.problems() if p["code"] == "not_permitted"}
+        self.assertEqual(set(problems), {by_ana["id"]})
+        self.assertIn("no puede enviar de acme/galivelop-grun a acme/gart", problems[by_ana["id"]]["message"])
+        self.assertNotIn(by_bob["id"], problems)
+
+    def test_member_change_without_admin(self):
+        self.seed_members(member("ana@example.org", entry(OLD, "ana@example.org", True)),
+                          member("bob@example.net", entry(OLD, "bob@example.net", True)))
+        [problem] = self.problems()
+        self.assertEqual((problem["code"], problem["path"]), ("not_admin", "members/bob__at__example.net.json"))
+        self.assertIn("no era admin", problem["message"])
+
+    def test_invalid_member_file(self):
+        self.seed({"members/x.json": {"kind": "gvsd.member/1", "email": "x@y.z"}}, mark=False)
+        self.pushed += 1
+        [problem] = self.problems()
+        self.assertEqual((problem["path"], problem["code"]), ("members/x.json", "invalid"))
 
     def test_ignored_event_with_its_reason(self):
         message = self.send()["message"]
