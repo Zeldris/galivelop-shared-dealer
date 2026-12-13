@@ -243,3 +243,17 @@ class AnnouncementsFollowTheSubscriber(unittest.TestCase):
     def test_receiving_in_the_origin_or_in_an_unsubscribed_repo_does_not(self):
         self.assertFalse(self.seen_by(["acme/c"], []), "receiving in the origin is not subscribing")
         self.assertFalse(self.seen_by(["acme/gart"], []), "gart is not subscribed")
+
+
+class FirstAddKeepsHistory(unittest.TestCase):
+    def test_the_authors_old_history_is_kept_and_the_first_entry_is_added(self):
+        old = entry(T0, "someone@example.org", False, ["acme/x"])  # no es admin de sí mismo: sin efecto, pero es historial
+        snapshot = Snapshot([], {"acme/x": {}}, {"ana@example.org": member("ana@example.org", old)}, [], None,
+                            False, None)
+        outcome = {}
+        write = ops.members_change("add", "ana@example.org", "bob@example.net", outcome,
+                                   now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
+        history = write.files[members.path("ana@example.org")]["history"]
+        self.assertEqual(history[0], old, "the old entry must stay")
+        self.assertEqual((len(history), history[-1]["admin"], history[-1]["by"]), (2, True, "ana@example.org"))
+        self.assertTrue(outcome["activated"])

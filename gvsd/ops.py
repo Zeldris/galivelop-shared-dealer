@@ -318,7 +318,9 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             owners = _owners(snapshot)
             first = {"at": at, "by": author, "admin": True, "receives": [f"{o}/*" for o in owners],
                      "sends": [{"from": f"{a}/*", "to": f"{b}/*"} for a in owners for b in owners]}
-            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author, "history": [first]}
+            own = snapshot.members.get(author)  # un documento sin entrada válida no pierde su historial
+            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author,
+                                        "history": [*(own["history"] if own else []), first]}
             at = _after(at)
             outcome["activated"] = True
         else:
@@ -338,8 +340,7 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
         # `activated`: el documento del autor recién creado es el vigente si el objetivo es él mismo.
         history = list(files[team.path(target)]["history"]) if team.path(target) in files else             list(current["history"]) if current else []
         existing = timeline.at(target, at) if timeline.active else (
-            team.Permissions(True, tuple(files[team.path(author)]["history"][0]["receives"]),
-                             tuple((x["from"], x["to"]) for x in files[team.path(author)]["history"][0]["sends"]))
+            team.Permissions(True, tuple(first["receives"]), tuple((x["from"], x["to"]) for x in first["sends"]))
             if target == author else None)
         if action == "add" and existing is not None:
             if outcome["activated"]:
