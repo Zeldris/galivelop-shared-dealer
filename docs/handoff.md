@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.3-sola` (desde `claude/v0.2-pulido`, al día con `main`); va por PR a `version/0.3.0` (creada desde `main` en `87f3eb5` y subida). Camino: PR a la rama de versión → PR a `main` → etiqueta |
+| **Rama** | `claude/v0.3-release` (desde `main` en `eadcc27`, PR #19 `version/0.3.0` → `main` fusionado el 2026-12-13); sube la versión a 0.3.0 y las notas; va por PR a `main` |
 | **Fase / tarea** | **v0.3, la app trabaja sola**: diseño cerrado el 2026-12-11 (Q-77 a Q-88, todas según la recomendación) en [`docs/design/v0.3.md`](design/v0.3.md), ADR 0005 y el glosario (Vigía, Notificación). Tareas en orden: `APP-3` → `VIG-1` → `VER-1` → `MKT-1` (registros en `docs/tasks/`); ninguna empezada. Presupuesto de compactaciones: 1. `P-wffbca` aceptada (MKT-1, release v0.3.0). Abierta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx` |
 | **Último punto estable** | `main` en `87f3eb5` (PR #16): **v0.2.0 publicada** el 2026-12-11, etiqueta `v0.2.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` |
-| **Siguiente paso** | Retro de la v0.3 decidida y aplicada; test del límite de `gvsd-client` subido a 2 s (fallaba en el `pre-push`). Falta: pruebas a mano de la persona en la Deck (AppImage, Vigía, Notificación) y en Windows (NSIS `-setup.exe`, registro, foco, `reg`), más lo de la v0.2 (tema claro, fuentes en Windows); fase 3 (`reviewed.sh`), PR `version/0.3.0` → `main` con confirmación, publicar v0.3.0 (comprobar sus assets contra `RELEASE_ASSETS`) y `gvsd deliver P-wffbca --version v0.3.0 --json` |
+| **Siguiente paso** | PR de `claude/v0.3-release` a `main` con CI en verde y fusión (confirmada por la persona), etiqueta `v0.3.0` (anotada, `GVSDealer v0.3.0`), Release verde con sus assets contra `RELEASE_ASSETS`, y `gvsd deliver P-wffbca --version v0.3.0 --json`. Pruebas a mano en Windows y las de la v0.2 siguen pendientes de la persona |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
