@@ -327,6 +327,7 @@ pub fn vigia_started(pid: u32, minutes: u32) -> String {
     format!("Vigía en marcha (pid {pid}, cada {minutes} min)")
 }
 pub const VIGIA_OFF: &str = "Vigía parado: apagado en Ajustes";
+pub const VIGIA_SIGNAL: &str = "Vigía parado: el sistema pidió terminar";
 pub const VIGIA_REPLACED: &str = "Vigía parado: lo sustituye otro más nuevo";
 pub const VIGIA_NO_FOLDER: &str = "Vigía parado: el sistema no da carpeta de configuración";
 pub fn vigia_lock_failed(error: &str) -> String {

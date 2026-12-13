@@ -130,24 +130,27 @@ fn is_dev_build(program: &Path) -> bool {
 pub fn sync(enabled: bool) -> Result<(), String> {
     let program = current_program()?;
     checked_path(&program)?;
-    if enabled && is_dev_build(&program) {
-        return Ok(());
-    }
-    if !cfg!(target_os = "windows") && !uses_xdg(std::env::consts::OS) {
-        return Ok(());
-    }
     #[cfg(target_os = "windows")]
     {
+        if enabled && is_dev_build(&program) {
+            return Ok(());
+        }
         windows_run(enabled.then(|| run_value(&program)))
     }
     #[cfg(not(target_os = "windows"))]
     {
         let config = dirs::config_dir().ok_or("sin carpeta de configuración")?;
-        apply_desktop(
-            &autostart_dir(&config),
-            enabled.then_some(program.as_path()),
-        )
+        sync_xdg(enabled, &program, std::env::consts::OS, &config)
     }
+}
+
+/// The XDG registration of `program` under `config`: only on Linux (`os`), and never a development build.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn sync_xdg(enabled: bool, program: &Path, os: &str, config: &Path) -> Result<(), String> {
+    if !uses_xdg(os) || (enabled && is_dev_build(program)) {
+        return Ok(());
+    }
+    apply_desktop(&autostart_dir(config), enabled.then_some(program))
 }
 
 /// Whether the Vigía is registered at login now.
@@ -332,6 +335,22 @@ mod tests {
         )));
         assert!(!is_dev_build(Path::new("/opt/u/GVSD.AppImage")));
         assert!(!is_dev_build(Path::new("/h/target/release/gvsd-app")));
+    }
+
+    #[test]
+    fn sync_registers_only_a_real_build_on_linux() {
+        let config = temp("sync");
+        let file = autostart_dir(&config).join(DESKTOP_FILE);
+        let dev = Path::new("/h/r/app/target/debug/gvsd-app");
+        sync_xdg(true, dev, "linux", &config).unwrap();
+        assert!(!file.exists(), "a development build is not registered");
+        sync_xdg(true, Path::new("/x/app"), "macos", &config).unwrap();
+        assert!(!file.exists(), "macOS has no XDG autostart");
+        sync_xdg(true, Path::new("/x/app"), "linux", &config).unwrap();
+        assert!(file.exists());
+        sync_xdg(false, dev, "linux", &config).unwrap();
+        assert!(!file.exists(), "turning it off always removes it");
+        let _ = std::fs::remove_dir_all(&config);
     }
 
     #[test]

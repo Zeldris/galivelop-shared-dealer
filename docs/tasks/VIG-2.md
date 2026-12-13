@@ -20,7 +20,7 @@ Los diez leves de `docs/records/pending.md` (VIG-1/VER-1):
 
 ## Acceptance
 
-- [ ] Cada leve arreglado con su test y quitado de `pending.md`.
+- [x] Cada leve arreglado con su test y quitado de `pending.md`.
 
 ## Files
 
@@ -32,6 +32,8 @@ Los diez leves de `docs/records/pending.md` (VIG-1/VER-1):
 
 ## Verification
 
-—
+- `bash tools/cargo.sh fmt --all --check`, `clippy --workspace --all-targets --locked -- -D warnings`, `test --workspace --locked` y `md-links.py`: en verde.
+- Cada leve con test nuevo o ajustado (`vigia_run`, `model`, `autostart`). Rojo sin arreglo comprobado solo en el leve 2 (revirtiendo `Some(0) => None`); los demás usan API nueva (`Env`, `retrying`, `sync_xdg`) o no se han vuelto a poner en rojo a mano.
+- Sin comprobar en una máquina real: SIGTERM contra el Vigía de la Deck, el reintento en Windows.
 
 Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.
