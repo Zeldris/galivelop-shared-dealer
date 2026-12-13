@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/v0.4-equipos` (desde `main` fusionada, 2026-12-13); diseño de la v0.4 Equipos; irá por PR a `version/0.4.0` |
-| **Fase / tarea** | **v0.4, Equipos**: diseño cerrado el 2026-12-13 (Q-89 a Q-95, según la recomendación) en [`docs/design/v0.4.md`](design/v0.4.md), ADR 0006 y glosario (Miembro, Permiso). Tareas en orden: `MARCA-3` → `VIG-2` → `EQP-1` → `EQP-2` → `EQP-3` (registros en `docs/tasks/`); `MARCA-3` hecha y subida (CI verde); `VIG-2` en curso: leves 1 y 8 hechos (`f58273c`), los otros ocho en `vigia_run.rs`, `model.rs` y `views.rs` (Files ampliado) con un subagente |
+| **Fase / tarea** | **v0.4, Equipos**: diseño cerrado el 2026-12-13 (Q-89 a Q-95, según la recomendación) en [`docs/design/v0.4.md`](design/v0.4.md), ADR 0006 y glosario (Miembro, Permiso). Tareas en orden: `MARCA-3` → `VIG-2` → `EQP-1` → `EQP-2` → `EQP-3` (registros en `docs/tasks/`); `MARCA-3` hecha y subida (CI verde); `VIG-2` hecha (los diez leves, commits `f58273c`..`18c3764`; sin probar en máquina real: SIGTERM en la Deck y reintento en Windows) |
 | **Último punto estable** | `main` en `57887d0` (PR #19 y #20): **v0.3.0 publicada** el 2026-12-13, etiqueta `v0.3.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`); `P-wffbca` entregada (`gvsd deliver`, commit `9da506a`) |
-| **Siguiente paso** | Terminar `VIG-2` (leves 2-7, 9 y 10; revisar el test de `f58273c`, que no prueba que falle sin el arreglo, y correr `test --workspace`), subir, y seguir con `EQP-1`. Pendientes de la persona: pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
+| **Siguiente paso** | Subir `VIG-2`, mirar el CI y revisar el bloque (`/code-review`, la rama pasa de 1000 líneas); luego `EQP-1`. Pendientes de la persona: pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
