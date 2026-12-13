@@ -656,10 +656,6 @@ impl Model {
     pub fn go(&mut self, screen: Screen) {
         self.opening = false;
         self.screen = screen;
-        if screen == Screen::Inbox {
-            // The interval counts from the moment the Buzón is on screen, not from before it was left.
-            self.last_refresh = Instant::now();
-        }
         let idle = match screen {
             Screen::Prep => false,
             Screen::Repos => matches!(self.repos, Load::Idle),
@@ -1213,8 +1209,25 @@ mod tests {
         assert!(model.last_refresh > old, "manual refresh");
         model.screen = Screen::Messages;
         model.last_refresh = old;
+        model.inbox = Load::Idle;
         model.go(Screen::Inbox);
-        assert!(model.last_refresh > old, "back in the Buzón");
+        assert!(model.last_refresh > old, "back in the Buzón, reloaded");
+        model.screen = Screen::Messages;
+        model.last_refresh = old;
+        model.inbox = Load::Ready(Inbox {
+            kind: "gvsd.inbox/1".into(),
+            repo: "acme/gart".into(),
+            at: String::new(),
+            items: Vec::new(),
+            stale: false,
+            synced: None,
+            ack: None,
+        });
+        model.go(Screen::Inbox);
+        assert_eq!(
+            model.last_refresh, old,
+            "loaded Buzón: nothing was reloaded"
+        );
     }
 
     #[test]

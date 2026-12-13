@@ -12,7 +12,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gvsd_client::contract::Inbox;
 use gvsd_client::{CallError, Gvsd, Launcher};
@@ -389,6 +389,18 @@ pub fn one_round(
     before: &Notified,
     log: &mut dyn FnMut(&str),
 ) -> Notified {
+    one_round_until(source, notifier, before, log, &|| false)
+}
+
+/// [`one_round`] that looks at `stop` between Repos: once it is true the rest are skipped and `before` is kept, so a
+/// signal does not wait for the whole round.
+pub fn one_round_until(
+    source: &dyn Source,
+    notifier: &dyn Notifier,
+    before: &Notified,
+    log: &mut dyn FnMut(&str),
+    stop: &dyn Fn() -> bool,
+) -> Notified {
     let repos = match source.repos() {
         Ok(repos) => repos,
         Err(error) => {
@@ -396,16 +408,17 @@ pub fn one_round(
             return before.clone();
         }
     };
-    let inboxes: Vec<(String, Result<Inbox, String>)> = repos
-        .into_iter()
-        .map(|repo| {
-            let inbox = source.inbox(&repo);
-            if let Err(error) = &inbox {
-                log(&strings::vigia_inbox_failed(&repo, error));
-            }
-            (repo, inbox)
-        })
-        .collect();
+    let mut inboxes: Vec<(String, Result<Inbox, String>)> = Vec::new();
+    for repo in repos {
+        if stop() {
+            return before.clone();
+        }
+        let inbox = source.inbox(&repo);
+        if let Err(error) = &inbox {
+            log(&strings::vigia_inbox_failed(&repo, error));
+        }
+        inboxes.push((repo, inbox));
+    }
     let round = round(&inboxes, before);
     if let Some(notification) = &round.notification
         && let Err(error) = notifier.notify(notification)
@@ -457,7 +470,7 @@ pub fn acquire(
     token: &str,
     sleep: &mut dyn FnMut(Duration),
 ) -> io::Result<Option<Lock>> {
-    acquire_with(dir, token, sleep, &mut File::try_lock)
+    acquire_with(dir, token, sleep, &mut File::try_lock, &term::requested)
 }
 
 fn acquire_with(
@@ -465,6 +478,7 @@ fn acquire_with(
     token: &str,
     sleep: &mut dyn FnMut(Duration),
     try_lock: &mut dyn FnMut(&File) -> Result<(), TryLockError>,
+    stop: &dyn Fn() -> bool,
 ) -> io::Result<Option<Lock>> {
     fs::create_dir_all(&dir.dir)?;
     let file = OpenOptions::new()
@@ -487,6 +501,11 @@ fn acquire_with(
             }
         }
         if replaced(&owner, token) {
+            return Ok(None);
+        }
+        if stop() {
+            // The system asked it to end while it waited: the one that runs goes on.
+            give_back(&owner, token, previous.as_deref());
             return Ok(None);
         }
         sleep(TICK);
@@ -532,7 +551,7 @@ pub enum Stop {
 pub struct Env<'a> {
     pub sleep: &'a mut dyn FnMut(Duration),
     /// The time: the wait is measured with it, not by counting [`TICK`]s (a suspended machine does not sleep them).
-    pub clock: &'a dyn Fn() -> Instant,
+    pub clock: &'a dyn Fn() -> SystemTime,
     pub stop: &'a dyn Fn() -> bool,
 }
 
@@ -578,7 +597,13 @@ pub fn run(
         if dir.minutes().is_none() {
             return Stop::Off;
         }
-        let after = one_round(source, notifier, &notified, &mut |text| dir.log(text));
+        let after = one_round_until(
+            source,
+            notifier,
+            &notified,
+            &mut |text| dir.log(text),
+            env.stop,
+        );
         if after != notified {
             match dir.save_notified(&after) {
                 Ok(()) => notified = after,
@@ -588,6 +613,9 @@ pub fn run(
                     notified = after;
                 }
             }
+        }
+        if (env.stop)() {
+            return Stop::Signal;
         }
         check_error.round(&mut |text| dir.log(text), |log| {
             update_check::check(
@@ -599,13 +627,20 @@ pub fn run(
                 log,
             );
         });
-        let started = (env.clock)();
+        let mut started = (env.clock)();
+        let mut last = started;
         loop {
             let Some(minutes) = dir.minutes() else {
                 return Stop::Off;
             };
             let wait = Duration::from_secs(u64::from(minutes) * 60);
-            if (env.clock)().saturating_duration_since(started) >= wait {
+            let now = (env.clock)();
+            if now < last {
+                // The wall clock went back: the count starts again from here.
+                started = now;
+            }
+            last = now;
+            if now.duration_since(started).unwrap_or_default() >= wait {
                 break;
             }
             (env.sleep)(TICK);
@@ -671,7 +706,11 @@ pub fn main() -> ExitCode {
     let lock = match acquire(&dir, &token(), &mut sleep) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
-            dir.log(strings::VIGIA_REPLACED);
+            dir.log(if term::requested() {
+                strings::VIGIA_SIGNAL
+            } else {
+                strings::VIGIA_REPLACED
+            });
             return ExitCode::SUCCESS;
         }
         Err(error) => {
@@ -694,7 +733,7 @@ pub fn main() -> ExitCode {
         &update_check::GitTags,
         &mut Env {
             sleep: &mut sleep,
-            clock: &Instant::now,
+            clock: &SystemTime::now,
             stop: &term::requested,
         },
     );
@@ -1091,9 +1130,13 @@ mod tests {
         let running = acquire(&temp.0, "old 1", &mut |_| panic!("free"))
             .expect("io")
             .expect("the lock");
-        let broken = acquire_with(&temp.0, "new 2", &mut |_| panic!("no wait"), &mut |_| {
-            Err(TryLockError::Error(io::Error::other("lock broken")))
-        })
+        let broken = acquire_with(
+            &temp.0,
+            "new 2",
+            &mut |_| panic!("no wait"),
+            &mut |_| Err(TryLockError::Error(io::Error::other("lock broken"))),
+            &|| false,
+        )
         .expect_err("the lock fails");
         assert_eq!(broken.to_string(), "lock broken");
         assert!(!running.replaced());
@@ -1105,9 +1148,13 @@ mod tests {
 
         // Without a Vigía before it, the owner file goes.
         let fresh = TempDir::new("lock-error-fresh");
-        acquire_with(&fresh.0, "new 2", &mut |_| {}, &mut |_| {
-            Err(TryLockError::Error(io::Error::other("lock broken")))
-        })
+        acquire_with(
+            &fresh.0,
+            "new 2",
+            &mut |_| {},
+            &mut |_| Err(TryLockError::Error(io::Error::other("lock broken"))),
+            &|| false,
+        )
         .expect_err("the lock fails");
         assert!(!fresh.0.path(OWNER_FILE).exists());
 
@@ -1181,14 +1228,14 @@ mod tests {
 
     /// A clock that only moves when the test says so (what the fake sleep advances).
     struct Clock {
-        base: Instant,
+        base: SystemTime,
         passed: Cell<Duration>,
     }
 
     impl Clock {
         fn new() -> Self {
             Self {
-                base: Instant::now(),
+                base: SystemTime::now(),
                 passed: Cell::new(Duration::ZERO),
             }
         }
@@ -1198,7 +1245,10 @@ mod tests {
         fn elapsed(&self) -> Duration {
             self.passed.get()
         }
-        fn now(&self) -> Instant {
+        fn back(&self, by: Duration) {
+            self.passed.set(self.passed.get() - by);
+        }
+        fn now(&self) -> SystemTime {
             self.base + self.passed.get()
         }
         fn env<'a>(
@@ -1298,6 +1348,87 @@ mod tests {
         let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
         let errors = log.lines().filter(|l| l.contains("git: not found")).count();
         assert_eq!(errors, 1, "{log}");
+    }
+
+    #[test]
+    fn a_wall_clock_that_goes_back_restarts_the_count() {
+        let temp = TempDir::new("clock-back");
+        let dir = &temp.0;
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("settings");
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let source = two_repos();
+        let clock = Clock::new();
+        clock.advance(Duration::from_secs(7200));
+        let mut sleeps = 0;
+        let mut sleep = |_| {
+            sleeps += 1;
+            if sleeps == 1 {
+                clock.advance(Duration::from_secs(50));
+            } else if sleeps == 2 {
+                // Back an hour: the 50 s already counted do not carry over.
+                clock.back(Duration::from_secs(3600));
+            } else {
+                clock.advance(Duration::from_secs(30));
+            }
+            if sleeps == 4 {
+                fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
+            }
+        };
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &FakeNotifier::default(),
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| false),
+        );
+        assert_eq!(stop, Stop::Off);
+        let rounds = source
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| *c == "repo list")
+            .count();
+        assert_eq!(rounds, 1, "no second round: 30 + 30 s after the jump back");
+    }
+
+    #[test]
+    fn a_signal_stops_between_repos_and_while_waiting_for_the_lock() {
+        let source = two_repos();
+        let seen = Cell::new(0);
+        let stop = || {
+            seen.set(seen.get() + 1);
+            seen.get() > 1
+        };
+        let before = Notified::default();
+        let after = one_round_until(
+            &source,
+            &FakeNotifier::default(),
+            &before,
+            &mut |_| {},
+            &stop,
+        );
+        assert_eq!(after, before);
+        let inboxes = source
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| c.starts_with("inbox"))
+            .count();
+        assert_eq!(inboxes, 1, "{:?}", source.calls.borrow());
+
+        let temp = TempDir::new("signal-lock");
+        let waited = acquire_with(
+            &temp.0,
+            "new 2",
+            &mut |_| panic!("no wait"),
+            &mut |_| Err(TryLockError::WouldBlock),
+            &|| true,
+        )
+        .expect("io");
+        assert!(waited.is_none());
     }
 
     #[test]
