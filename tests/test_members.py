@@ -219,3 +219,27 @@ class ChangeAfterAhead(unittest.TestCase):
         self.assertEqual(history[-1]["at"], "2026-12-20T00:00:00.001Z", "the new entry must come 1 ms after the last")
         self.assertEqual(members.replay([adm, write.files[members.path("other@example.org")]])
                          .at("other@example.org", "2026-12-20T00:00:00.001Z").receives, ("acme/x",))
+
+
+class AnnouncementsFollowTheSubscriber(unittest.TestCase):
+    """Un Anuncio lo ve quien recibe en un Repo suscrito al Origen, no quien recibe en el Origen."""
+
+    def setUp(self):
+        act = {"kind": "agent", "via": "cli", "email": "adm@example.org"}
+        self.events = [ops._event(ids.new_ulid(), "01J00000000000000000000001", "created", "2026-12-13T10:00:00.000Z",
+                                  "acme/c", act, {"channel": "announcement", "title": "v1", "version": "1.0"})]
+        self.adm = member("adm@example.org", entry("2026-12-13T09:00:00.000Z", "adm@example.org", True, ["acme/*"]))
+
+    def seen_by(self, receives, subscriptions):
+        ext = member("ext@example.org", entry("2026-12-13T09:00:01.000Z", "adm@example.org", False, receives))
+        repos = {"acme/gart": {"kind": "gvsd.repo/1", "repo": "acme/gart", "subscriptions": subscriptions}}
+        snapshot = Snapshot(self.events, repos, {"adm@example.org": self.adm, "ext@example.org": ext}, [], None,
+                            False, None)
+        return bool(ops.restrict(snapshot, "ext@example.org", "2026-12-13T11:00:00.000Z").events)
+
+    def test_a_member_receiving_in_a_subscribed_repo_sees_it(self):
+        self.assertTrue(self.seen_by(["acme/gart"], ["acme/c"]), "gart is subscribed to acme/c")
+
+    def test_receiving_in_the_origin_or_in_an_unsubscribed_repo_does_not(self):
+        self.assertFalse(self.seen_by(["acme/c"], []), "receiving in the origin is not subscribing")
+        self.assertFalse(self.seen_by(["acme/gart"], []), "gart is not subscribed")

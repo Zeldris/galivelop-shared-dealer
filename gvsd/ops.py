@@ -222,6 +222,11 @@ def authorize_repo(snapshot: Snapshot, repo: str, email: EmailSource, at: str, w
                                       f"that receives or sends on {repo}")
 
 
+def _subscribers(snapshot: Snapshot, origin: str) -> list:
+    """Los Repos dados de alta que están suscritos a los Anuncios de `origin`."""
+    return [repo for repo, document in snapshot.repos.items() if origin in document.get("subscriptions", [])]
+
+
 def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     """Lo que `email` puede ver (`members.can_see`): el estado con solo los eventos de sus mensajes.
 
@@ -236,7 +241,7 @@ def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     visible = set()
     if perms is not None:
         visible = {m.id for m in core.compute(snapshot.events).messages.values()
-                   if team.can_see(perms, m.channel, m.origin, m.to)}
+                   if team.can_see(perms, m.channel, m.origin, m.to, _subscribers(snapshot, m.origin))}
     return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
 
 

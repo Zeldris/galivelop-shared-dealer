@@ -172,14 +172,15 @@ def audit(documents: Iterable[Any], events: Iterable[Any]) -> List[Problem]:
     return problems
 
 
-def can_see(perms: Permissions, channel: str, origin: str, to: Optional[str]) -> bool:
+def can_see(perms: Permissions, channel: str, origin: str, to: Optional[str],
+            subscribers: Iterable[str] = ()) -> bool:
     """Si `perms` deja ver un mensaje (lectura filtrada de la CLI, `docs/design/h3-cli.md`, «Permisos»).
 
     Peticiones y Avisos: el que recibe en su Destino, o el que puede enviar del Origen a ese Destino. Anuncios: el
-    que puede enviar desde el Repo origen o recibir en él.
+    que puede enviar desde el Repo origen o recibir en alguno de los Repos suscritos a él (`subscribers`).
     """
     if channel == "announcement":
-        return perms.can_send_from(origin) or perms.can_receive(origin)
+        return perms.can_send_from(origin) or any(perms.can_receive(repo) for repo in subscribers)
     return bool(to) and (perms.can_receive(to) or perms.can_send(origin, to))
 
 
