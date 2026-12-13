@@ -108,10 +108,34 @@ fn current_program() -> Result<PathBuf, String> {
     Ok(program(std::env::var_os("APPIMAGE").as_deref(), &exe))
 }
 
+/// Whether `os` (a value of `std::env::consts::OS`) registers with the XDG autostart: only Linux does.
+fn uses_xdg(os: &str) -> bool {
+    os == "linux"
+}
+
+/// Whether `program` is a development build (`cargo run`: a `target/debug` or `target/<triple>/debug` folder), which
+/// must not be registered at login: it would start a binary that the next `cargo clean` deletes.
+fn is_dev_build(program: &Path) -> bool {
+    let parts: Vec<_> = program.components().map(|c| c.as_os_str()).collect();
+    parts.iter().enumerate().any(|(i, part)| {
+        *part == OsStr::new("target")
+            && parts[i + 1..]
+                .iter()
+                .take(2)
+                .any(|next| *next == OsStr::new("debug"))
+    })
+}
+
 /// Registers (`enabled`) or unregisters the Vigía at login on this system.
 pub fn sync(enabled: bool) -> Result<(), String> {
     let program = current_program()?;
     checked_path(&program)?;
+    if enabled && is_dev_build(&program) {
+        return Ok(());
+    }
+    if !cfg!(target_os = "windows") && !uses_xdg(std::env::consts::OS) {
+        return Ok(());
+    }
     #[cfg(target_os = "windows")]
     {
         windows_run(enabled.then(|| run_value(&program)))
@@ -296,6 +320,18 @@ mod tests {
             spaced.contains("Exec=\"/opt/u/My Apps/GVSD.AppImage\" --vigia\n"),
             "{spaced}"
         );
+    }
+
+    #[test]
+    fn only_linux_uses_xdg_and_a_dev_build_is_not_registered() {
+        assert!(uses_xdg("linux"));
+        assert!(!uses_xdg("macos"));
+        assert!(is_dev_build(Path::new("/h/r/app/target/debug/gvsd-app")));
+        assert!(is_dev_build(Path::new(
+            "/h/r/target/x86_64-unknown-linux-gnu/debug/gvsd-app"
+        )));
+        assert!(!is_dev_build(Path::new("/opt/u/GVSD.AppImage")));
+        assert!(!is_dev_build(Path::new("/h/target/release/gvsd-app")));
     }
 
     #[test]
