@@ -13,6 +13,7 @@ use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Rep
 use crate::setup::{Preparation, Report, SharedPrepare};
 use crate::state::{AppState, StateFile};
 use crate::strings;
+use crate::tokens::ThemeChoice;
 use crate::update::{Version, newest_after};
 use crate::update_check::read_update;
 use crate::updater::{self, Installed, Installer};
@@ -296,6 +297,8 @@ pub struct Model {
     confirming: Option<(ActionKind, Instant)>,
     /// Why the last choice of Repo could not be remembered.
     save_error: Option<String>,
+    /// The theme chosen in Ajustes.
+    theme: ThemeChoice,
     next_seq: u64,
     seqs: Seqs,
     jobs: Vec<Job>,
@@ -394,6 +397,7 @@ impl Model {
             drafts: HashMap::new(),
             confirming: None,
             save_error: None,
+            theme: remembered.theme,
             next_seq: 0,
             seqs: Seqs::default(),
             jobs: Vec::new(),
@@ -819,16 +823,33 @@ impl Model {
         }
     }
 
-    /// Fixes `repo` as the Repo que actúa, remembers it and shows its Buzón.
-    pub fn choose_repo(&mut self, repo: &str) {
-        self.repo = Some(repo.to_owned());
+    /// The theme chosen in Ajustes.
+    pub fn theme(&self) -> ThemeChoice {
+        self.theme
+    }
+
+    /// Fixes the theme and remembers it: it takes effect at once.
+    pub fn set_theme(&mut self, theme: ThemeChoice) {
+        self.theme = theme;
+        self.remember();
+    }
+
+    /// Saves the Repo and the theme; why it could not is `save_error`.
+    fn remember(&mut self) {
         self.save_error = self.state_file.as_ref().and_then(|file| {
             file.save(&AppState {
-                repo: Some(repo.to_owned()),
+                repo: self.repo.clone(),
+                theme: self.theme,
             })
             .err()
             .map(|error| format!("{}: {error}", file.path().display()))
         });
+    }
+
+    /// Fixes `repo` as the Repo que actúa, remembers it and shows its Buzón.
+    pub fn choose_repo(&mut self, repo: &str) {
+        self.repo = Some(repo.to_owned());
+        self.remember();
         self.inbox_after_repos = false;
         self.inbox = Load::Idle;
         self.go(Screen::Inbox);
@@ -1141,11 +1162,31 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_is_chosen_remembered_and_kept_with_the_repo() {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-theme-{}", std::process::id()));
+        let file = StateFile::new(dir.join("state.json"));
+        let mut model = Model::load(Arc::new(Fake::default()), Some(file.clone()));
+        assert_eq!(model.theme(), ThemeChoice::System);
+        for choice in ThemeChoice::ALL.into_iter().rev() {
+            model.set_theme(choice);
+            assert_eq!(model.theme(), choice);
+            assert_eq!(file.load().theme, choice);
+        }
+        model.set_theme(ThemeChoice::Light);
+        model.choose_repo("acme/gart");
+        let reopened = Model::load(Arc::new(Fake::default()), Some(file.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(reopened.theme(), ThemeChoice::Light);
+        assert_eq!(reopened.repo(), Some("acme/gart"));
+    }
+
+    #[test]
     fn the_remembered_inbox_waits_for_repo_list() {
         let dir = std::env::temp_dir().join(format!("gvsd-app-model-{}", std::process::id()));
         let file = StateFile::new(dir.join("state.json"));
         file.save(&AppState {
             repo: Some("acme/gart".into()),
+            ..AppState::default()
         })
         .expect("save");
         let mut model = Model::load(Arc::new(Fake::default()), Some(file));

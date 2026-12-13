@@ -360,8 +360,12 @@ pub fn autostart_failed(error: &str) -> String {
     format!("No se pudo registrar el Vigía al iniciar sesión: {error}")
 }
 
-// Ajustes: the Vigía.
+// Ajustes: the theme and the Vigía.
 pub const TAB_SETTINGS: &str = "Ajustes";
+pub const THEME_TITLE: &str = "Tema";
+pub const THEME_SYSTEM: &str = "Sistema";
+pub const THEME_LIGHT: &str = "Claro";
+pub const THEME_DARK: &str = "Oscuro";
 pub const VIGIA_TITLE: &str = "Vigía";
 pub const VIGIA_HELP: &str =
     "Mira tus Buzones en segundo plano y avisa con una Notificación del sistema.";

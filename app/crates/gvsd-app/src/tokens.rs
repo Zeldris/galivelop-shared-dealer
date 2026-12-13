@@ -2,9 +2,11 @@
 //! each colour says where it comes from (Portal, GVTerm via the ADE, or this app).
 use freya::engine::prelude::{ClipOp, Paint, PaintStyle, PathBuilder, SkRect};
 use freya::prelude::{
-    Color, Fill, FillRenderContext, Platform, PreferredTheme, RenderCallback, RenderTarget,
+    Color, Fill, FillRenderContext, Platform, PreferredTheme, RenderCallback, RenderTarget, State,
     TextStyleExt, try_consume_context,
 };
+
+use crate::model::Model;
 
 /// A colour of the brand, as its red, green and blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,19 +148,40 @@ pub static LIGHT: Palette = Palette {
 #[derive(Debug, Clone, Copy)]
 pub struct SystemTheme(pub bool);
 
-/// The palette for what the system says: dark when it says nothing.
-pub fn choose(system: Option<PreferredTheme>) -> &'static Palette {
-    match system {
-        Some(PreferredTheme::Light) => &LIGHT,
-        Some(PreferredTheme::Dark) | None => &DARK,
+/// Which theme rules: the one of the system (by default) or one the person fixed in Ajustes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    /// The three choices, in the order Ajustes shows them.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+}
+
+/// The palette for what the person chose and the system says: with `System`, the system's, dark when it says nothing.
+pub fn choose(choice: ThemeChoice, system: Option<PreferredTheme>) -> &'static Palette {
+    match (choice, system) {
+        (ThemeChoice::Light, _) | (ThemeChoice::System, Some(PreferredTheme::Light)) => &LIGHT,
+        _ => &DARK,
     }
 }
 
-/// The palette of the component being rendered, which renders again when the system changes its theme. Without a
-/// [`SystemTheme`] in the context, dark.
+/// The palette of the component being rendered, which renders again when the system changes its theme or the person
+/// changes the choice. Without a [`SystemTheme`] in the context, dark; without a model, the system's.
 pub fn palette() -> &'static Palette {
     let given = try_consume_context::<SystemTheme>().is_some_and(|theme| theme.0);
-    choose(given.then(|| *Platform::get().current_window().preferred_theme.read()))
+    let choice = try_consume_context::<State<Model>>()
+        .map(|model| model.read().theme())
+        .unwrap_or_default();
+    choose(
+        choice,
+        given.then(|| *Platform::get().current_window().preferred_theme.read()),
+    )
 }
 
 /// The width of the marker of the active button, in the accent.
@@ -326,9 +349,22 @@ mod tests {
 
     #[test]
     fn the_theme_follows_the_system_and_is_dark_when_it_says_nothing() {
-        assert_eq!(choose(Some(PreferredTheme::Light)), &LIGHT);
-        assert_eq!(choose(Some(PreferredTheme::Dark)), &DARK);
-        assert_eq!(choose(None), &DARK);
+        let system = ThemeChoice::System;
+        assert_eq!(choose(system, Some(PreferredTheme::Light)), &LIGHT);
+        assert_eq!(choose(system, Some(PreferredTheme::Dark)), &DARK);
+        assert_eq!(choose(system, None), &DARK);
+    }
+
+    #[test]
+    fn a_fixed_theme_beats_the_system() {
+        for system in [
+            Some(PreferredTheme::Light),
+            Some(PreferredTheme::Dark),
+            None,
+        ] {
+            assert_eq!(choose(ThemeChoice::Light, system), &LIGHT);
+            assert_eq!(choose(ThemeChoice::Dark, system), &DARK);
+        }
     }
 
     #[test]

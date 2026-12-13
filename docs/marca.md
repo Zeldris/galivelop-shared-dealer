@@ -31,6 +31,8 @@ más anchos de la familia no sirven: ámbar (78-116, choca con «esperando»), m
 
 - La app sigue el tema del sistema; **si el sistema no da ninguno, oscuro** (como el ADE, contra la regla 1 del
   Portal: herramienta de ratos largos, en la Deck). El cambio de tema con la app abierta se aplica al momento.
+- **Interruptor en Ajustes** (MARCA-3): Sistema (por defecto, lo de arriba), Claro u Oscuro; la elección manda sobre el
+  sistema, se aplica al instante y se guarda en `state.json` (`theme`: `light` o `dark`; con Sistema no se escribe).
 - De dónde sale el tema (comprobado el 2026-12-11 en el código de `~/.cargo/registry`, versiones de `app/Cargo.lock`):
   - Windows y macOS: winit 0.30.13 (`platform_impl/windows/window.rs` y `platform_impl/macos/window_delegate.rs`,
     `theme()`).

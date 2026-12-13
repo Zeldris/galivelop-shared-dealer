@@ -1108,6 +1108,27 @@ fn the_window_follows_the_theme_of_the_system_while_it_runs() {
 }
 
 #[test]
+fn the_theme_chosen_in_ajustes_beats_the_system_at_once_and_is_remembered() {
+    let place = Place::new("theme-choice");
+    let client = Client::Ready(Arc::new(Fake::default()));
+    let mut runner = start_themed(client.clone(), &place, true);
+    assert!(painted(&runner, tokens::LIGHT.fondo) > 0);
+    click(&mut runner, strings::TAB_SETTINGS);
+    click(&mut runner, strings::THEME_DARK);
+    assert!(painted(&runner, tokens::DARK.fondo) > 0);
+    assert_eq!(painted(&runner, tokens::LIGHT.fondo), 0);
+    // Reopened, the app remembers it over the light system.
+    let mut again = start_themed(client, &place, true);
+    assert!(painted(&again, tokens::DARK.fondo) > 0);
+    assert_eq!(painted(&again, tokens::LIGHT.fondo), 0);
+    // «Sistema» gives the rule back to the system.
+    click(&mut again, strings::TAB_SETTINGS);
+    click(&mut again, strings::THEME_SYSTEM);
+    assert!(painted(&again, tokens::LIGHT.fondo) > 0);
+    assert_eq!(painted(&again, tokens::DARK.fondo), 0);
+}
+
+#[test]
 fn without_a_theme_from_the_system_it_stays_dark() {
     let place = Place::new("theme-none");
     let client = Client::Ready(Arc::new(Fake::default()));

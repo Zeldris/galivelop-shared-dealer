@@ -12,8 +12,8 @@ Un interruptor de tema dentro del panel de la app, para elegir Sistema, Claro u 
 
 ## Acceptance
 
-- [ ] Elegir Claro u Oscuro cambia la app al instante y se recuerda al reabrir; Sistema vuelve a seguir al del sistema.
-- [ ] Un test del modelo cubre las tres opciones.
+- [x] Elegir Claro u Oscuro cambia la app al instante y se recuerda al reabrir; Sistema vuelve a seguir al del sistema.
+- [x] Un test del modelo cubre las tres opciones.
 
 ## Files
 
@@ -21,10 +21,10 @@ Un interruptor de tema dentro del panel de la app, para elegir Sistema, Claro u 
 
 ## Change log
 
-—
+- `ThemeChoice` (`tokens.rs`) y `choose(choice, system)`; `AppState.theme` guardado junto al Repo (`Model::remember`, que antes solo guardaba el Repo); `palette()` lee la elección del modelo, así que todo se repinta al instante; botones Sistema/Claro/Oscuro en Ajustes.
 
 ## Verification
 
-—
+`a_fixed_theme_beats_the_system`, `the_theme_is_chosen_remembered_and_kept_with_the_repo` y `the_theme_chosen_in_ajustes_beats_the_system_at_once_and_is_remembered` (sobre un sistema claro: Oscuro, reabrir, Sistema). Falta ver la app en la Deck y que `tools/shot.sh` capture los dos temas (se apunta como pendiente de la persona).
 
 Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.
