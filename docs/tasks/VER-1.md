@@ -23,7 +23,9 @@ Fuera: actualizar sin botón; versiones previas (`a`, `b`, `rc`).
 - [ ] Tests: lectura de etiquetas (estables, orden de versiones, ninguna mayor), elección del paquete por plataforma,
       hash que no cuadra sin tocar nada, sustitución atómica de la AppImage.
 - [ ] Una 0.3 de prueba ve una versión mayor publicada y se actualiza con el botón en la Deck (AppImage) y en Windows
-      (NSIS; la persona, o apuntado como pendiente).
+      (NSIS; la persona, o apuntado como pendiente). **Aplazado (la persona, 2026-12-13):** la v0.2.0 no trae el
+      actualizador y no se publica una etiqueta solo para probar; se comprueba la primera vez que haya una versión
+      mayor que la v0.3.0 publicada.
 - [ ] El check completo en verde.
 
 ## Files
