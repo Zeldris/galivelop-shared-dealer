@@ -270,6 +270,12 @@ def _after(instant: str) -> str:
     return ids.format_instant(seconds * 1000 + int(instant[20:23]) + 1)
 
 
+def _last_at(document: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """El `at` más tardío del historial de un Miembro; `None` si no hay."""
+    instants = [e["at"] for e in (document or {}).get("history", []) if isinstance(e, dict) and isinstance(e.get("at"), str)]
+    return max(instants) if instants else None
+
+
 def _owners(snapshot: Snapshot) -> list:
     return sorted({repo.split("/", 1)[0] for repo in snapshot.repos})
 
@@ -311,6 +317,11 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             at = _after(at)
             outcome["activated"] = True
         else:
+            # `replay` ordena por `at`: con el reloj de otro admin adelantado, el cambio no puede quedar antes de lo suyo
+            for who in (target, author):
+                last = _last_at(snapshot.members.get(who))
+                if last is not None and at <= last:
+                    at = _after(last)
             now_perms = timeline.at(author, at)
             if now_perms is None or not now_perms.admin:
                 raise Refused(team.NOT_PERMITTED, f"{author} is not an admin: only an admin changes the members")

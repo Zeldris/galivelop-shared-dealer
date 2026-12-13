@@ -201,3 +201,21 @@ class HiddenAnnouncement(unittest.TestCase):
         seen, result = ops.compute_visible(snapshot, "ext@example.org", at_)
         self.assertNotIn("01J00000000000000000000001", result.messages)  # el Anuncio sigue oculto
         self.assertEqual(result.messages[mid].effective_status, everyone)
+
+
+class ChangeAfterAhead(unittest.TestCase):
+    """`replay` ordena por `at`: un cambio nuevo no puede quedar antes de lo que ya hay con un reloj atrasado."""
+
+    def test_a_change_goes_after_the_last_entry_of_the_target_and_the_author(self):
+        ahead = "2026-12-20T00:00:00.000Z"
+        adm = member("adm@example.org", entry(T0, "adm@example.org", True, ["acme/*"]))
+        other = member("other@example.org", entry(T1, "adm@example.org", True, ["acme/*"]),
+                       entry(ahead, "adm@example.org", True, ["acme/*"]))
+        snapshot = Snapshot([], {}, {"adm@example.org": adm, "other@example.org": other}, [], None, False, None)
+        outcome = {}
+        write = ops.members_change("set", "adm@example.org", "other@example.org", outcome, receives=["acme/x"],
+                                   now=lambda: T2)(snapshot)
+        history = write.files[members.path("other@example.org")]["history"]
+        self.assertEqual(history[-1]["at"], "2026-12-20T00:00:00.001Z", "the new entry must come 1 ms after the last")
+        self.assertEqual(members.replay([adm, write.files[members.path("other@example.org")]])
+                         .at("other@example.org", "2026-12-20T00:00:00.001Z").receives, ("acme/x",))
