@@ -9,9 +9,9 @@
 | Campo | Valor |
 |---|---|
 | **Rama** | `claude/v0.4-equipos` (desde `main` fusionada, 2026-12-13); diseño de la v0.4 Equipos; irá por PR a `version/0.4.0` |
-| **Fase / tarea** | **v0.3, la app trabaja sola**: diseño cerrado el 2026-12-11 (Q-77 a Q-88, todas según la recomendación) en [`docs/design/v0.3.md`](design/v0.3.md), ADR 0005 y el glosario (Vigía, Notificación). Tareas en orden: `APP-3` → `VIG-1` → `VER-1` → `MKT-1` (registros en `docs/tasks/`); ninguna empezada. Presupuesto de compactaciones: 1. `P-wffbca` aceptada (MKT-1, release v0.3.0). Abierta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx` |
+| **Fase / tarea** | **v0.4, Equipos**: diseño cerrado el 2026-12-13 (Q-89 a Q-95, según la recomendación) en [`docs/design/v0.4.md`](design/v0.4.md), ADR 0006 y glosario (Miembro, Permiso). Tareas en orden: `MARCA-3` → `VIG-2` → `EQP-1` → `EQP-2` → `EQP-3` (registros en `docs/tasks/`); ninguna empezada |
 | **Último punto estable** | `main` en `57887d0` (PR #19 y #20): **v0.3.0 publicada** el 2026-12-13, etiqueta `v0.3.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`); `P-wffbca` entregada (`gvsd deliver`, commit `9da506a`) |
-| **Siguiente paso** | v0.4 Equipos: la persona responde Q-89 a Q-95 (`questions.py answer "89. a, …"`); luego `docs/design/v0.4.md`, ADR, glosario y tareas (`MARCA-3`, `VIG-2` antes). Siguen pendientes las pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
+| **Siguiente paso** | Empezar `MARCA-3` (tras crear `version/0.4.0` desde `main`). Pendientes de la persona: pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
