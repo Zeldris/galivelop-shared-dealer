@@ -17,7 +17,7 @@ Un interruptor de tema dentro del panel de la app, para elegir Sistema, Claro u 
 
 ## Files
 
-`app/crates/gvsd-app/src/` (modelo, vista y preferencia), `docs/marca.md`, `docs/handoff.md`.
+`app/crates/gvsd-app/src/` (modelo, vista y preferencia), `app/crates/gvsd-app/tests/views.rs`, `docs/marca.md`, `docs/handoff.md`.
 
 ## Change log
 
