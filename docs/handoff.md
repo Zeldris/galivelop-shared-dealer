@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.4-equipos` (desde `main` fusionada, 2026-12-13); diseño de la v0.4 Equipos; irá por PR a `version/0.4.0` |
+| **Rama** | `claude/v0.4-cierre` (desde `main` en `f2d79bb`, 2026-12-13); sin tarea en curso |
 | **Fase / tarea** | **v0.4, Equipos**: diseño cerrado el 2026-12-13 (Q-89 a Q-95, según la recomendación) en [`docs/design/v0.4.md`](design/v0.4.md), ADR 0006 y glosario (Miembro, Permiso). Tareas en orden: `MARCA-3` → `VIG-2` → `EQP-1` → `EQP-2` → `EQP-3` (registros en `docs/tasks/`); `MARCA-3` hecha y subida (CI verde); `EQP-1` hecha (núcleo de Equipos, `gvsd/members.py`); `EQP-2` hecha (CLI de Equipos); `EQP-3` hecha en código (la app muestra `actor.email` en cada evento; filtrado y Vigía ya salen de la CLI), falta la prueba a mano con dos personas; `VIG-2` hecha (los diez leves, commits `f58273c`..`18c3764`; sin probar en máquina real: SIGTERM en la Deck y reintento en Windows) |
-| **Último punto estable** | `main` en `57887d0` (PR #19 y #20): **v0.3.0 publicada** el 2026-12-13, etiqueta `v0.3.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`); `P-wffbca` entregada (`gvsd deliver`, commit `9da506a`) |
-| **Siguiente paso** | **PR #21 fusionado en `version/0.4.0`** (`f113cb7`, CI verde, 2026-12-13). Queda cerrar la v0.4: rama `claude/v0.4-release` desde `version/0.4.0` con la versión 0.4.0 y notas (como en la v0.3), PR a `version/0.4.0` y luego PR a `main` con las tres fases. La prueba a mano de EQP-3 (dos personas, una de fuera) la hace la persona. Pendientes de la persona: pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
+| **Último punto estable** | `main` en `f2d79bb` (PR #24): **v0.4.0 fusionada** el 2026-12-13 (código, versión 0.4.0, notas en `docs/releases/v0.4.0.md`, retro decidida); **falta la etiqueta `v0.4.0` y su Release** (la persona confirma antes de etiquetar) |
+| **Siguiente paso** | Etiquetar `v0.4.0` en `main` (con confirmación de la persona) y comprobar la Release con los tres instaladores y `SHA256SUMS`; luego la v0.5: abrir `version/0.5.0`, tarea `EQP-4` (cuatro leves de `ops.py`) y la petición `P-r0td7b` (volver a vendorizar `gart` cuando `grun` corrija el namespace). Pendientes de la persona: prueba a mano de EQP-3 con dos personas, SIGTERM en la Deck y reintento en Windows (VIG-2), NSIS, registro y foco en Windows, y las de la v0.2 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
