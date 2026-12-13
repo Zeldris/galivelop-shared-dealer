@@ -10,6 +10,8 @@ CODES = frozenset({
     "unknown_repo", "unknown_message", "ambiguous_id", "not_allowed", "not_pushed", "not_in_repo", "duplicate",
     # H4 (`docs/design/h4-skills.md`): `skills install` no pisa una skill que no escribió gvsd.
     "conflict",
+    # H3 / v0.4 (`docs/design/v0.4.md`): Equipos. `not_admin` es solo un código de `check`.
+    "not_permitted", "no_email", "unknown_member",
 })
 
 

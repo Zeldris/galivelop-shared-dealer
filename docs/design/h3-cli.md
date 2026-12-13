@@ -44,6 +44,10 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   `unknown_message`, `ambiguous_id`, `not_allowed` (la transición no vale: lleva el motivo del núcleo, `wrong_repo`,
   `invalid_transition`…), `not_pushed` (Entrega que no está en el remoto), `not_in_repo` (sin `--repo` y fuera de un
   repo git con `origin`), `duplicate` (alta o Anuncio repetidos).
+- Códigos de Equipos (v0.4): `not_permitted` (con permisos activos, el correo de git no puede escribir ese evento o
+  cambiar Miembros; el mensaje dice quién y por qué), `no_email` (permisos activos y git sin `user.email`; el mensaje
+  dice `git config user.email …`), `unknown_member` (`members set|remove` de quien no es Miembro). `not_admin` es solo
+  un código de `check`.
 
 ### El Repo que actúa (por defecto)
 
@@ -144,6 +148,29 @@ si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
   `gvsd.list/1` (`kind`, `at`, `stale`, `items`), para que la app (H5) lea un contrato y no la salida de turno.
   `gvsd.repos/1` para `repo list`. Los cuatro, con el formato de gart y validados en los tests.
 - Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
+
+### Equipos (v0.4, `docs/design/v0.4.md`)
+
+| Orden | Qué hace |
+|---|---|
+| `members add <correo> [--admin] [--receives REPO…] [--sends DESDE:A…]` | alta de un Miembro (`REPO` es `owner/nombre` o `owner/*`) |
+| `members set <correo> [--admin\|--no-admin] [--receives …] [--sends …]` | cambia solo lo dado; las listas se reemplazan |
+| `members remove <correo>` | entrada `removed: true` en su historial |
+| `members list` | `{"active", "members": [{email, admin, receives, sends}]}` con lo vigente ahora |
+
+- Cada cambio añade una entrada a `history` (`at`, `by` = `user.email` de git). Solo un admin cambia Miembros
+  (`not_permitted`); no se deja un Repo de datos sin admin (`not_allowed`).
+- **El primer `members add`** de un Repo de datos sin `members/` escribe antes (un ms) al autor como admin
+  (`receives` y `sends` = `owner/*` de cada dueño de los Repos dados de alta) y luego el alta pedida, en un solo commit:
+  `replay` acepta primero al autor.
+- **Escribir:** todo evento lleva `actor.email` (`user.email` de git, en minúsculas) si hay. Con permisos activos, la
+  `op` rechaza con `members.denied` (la misma regla de `check`): sin correo, `no_email`; no Miembro o fuera de
+  permisos, `not_permitted`. Sin `members/`, nada cambia.
+- **Leer (`inbox`, `list`, `show`, `inbox --ack`; `check` no se filtra):** con permisos activos solo se ven los mensajes
+  que `members.can_see` permite al correo: Petición o Aviso, si recibe en su Destino (`receives`) o puede enviar del
+  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Repo origen o recibir en él. Lo demás se calcula
+  como si no existiera (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
+  acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
 
 ### Versiones publicadas (Q-35)
 

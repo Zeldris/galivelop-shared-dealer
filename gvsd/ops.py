@@ -7,10 +7,13 @@ pasa. Si el estado ya es el pedido, lanza `Unchanged`: no es un fallo, y no hay 
 
 from __future__ import annotations
 
+import calendar
+import dataclasses
 import re
+import time
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
-from gvsd import context, core, datarepo, ids, inbox
+from gvsd import context, core, datarepo, ids, inbox, members as team, schemas
 from gvsd.datarepo import Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
@@ -139,6 +142,171 @@ def subscribe(acting: str, target: str, remove: bool, outcome: Dict[str, Any]) -
     return op
 
 
+# --- Equipos (`docs/design/v0.4.md`) ---
+
+NO_EMAIL_HELP = ("this data repo has permissions (members/) and git gives no user.email: set it with "
+                 "`git config user.email you@example.com`")
+
+
+def _timeline(snapshot: Snapshot, at: str) -> Optional[team.Timeline]:
+    """Los permisos del Repo de datos si están activos en `at`; `None` si no (sin `members/`, o antes de la primera)."""
+    timeline = team.replay(snapshot.members.values())
+    return timeline if timeline.active and at >= timeline.since else None
+
+
+def authorize(snapshot: Snapshot, event: Mapping[str, Any], data: Optional[Mapping[str, Any]] = None,
+              origin: Optional[str] = None) -> None:
+    """Con permisos activos, rechaza (`not_permitted`, `no_email`) un evento que su correo no puede escribir.
+
+    `data` y `origin` son los del `created` del mensaje (los del propio evento si él lo es); la regla es la de
+    `members.denied`, la misma con la que `check` informa de lo ya escrito.
+    """
+    timeline = _timeline(snapshot, event["at"])
+    if timeline is None:
+        return
+    email = event["actor"].get("email")
+    if not email:
+        raise Refused(team.NO_EMAIL, NO_EMAIL_HELP)
+    perms = timeline.at(email, event["at"])
+    if perms is None:
+        raise Refused(team.NOT_PERMITTED, f"{email} is not a member of this data repo: an admin adds them with "
+                                          f"`gvsd members add {email}`")
+    reason = team.denied(perms, event, data, origin)
+    if reason:
+        raise Refused(team.NOT_PERMITTED, f"{email} is not permitted: {reason}")
+
+
+def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
+    """Lo que `email` puede ver (`members.can_see`): el estado con solo los eventos de sus mensajes.
+
+    Sin permisos activos, el mismo estado; activos y sin correo, `no_email`; un correo que no es Miembro no ve nada.
+    """
+    timeline = _timeline(snapshot, at)
+    if timeline is None:
+        return snapshot
+    if not email:
+        raise GvsdError(team.NO_EMAIL, NO_EMAIL_HELP)
+    perms = timeline.at(email, at)
+    visible = set()
+    if perms is not None:
+        visible = {m.id for m in core.compute(snapshot.events).messages.values()
+                   if team.can_see(perms, m.channel, m.origin, m.to)}
+    return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
+
+
+def parse_sends(items: Iterable[str]) -> list:
+    """`DESDE:A` -> `{"from", "to"}`; si no tiene esa forma, `usage`."""
+    pairs = []
+    for item in items:
+        origin, colon, destination = item.strip().lower().partition(":")
+        if not colon or not origin or not destination:
+            raise GvsdError("usage", f"not a send permission (expected FROM:TO, like acme/a:acme/*): {item!r}")
+        pairs.append({"from": origin, "to": destination})
+    return pairs
+
+
+def _after(instant: str) -> str:
+    """El instante un milisegundo después."""
+    seconds = calendar.timegm(time.strptime(instant[:19], "%Y-%m-%dT%H:%M:%S"))
+    return ids.format_instant(seconds * 1000 + int(instant[20:23]) + 1)
+
+
+def _owners(snapshot: Snapshot) -> list:
+    return sorted({repo.split("/", 1)[0] for repo in snapshot.repos})
+
+
+def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str, Any], *,
+                   admin: Optional[bool] = None, receives: Optional[Iterable[str]] = None,
+                   sends: Optional[Iterable[str]] = None, now: Clock = ids.now_instant) -> Op:
+    """`members add|set|remove`: una entrada más en el historial de `email`, de `by` (el correo de git de quien escribe).
+
+    Solo un admin cambia Miembros (`not_permitted`). El primer `add` de un Repo de datos sin `members/` da antes de
+    alta a `by` como admin (`owner/*` de cada dueño de los Repos dados de alta, un milisegundo antes: así `replay` la
+    acepta primero). `set` cambia solo lo que se da; `remove` deja una entrada `removed`.
+    """
+    target = team.normalize(email)
+
+    def op(snapshot: Snapshot) -> Write:
+        if not by:
+            raise GvsdError(team.NO_EMAIL, "git gives no user.email and members are changed in the name of that "
+                                           "email: set it with `git config user.email you@example.com`")
+        author = team.normalize(by)
+        at = now()
+        timeline = team.replay(snapshot.members.values())
+        files: Dict[str, Any] = {}
+        outcome.update(email=target, activated=False)
+        if not timeline.active:
+            if action != "add":
+                raise Refused("unknown_member", f"{target} is not a member: this data repo has no members yet; "
+                                                f"run `gvsd members add` first")
+            owners = _owners(snapshot)
+            first = {"at": at, "by": author, "admin": True, "receives": [f"{o}/*" for o in owners],
+                     "sends": [{"from": f"{a}/*", "to": f"{b}/*"} for a in owners for b in owners]}
+            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author, "history": [first]}
+            at = _after(at)
+            outcome["activated"] = True
+        else:
+            now_perms = timeline.at(author, at)
+            if now_perms is None or not now_perms.admin:
+                raise Refused(team.NOT_PERMITTED, f"{author} is not an admin: only an admin changes the members")
+        current = snapshot.members.get(target)
+        # `activated`: el documento del autor recién creado es el vigente si el objetivo es él mismo.
+        history = list(files[team.path(target)]["history"]) if team.path(target) in files else             list(current["history"]) if current else []
+        existing = timeline.at(target, at) if timeline.active else (
+            team.Permissions(True, tuple(files[team.path(author)]["history"][0]["receives"]),
+                             tuple((x["from"], x["to"]) for x in files[team.path(author)]["history"][0]["sends"]))
+            if target == author else None)
+        if action == "add" and existing is not None:
+            if outcome["activated"]:
+                if admin is None and receives is None and sends is None:
+                    outcome.update(action="activated", member=_member(existing))
+                    return Write(files, f"members activate {author}")
+            else:
+                raise Refused("duplicate", f"{target} is already a member: change them with `gvsd members set`")
+        if action in ("set", "remove") and existing is None:
+            raise Refused("unknown_member", f"{target} is not a member")
+        if action == "remove":
+            entry = {"at": at, "by": author, "admin": False, "receives": [], "sends": [], "removed": True}
+        else:
+            base = existing or team.Permissions()
+            entry = {"at": at, "by": author,
+                     "admin": base.admin if admin is None else admin,
+                     "receives": sorted(set(x.strip().lower() for x in receives)) if receives is not None
+                     else list(base.receives),
+                     "sends": parse_sends(sends) if sends is not None else [{"from": a, "to": b} for a, b in base.sends]}
+            if action == "set" and existing is not None and _member_of(entry) == _member(existing):
+                raise Unchanged(f"{target} already has those permissions", current)
+        if (action == "remove" or not entry["admin"]) and existing is not None and existing.admin \
+                and not _other_admin(timeline, target, at, outcome["activated"], author):
+            raise Refused("not_allowed", f"{target} is the last admin: make another member admin first")
+        history.append(entry)
+        document = {"kind": "gvsd.member/1", "email": target, "history": history}
+        problems = schemas.validate(document)
+        if problems:
+            raise GvsdError("usage", f"not valid permissions: {'; '.join(problems)}")
+        files[team.path(target)] = document
+        outcome.update(action={"add": "added", "set": "changed", "remove": "removed"}[action], member=_member_of(entry))
+        return Write(files, f"members {action} {target}")
+    return op
+
+
+def _member_of(entry: Mapping[str, Any]) -> Dict[str, Any]:
+    return {"admin": entry["admin"], "receives": list(entry["receives"]), "sends": list(entry["sends"])}
+
+
+def _member(perms: team.Permissions) -> Dict[str, Any]:
+    return {"admin": perms.admin, "receives": list(perms.receives),
+            "sends": [{"from": a, "to": b} for a, b in perms.sends]}
+
+
+def _other_admin(timeline: team.Timeline, target: str, at: str, activated: bool, author: str) -> bool:
+    """Si queda algún admin vigente distinto de `target`."""
+    if activated:
+        return author != target
+    return any(perms is not None and perms.admin
+               for who in timeline.entries if who != target for perms in [timeline.at(who, at)])
+
+
 # --- eventos de los mensajes ---
 
 class NotAllowed(Refused):
@@ -247,6 +415,7 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
         if wait is not None:
             data["wait"] = _wait(wait, snapshot)
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
+        authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)
         outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel=channel,
                        to=destination, status=result.messages[message_id].effective_status)
@@ -285,6 +454,7 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         elif reason is not None:
             data["reason"] = reason
         event = _event(event_id, found.id, kind, now(), repo, actor, data)
+        authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         result = _check(snapshot, event, versions, found, short)
         if kind == "deliver" and confirm is not None:
             data["delivery"] = dict(confirm(repo, snapshot))
@@ -319,6 +489,7 @@ def announce(acting: str, version: str, title: Optional[str], body: Optional[str
         if body is not None:
             data["body"] = body
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
+        authorize(snapshot, event)
         result = _check(snapshot, event, no_versions, None, short)
         outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel="announcement",
                        to=None, version=version, status=result.messages[message_id].effective_status)
@@ -339,8 +510,9 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
     def op(snapshot: Snapshot) -> Write:
         repo = context.resolve_repo(acting, snapshot.repos)  # el alta solo se exige si hay algo que escribir
         published = versions(snapshot)
-        before = core.compute(snapshot.events, published)
         at = now()
+        snapshot = restrict(snapshot, actor.get("email"), at)  # solo se acusa lo que se ve
+        before = core.compute(snapshot.events, published)
         document = inbox.build_inbox(before, repo, at)
         pending = [item for item in document["items"] if item["action"] == "ack"]
         if not pending:
@@ -348,6 +520,9 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         _registered(repo, snapshot)
         events = [_event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
                   for item in pending]
+        for event in events:
+            found = before.messages[event["message"]]
+            authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         after = core.compute([*snapshot.events, *events], published)
         known = {ignored.event for ignored in before.ignored}
         new = {event["id"] for event in events}

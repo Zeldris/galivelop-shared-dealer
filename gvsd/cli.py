@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import __version__, context, core, delivery, git, home as homes, ids, inbox, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, context, core, delivery, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -173,6 +173,7 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.add_argument("target", metavar="repo", help="owner/name or short name of a registered repo")
     subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
     subscribe.set_defaults(run=_run_subscribe)
+    _add_members_commands(commands)
     _add_message_commands(commands)
     _add_delivery_commands(commands)
     _add_read_commands(commands)
@@ -210,6 +211,36 @@ def _add_read_commands(commands: Any) -> None:
     check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
                                 description="Report problems of the data repo; exit 1 if there are any.")
     check.set_defaults(run=_run_check)
+
+
+def _add_members_commands(commands: Any) -> None:
+    """`members add|set|remove|list` (`docs/design/h3-cli.md`, «Equipos»)."""
+    group = commands.add_parser("members", help="the members of the data repo and their permissions",
+                                description="The members of the data repo and what each may receive and send.")
+    group_commands = group.add_subparsers(dest="subcommand", required=True, metavar="subcommand")
+    for name, help_text in (("add", "add a member (the first one turns the permissions on)"),
+                            ("set", "change the permissions of a member"),
+                            ("remove", "remove a member")):
+        command = group_commands.add_parser(name, parents=[_common(read=False)], help=help_text,
+                                            description=f"{help_text[0].upper()}{help_text[1:]}. Only an admin.")
+        command.add_argument("email", metavar="email", help="the member's git email")
+        if name != "remove":
+            if name == "add":
+                command.add_argument("--admin", action="store_true", default=None, help="the member is an admin")
+            else:
+                admin = command.add_mutually_exclusive_group()
+                admin.add_argument("--admin", dest="admin", action="store_true", default=None, help="make them admin")
+                admin.add_argument("--no-admin", dest="admin", action="store_false", help="make them not admin")
+            command.add_argument("--receives", metavar="REPO", nargs="+", action="extend",
+                                 help="repos whose requests and notices they see: owner/name or owner/*"
+                                      + (" (replaces the list)" if name == "set" else ""))
+            command.add_argument("--sends", metavar="FROM:TO", nargs="+", action="extend",
+                                 help="pairs they may send, like acme/a:acme/*"
+                                      + (" (replaces the list)" if name == "set" else ""))
+        command.set_defaults(run=_run_members_change, action=name)
+    listing = group_commands.add_parser("list", parents=[_common(read=True)], help="list the members",
+                                        description="List the members and their current permissions.")
+    listing.set_defaults(run=_run_members_list)
 
 
 def _add_message_commands(commands: Any) -> None:
@@ -428,8 +459,66 @@ def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
     return views.written_document(outcome, result), [views.written_line(outcome, result)]
 
 
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+")
+
+
+def _git_email(call: _Call) -> Optional[str]:
+    """El `user.email` de git de la carpeta (en minúsculas), o `None` si no hay o no es un correo."""
+    try:
+        result = git.run("config", "user.email", cwd=call.cwd, check=False)
+    except git.GitError:
+        return None
+    email = result.stdout.strip().lower() if result.returncode == 0 else ""
+    return email if _EMAIL.fullmatch(email) and len(email) <= 200 else None
+
+
 def _actor(call: _Call, kind: str = "agent") -> Dict[str, str]:
-    return context.actor(kind, context.resolve_via(call.options.via, call.env))
+    actor = context.actor(kind, context.resolve_via(call.options.via, call.env))
+    email = _git_email(call)
+    if email:
+        actor["email"] = email
+    return actor
+
+
+def _run_members_change(call: _Call) -> Output:
+    options = call.options
+    outcome: Dict[str, Any] = {}
+    by = _git_email(call)
+    op = ops.members_change(options.action, by, options.email, outcome, admin=getattr(options, "admin", None),
+                            receives=getattr(options, "receives", None), sends=getattr(options, "sends", None))
+    if options.action == "set" and options.admin is None and options.receives is None and options.sends is None:
+        raise GvsdError("usage", "set needs something to change: --admin, --no-admin, --receives or --sends")
+    try:
+        result = call.repo.write(op)
+    except ops.Unchanged as unchanged:
+        return {"email": outcome["email"], "action": "unchanged", "activated": False, **_written(None)}, \
+            [f"gvsd: {unchanged.message}: nothing written"]
+    document = {"email": outcome["email"], "action": outcome["action"], "activated": outcome["activated"],
+                "member": outcome["member"], **_written(result)}
+    lines = [f"gvsd: {outcome['action']} {outcome['email']} (commit {result.commit[:7]})"]
+    if outcome["activated"]:
+        lines.append(f"gvsd: permissions are now active: {by} is the first admin")
+    return document, lines
+
+
+def _run_members_list(call: _Call) -> Output:
+    snapshot = call.repo.read(refresh=not call.options.no_refresh)
+    if snapshot.stale:
+        _warn_stale(call, snapshot)
+    timeline = team.replay(snapshot.members.values())
+    at = ids.now_instant()
+    rows = []
+    for email in sorted(timeline.entries):
+        perms = timeline.at(email, at)
+        if perms is not None:
+            rows.append({"email": email, "admin": perms.admin, "receives": list(perms.receives),
+                         "sends": [{"from": a, "to": b} for a, b in perms.sends]})
+    document = views.with_stale({"active": timeline.active, "members": rows}, snapshot.stale, snapshot.synced)
+    if not timeline.active:
+        return document, ["gvsd: no members: permissions are off (run gvsd members add to turn them on)"]
+    return document, [f"{row['email']}{' (admin)' if row['admin'] else ''}  receives: "
+                      f"{', '.join(row['receives']) or '-'}  sends: "
+                      f"{', '.join(p['from'] + ':' + p['to'] for p in row['sends']) or '-'}" for row in rows]
 
 
 def _versions(call: _Call, waits: Sequence[str] = (), *, refresh: bool = True) -> ops.Versions:
@@ -523,7 +612,7 @@ def _run_announce(call: _Call) -> Output:
 
 # --- lecturas ---
 
-def _read(call: _Call) -> Tuple[Snapshot, core.Result, str]:
+def _read(call: _Call, *, filtered: bool = True) -> Tuple[Snapshot, core.Result, str]:
     """El Repo de datos y el estado que calcula el núcleo con las versiones de §Versiones publicadas.
 
     La red (`fetch`, `ls-remote`) va antes de calcular y fuera de todo candado; con `--no-refresh` no hay ninguna.
@@ -533,8 +622,11 @@ def _read(call: _Call) -> Tuple[Snapshot, core.Result, str]:
     snapshot = call.repo.read(refresh=refresh)
     if snapshot.stale:
         _warn_stale(call, snapshot)
+    at = ids.now_instant()
+    if filtered:  # lo que el correo de git puede ver; sin `members/`, todo
+        snapshot = ops.restrict(snapshot, _git_email(call), at)
     found = _versions(call, refresh=refresh)
-    return snapshot, core.compute(snapshot.events, found(snapshot)), ids.now_instant()
+    return snapshot, core.compute(snapshot.events, found(snapshot)), at
 
 
 def _warn_stale(call: _Call, snapshot: Snapshot) -> None:
@@ -570,7 +662,8 @@ def _run_inbox_ack(call: _Call) -> Output:
     found = _versions(call)
     op = ops.ack_all(acting, _actor(call), outcome, versions=found)
     snapshot = call.repo.read()
-    result = core.compute(snapshot.events, found(snapshot))  # solo para los Anuncios: un Acuse no los cambia
+    result = core.compute(ops.restrict(snapshot, _git_email(call), ids.now_instant()).events,
+                          found(snapshot))  # solo para los Anuncios: un Acuse no los cambia
     stale = snapshot.stale
     try:
         _prefetch(found)(snapshot, op)  # la red, fuera del candado; `Unchanged` sale aquí sin escribir
@@ -586,7 +679,8 @@ def _run_inbox_ack(call: _Call) -> Output:
     elif snapshot.stale:  # la escritura trajo el remoto y la lectura previa no: los Anuncios salen del clon al día
         try:
             snapshot = call.repo.read(refresh=False)
-            result = core.compute(snapshot.events, found(snapshot))
+            result = core.compute(ops.restrict(snapshot, _git_email(call), ids.now_instant()).events,
+                                  found(snapshot))
         except GvsdError as exc:  # lo escrito, escrito está: no es un error de la orden
             call.warn(f"the announcements shown may be old: {exc.message}")
     document = views.with_stale(dict(build), stale, snapshot.synced)
@@ -614,7 +708,7 @@ def _run_show(call: _Call) -> Output:
 
 
 def _run_check(call: _Call) -> Output:
-    snapshot, result, _ = _read(call)
+    snapshot, result, _ = _read(call, filtered=False)
     document = views.check_document(snapshot, result, snapshot.stale)
     if not document["ok"]:
         call.exit_code = 1

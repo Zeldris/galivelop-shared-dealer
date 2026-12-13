@@ -141,10 +141,21 @@ def audit(documents: Iterable[Any], events: Iterable[Any]) -> List[Problem]:
         if perms is None:
             problems.append(Problem(NOT_PERMITTED, f"{email} no era Miembro el {event['at']}", event=event["id"]))
             continue
-        reason = _denied(perms, event, created.get(event["message"]), origins.get(event["message"]))
+        reason = denied(perms, event, created.get(event["message"]), origins.get(event["message"]))
         if reason:
             problems.append(Problem(NOT_PERMITTED, f"{email}: {reason}", event=event["id"]))
     return problems
+
+
+def can_see(perms: Permissions, channel: str, origin: str, to: Optional[str]) -> bool:
+    """Si `perms` deja ver un mensaje (lectura filtrada de la CLI, `docs/design/h3-cli.md`, «Permisos»).
+
+    Peticiones y Avisos: el que recibe en su Destino, o el que puede enviar del Origen a ese Destino. Anuncios: el
+    que puede enviar desde el Repo origen o recibir en él.
+    """
+    if channel == "announcement":
+        return perms.can_send_from(origin) or perms.can_receive(origin)
+    return bool(to) and (perms.can_receive(to) or perms.can_send(origin, to))
 
 
 def _usable(event: Any) -> bool:
@@ -152,7 +163,7 @@ def _usable(event: Any) -> bool:
         and isinstance(event.get("actor"), dict) and isinstance(event.get("data"), dict)
 
 
-def _denied(perms: Permissions, event: Mapping[str, Any], data: Optional[Mapping[str, Any]],
+def denied(perms: Permissions, event: Mapping[str, Any], data: Optional[Mapping[str, Any]],
             origin: Optional[str]) -> Optional[str]:
     """Por qué `perms` no permite el evento; `None` si lo permite o no se puede saber (no hay `created`)."""
     repo = event["repo"]

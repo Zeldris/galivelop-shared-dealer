@@ -358,16 +358,16 @@ class CheckTest(ReadTestCase):
         self.assertEqual(self.check()[0], 0)
 
     def test_event_without_email_once_permissions_are_active(self):
+        self.send()  # sin members/ todavía: se escribe sin correo
         self.seed_members(member("ana@example.org", entry(OLD, "ana@example.org", True)))
-        self.send()
         [problem] = self.problems()
         self.assertEqual(problem["code"], "no_email")
         self.assertIn("event", problem)
 
     def test_event_outside_the_permissions_of_its_email(self):
+        message = self.send()["message"]
         self.seed_members(member("ana@example.org", entry(OLD, "ana@example.org", True)),
                           member("bob@example.net", entry(OLD, "ana@example.org", False, ["acme/gart"])))
-        message = self.send()["message"]
         by_bob = self.hand(message, "reply", "acme/gart", {"text": "ok"}, email="bob@example.net")
         by_ana = self.hand(message, "withdraw", "acme/galivelop-grun", {}, email="bob@example.net")
         problems = {p["event"]: p for p in self.problems() if p["code"] == "not_permitted"}
