@@ -656,7 +656,11 @@ fn event_line(event: &EventEntry) -> Rect {
         words.push(repo.clone());
     }
     if let Some(actor) = &event.actor {
-        words.push(format!("{} ({})", actor.kind.as_str(), actor.via));
+        words.push(strings::actor(
+            actor.kind.as_str(),
+            &actor.via,
+            actor.email.as_deref(),
+        ));
     }
     let outcome = if event.applied {
         strings::APPLIED.to_owned()

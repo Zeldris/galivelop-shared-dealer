@@ -146,6 +146,14 @@ pub fn wait(repo: &str, version: &str, met: bool) -> String {
     format!("{repo} ≥ {version}: {state}")
 }
 
+/// Who wrote an event: the person's email (if the event has one) and how.
+pub fn actor(kind: &str, via: &str, email: Option<&str>) -> String {
+    match email {
+        Some(email) => format!("{email} · {kind} ({via})"),
+        None => format!("{kind} ({via})"),
+    }
+}
+
 // Errors.
 pub fn error_code(code: &str) -> String {
     format!("Error {code}")
@@ -402,4 +410,18 @@ pub fn update_available(version: &str) -> String {
 /// When the download or its check failed; nothing was changed.
 pub fn update_failed(error: &str) -> String {
     format!("No se pudo actualizar (no se ha cambiado nada): {error}")
+}
+
+#[cfg(test)]
+mod actor_tests {
+    use super::actor;
+
+    #[test]
+    fn the_actor_shows_the_email_when_the_event_has_one() {
+        assert_eq!(
+            actor("human", "cli", Some("ana@example.org")),
+            "ana@example.org · human (cli)"
+        );
+        assert_eq!(actor("agent", "gvsd-app", None), "agent (gvsd-app)");
+    }
 }
