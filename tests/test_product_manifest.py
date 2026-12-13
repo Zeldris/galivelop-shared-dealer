@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Release v0.3.0, la última publicada: los nombres que el empaquetado de Tauri da a los archivos.
-RELEASE_ASSETS = ["gvsd-app_0.3.0_amd64.deb", "gvsd-app_0.3.0_x64-setup.exe", "gvsd-app_0.3.0_x86_64.AppImage",
+# Release v0.4.0, la última publicada: los nombres que el empaquetado de Tauri da a los archivos.
+RELEASE_ASSETS = ["gvsd-app_0.4.0_amd64.deb", "gvsd-app_0.4.0_x64-setup.exe", "gvsd-app_0.4.0_x86_64.AppImage",
                   "SHA256SUMS"]
 
 

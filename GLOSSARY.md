@@ -91,3 +91,15 @@ _Avoid_: demonio, servicio, segundo plano
 La ventana del sistema operativo que enseña la app (el Vigía) cuando un mensaje entra en el Buzón o cambia lo que
 pide, o cuando hay una versión nueva de la app. No es un mensaje: no se guarda en el Repo de datos.
 _Avoid_: aviso, alerta
+
+## Equipos
+
+**Miembro**:
+La persona, identificada por su correo de git, que puede usar el Repo de datos compartido. Su archivo en
+`members/` dice qué Permisos tiene y si es administrador.
+_Avoid_: usuario, cuenta
+
+**Permiso**:
+Lo que el correo de un Miembro puede recibir (Repos cuyas Peticiones y Avisos ve) y enviar (de qué Repo a cuál). Lo
+aplica `gvsd`; no es seguridad: quien tiene el repo lo lee entero.
+_Avoid_: rol, acceso

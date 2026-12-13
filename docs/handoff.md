@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.3-release` (desde `main` en `eadcc27`, PR #19 `version/0.3.0` → `main` fusionado el 2026-12-13); sube la versión a 0.3.0 y las notas; va por PR a `main` |
-| **Fase / tarea** | **v0.3, la app trabaja sola**: diseño cerrado el 2026-12-11 (Q-77 a Q-88, todas según la recomendación) en [`docs/design/v0.3.md`](design/v0.3.md), ADR 0005 y el glosario (Vigía, Notificación). Tareas en orden: `APP-3` → `VIG-1` → `VER-1` → `MKT-1` (registros en `docs/tasks/`); ninguna empezada. Presupuesto de compactaciones: 1. `P-wffbca` aceptada (MKT-1, release v0.3.0). Abierta: **P-xva4sd** (a `gw`). `P-r0td7b` aceptada: copiar `gart/` cuando entregue `P-1xkevx` |
-| **Último punto estable** | `main` en `87f3eb5` (PR #16): **v0.2.0 publicada** el 2026-12-11, etiqueta `v0.2.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` |
-| **Siguiente paso** | PR de `claude/v0.3-release` a `main` con CI en verde y fusión (confirmada por la persona), etiqueta `v0.3.0` (anotada, `GVSDealer v0.3.0`), Release verde con sus assets contra `RELEASE_ASSETS`, y `gvsd deliver P-wffbca --version v0.3.0 --json`. Pruebas a mano en Windows y las de la v0.2 siguen pendientes de la persona |
+| **Rama** | `claude/v0.4-equipos` (desde `main` fusionada, 2026-12-13); diseño de la v0.4 Equipos; irá por PR a `version/0.4.0` |
+| **Fase / tarea** | **v0.4, Equipos**: diseño cerrado el 2026-12-13 (Q-89 a Q-95, según la recomendación) en [`docs/design/v0.4.md`](design/v0.4.md), ADR 0006 y glosario (Miembro, Permiso). Tareas en orden: `MARCA-3` → `VIG-2` → `EQP-1` → `EQP-2` → `EQP-3` (registros en `docs/tasks/`); `MARCA-3` hecha y subida (CI verde); `EQP-1` hecha (núcleo de Equipos, `gvsd/members.py`); `EQP-2` hecha (CLI de Equipos); `EQP-3` hecha en código (la app muestra `actor.email` en cada evento; filtrado y Vigía ya salen de la CLI), falta la prueba a mano con dos personas; `VIG-2` hecha (los diez leves, commits `f58273c`..`18c3764`; sin probar en máquina real: SIGTERM en la Deck y reintento en Windows) |
+| **Último punto estable** | `main` en `57887d0` (PR #19 y #20): **v0.3.0 publicada** el 2026-12-13, etiqueta `v0.3.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`); `P-wffbca` entregada (`gvsd deliver`, commit `9da506a`) |
+| **Siguiente paso** | **PR #21 fusionado en `version/0.4.0`** (`f113cb7`, CI verde, 2026-12-13). Queda cerrar la v0.4: rama `claude/v0.4-release` desde `version/0.4.0` con la versión 0.4.0 y notas (como en la v0.3), PR a `version/0.4.0` y luego PR a `main` con las tres fases. La prueba a mano de EQP-3 (dos personas, una de fuera) la hace la persona. Pendientes de la persona: pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación

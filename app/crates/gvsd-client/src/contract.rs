@@ -308,6 +308,9 @@ pub struct EventEntry {
 pub struct Actor {
     pub kind: ActorKind,
     pub via: String,
+    /// The git `user.email` of whoever wrote the event (v0.4); absent in older events.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 /// What `init --json` prints (no `kind` and no schema: it is the document of `gvsd/cli.py` `init`).

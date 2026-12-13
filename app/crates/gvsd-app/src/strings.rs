@@ -146,6 +146,14 @@ pub fn wait(repo: &str, version: &str, met: bool) -> String {
     format!("{repo} ≥ {version}: {state}")
 }
 
+/// Who wrote an event: the person's email (if the event has one) and how.
+pub fn actor(kind: &str, via: &str, email: Option<&str>) -> String {
+    match email {
+        Some(email) => format!("{email} · {kind} ({via})"),
+        None => format!("{kind} ({via})"),
+    }
+}
+
 // Errors.
 pub fn error_code(code: &str) -> String {
     format!("Error {code}")
@@ -327,6 +335,7 @@ pub fn vigia_started(pid: u32, minutes: u32) -> String {
     format!("Vigía en marcha (pid {pid}, cada {minutes} min)")
 }
 pub const VIGIA_OFF: &str = "Vigía parado: apagado en Ajustes";
+pub const VIGIA_SIGNAL: &str = "Vigía parado: el sistema pidió terminar";
 pub const VIGIA_REPLACED: &str = "Vigía parado: lo sustituye otro más nuevo";
 pub const VIGIA_NO_FOLDER: &str = "Vigía parado: el sistema no da carpeta de configuración";
 pub fn vigia_lock_failed(error: &str) -> String {
@@ -360,8 +369,12 @@ pub fn autostart_failed(error: &str) -> String {
     format!("No se pudo registrar el Vigía al iniciar sesión: {error}")
 }
 
-// Ajustes: the Vigía.
+// Ajustes: the theme and the Vigía.
 pub const TAB_SETTINGS: &str = "Ajustes";
+pub const THEME_TITLE: &str = "Tema";
+pub const THEME_SYSTEM: &str = "Sistema";
+pub const THEME_LIGHT: &str = "Claro";
+pub const THEME_DARK: &str = "Oscuro";
 pub const VIGIA_TITLE: &str = "Vigía";
 pub const VIGIA_HELP: &str =
     "Mira tus Buzones en segundo plano y avisa con una Notificación del sistema.";
@@ -397,4 +410,18 @@ pub fn update_available(version: &str) -> String {
 /// When the download or its check failed; nothing was changed.
 pub fn update_failed(error: &str) -> String {
     format!("No se pudo actualizar (no se ha cambiado nada): {error}")
+}
+
+#[cfg(test)]
+mod actor_tests {
+    use super::actor;
+
+    #[test]
+    fn the_actor_shows_the_email_when_the_event_has_one() {
+        assert_eq!(
+            actor("human", "cli", Some("ana@example.org")),
+            "ana@example.org · human (cli)"
+        );
+        assert_eq!(actor("agent", "gvsd-app", None), "agent (gvsd-app)");
+    }
 }

@@ -81,7 +81,7 @@ def announcement(repo, version):
 def snapshot(events, repos=("acme/gart", "acme/grun")):
     documents = {repo: {"kind": "gvsd.repo/1", "repo": repo, "short": repo.split("/")[1], "added": AT,
                         "subscriptions": []} for repo in repos}
-    return Snapshot(events, documents, [], None, False, None)
+    return Snapshot(events, documents, {}, [], None, False, None)
 
 
 class TagsTestCase(base.DataRepoTestCase):

@@ -162,3 +162,13 @@ fn the_refusal_reads_with_its_code_and_reason() {
     assert_eq!(answer.error.reason.as_deref(), Some("wrong_repo"));
     assert!(answer.error.message.contains("(wrong_repo)"));
 }
+
+#[test]
+fn the_actor_email_is_optional() {
+    use gvsd_client::contract::Actor;
+    let with: Actor =
+        serde_json::from_str(r#"{"kind":"human","via":"cli","email":"ana@example.org"}"#).unwrap();
+    assert_eq!(with.email.as_deref(), Some("ana@example.org"));
+    let without: Actor = serde_json::from_str(r#"{"kind":"agent","via":"gvsd-app"}"#).unwrap();
+    assert_eq!(without.email, None);
+}
