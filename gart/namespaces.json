@@ -57,6 +57,13 @@
       },
       "repo": "galivelop-voice-generator"
     },
+    "gvsd": {
+      "description": {
+        "en": "Messages between repos: requests, notices, inbox and delivery (GVSDealer).",
+        "es": "Mensajes entre repos: peticiones, avisos, buzón y entrega (GVSDealer)."
+      },
+      "repo": "galivelop-shared-dealer"
+    },
     "gworld": {
       "description": {
         "en": "Worlds: pack, map, state and check of the narration.",
