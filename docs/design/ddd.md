@@ -101,8 +101,8 @@ gvsd-data/
   se rehace entera sobre el estado nuevo ([ADR 0004](../adr/0004-escritura-solo-en-el-remoto.md)). La lectura
   refresca el clon local y, sin red, lo lee marcado como no actualizado. Detalle en
   [`h2-repo-datos.md`](h2-repo-datos.md).
-- **Esquemas:** namespace `gvsd` en galivelop-artifacts, con su validador vendorizado; hasta que llegue, esquemas
-  locales con el mismo formato (Q-15). Pedir el alta es una Petición a gart.
+- **Esquemas:** namespace `gvsd` en galivelop-artifacts (Q-15; dado de alta con la Petición P-d0qbrn), con su
+  validador vendorizado; los esquemas están en `gvsd/schemas/`.
 
 ## 4. Piezas
 

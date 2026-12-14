@@ -1,8 +1,12 @@
 import copy
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from gart import SchemaError
 from gvsd import ids, schemas
 
 U1 = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -106,6 +110,14 @@ class SchemasTest(unittest.TestCase):
         self.rejects({"kind": "gvsd.data/1"}, 'missing required property "created"')
         self.rejects(dict(mark, created="2026-12-05"), "does not match the expected format")
         self.rejects(dict(mark, extra=1), 'unknown property "extra"')
+
+    def test_foreign_namespace_in_folder_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(shutil.copytree(schemas.FOLDER, Path(tmp) / "schemas"))
+            (folder / "grun.nope.0.schema.json").write_text('{"$id": "grun.nope/0"}', encoding="utf-8")
+            with mock.patch.object(schemas, "FOLDER", folder), mock.patch.object(schemas, "_registry", None):
+                with self.assertRaisesRegex(SchemaError, "not to the owner 'gvsd'"):
+                    schemas.registry()
 
     def test_kind(self):
         doc = copy.deepcopy(VALID["ack"])

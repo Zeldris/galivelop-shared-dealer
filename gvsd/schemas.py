@@ -1,4 +1,4 @@
-"""Los esquemas locales de GVSDealer (`gvsd/schemas/`) y su validación con el validador de gart vendorizado."""
+"""Los esquemas de GVSDealer (`gvsd/schemas/`, namespace `gvsd` de gart) y su validación con el gart vendorizado."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ _registry: Registry | None = None
 def registry() -> Registry:
     global _registry
     if _registry is None:
-        _registry = Registry(FOLDER)
+        _registry = Registry(FOLDER, owner="gvsd")
     return _registry
 
 

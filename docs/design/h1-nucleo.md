@@ -23,8 +23,9 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
 - Cada documento declara su tipo en el campo `kind` (`"kind": "gvsd.event/1"`), como en gart.
 - Se validan con el validador de gart **vendorizado** con `gart vendor` (copia de solo lectura con su `VENDOR.json` y
   su test de sha256; ADR 0002 y 0014 de gart), no con uno propio. La copia va en `gart/`, en la raíz, porque
-  gart se importa a sí mismo como `gart`. El alta del namespace `gvsd` en gart es una Petición
-  de H4; hasta entonces los esquemas viven aquí.
+  gart se importa a sí mismo como `gart`. El namespace `gvsd` está dado de alta en gart
+  (P-d0qbrn) y los esquemas se cargan con `Registry(<carpeta>, owner="gvsd")`: un esquema de otro namespace en la
+  carpeta es un error.
 
 ## Identificadores (por defecto)
 

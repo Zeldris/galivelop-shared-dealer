@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.event/1",
-  "$comment": "Evento de un mensaje de GVSDealer: un archivo del Registro de eventos, inmutable, que se añade y no se edita. data depende de event. Vive aquí hasta el alta del namespace gvsd en gart.",
+  "$comment": "Evento de un mensaje de GVSDealer: un archivo del Registro de eventos, inmutable, que se añade y no se edita. data depende de event.",
   "type": "object",
   "required": [
     "kind",
