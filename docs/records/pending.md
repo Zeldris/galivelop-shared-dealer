@@ -52,7 +52,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 bloque 2 (leve): `tools/shot.sh` `close_app`, `xdotool windowclose` dentro de `while read` sin `</dev/null`.
 - H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
 - H6 bloque 2 (observación): `setup.rs` `report(facts)` lee `PATH` del proceso; un `bin_found` en `Facts` lo dejaría puro.
-- P-d0qbrn (cerrada): tras `gart vendor`, cargar `gvsd/schemas/` con `Registry(folder, owner='gvsd')` y quitarles lo de «provisionales».
 - H6 cierre (leve): `appimage.rs` `clean_appimage_env`, en una lista con alguna entrada de la imagen se quitan también las entradas vacías del usuario; quitar solo la que añade `AppRun` o decirlo en la doc.
 - H6 cierre (observación): `gvsd-app --check-child-env` solo prueba el entorno heredado (`python3 -c pass`), no el hijo real con su `PYTHONPATH` y `gvsd`; podría lanzar `python3 -m gvsd --version` con `resources_dir`.
 - H6 cierre (observación): `release.yml` `paths` incluye `gvsd-app/src/main.rs`, pero no el resto de `gvsd-app/src/**` ni `gvsd-client/src/**`.
