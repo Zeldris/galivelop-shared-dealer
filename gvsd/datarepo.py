@@ -262,6 +262,7 @@ class DataRepo:
 
     def _push(self, commit: str, base: Optional[str]) -> bool:
         """`True` si el remoto tiene el commit; `False` si se rechazó porque el remoto avanzó; si no, `network`."""
+        self._check_push_target()
         refused = ""
         try:
             result = self._git("push", "--porcelain", "origin", f"HEAD:refs/heads/{self._branch()}", check=False,
@@ -287,6 +288,24 @@ class DataRepo:
                 return False
         raise GvsdError("network", f"cannot push to the data repo and cannot tell whether the push arrived: the remote "
                                    f"state is unknown, read it again before retrying: {detail}")
+
+    def _check_push_target(self) -> None:
+        """Cada URL de push de `origin` es el Repo de datos de la URL de fetch, la que se comprobó que es privada.
+
+        `url.<x>.pushInsteadOf` y `remote.origin.pushurl` (de cualquier configuración de git, también la global)
+        cambian solo el push: sin esto, el Repo de datos podría ir a otro owner sin que lo vea `privacy`.
+        """
+        fetch = self._git("remote", "get-url", "origin", check=False)
+        pushes = self._git("remote", "get-url", "--push", "--all", "origin", check=False)
+        if fetch.returncode != 0 or pushes.returncode != 0:
+            raise GvsdError("git", f"the clone {self.clone} has no origin: nothing pushed")
+        target = fetch.stdout.strip()
+        urls = [url for url in pushes.stdout.splitlines() if url.strip()]
+        if not urls or any(not privacy.same_repo(url.strip(), target) for url in urls):
+            raise GvsdError("privacy_unknown", f"the clone {self.clone} would push the data repo somewhere else than "
+                                               f"{self.remote} (a url.*.pushInsteadOf or remote.origin.pushurl in "
+                                               f"the git config; see git remote get-url --push --all origin there): "
+                                               f"nothing pushed")
 
     def _checked(self, write: Any, tree: Mapping[str, str], snapshot: Snapshot) -> Write:
         """Lo que devolvió `op`, comprobado contra las reglas de escritura; si no, `bad_write`."""
@@ -548,7 +567,7 @@ class DataRepo:
         folder = clone / ".git"
         try:
             for found in [*folder.glob("*.lock"), *folder.glob("refs/**/*.lock")]:
-                found.unlink()
+                found.unlink(missing_ok=True)  # otro proceso pudo borrarlo entre el glob y aquí
         except OSError as exc:
             raise GvsdError("git", f"cannot remove a stale lock in {folder}: {exc}") from exc
 

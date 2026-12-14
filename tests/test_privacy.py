@@ -186,3 +186,20 @@ class HttpStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameRepoTest(unittest.TestCase):
+    def test_same_repo(self):
+        same = [("/x/data.git", "/x/data.git"),
+                ("https://github.com/Zeldris/gvsd-data", "git@github.com:zeldris/gvsd-data.git"),
+                ("ssh://git@ssh.github.com/zeldris/gvsd-data.git", "https://github.com/zeldris/GVSD-data/")]
+        different = [("/x/data.git", "/x/other.git"),
+                     ("https://github.com/zeldris/gvsd-data", "git@github.com:someone/gvsd-data.git"),
+                     ("https://github.com/zeldris/gvsd-data", "https://gitlab.com/zeldris/gvsd-data"),
+                     ("https://example.com/zeldris/gvsd-data", "https://example.com/zeldris/gvsd-data.git")]
+        for first, second in same:
+            with self.subTest(first=first, second=second):
+                self.assertTrue(privacy.same_repo(first, second))
+        for first, second in different:
+            with self.subTest(first=first, second=second):
+                self.assertFalse(privacy.same_repo(first, second))

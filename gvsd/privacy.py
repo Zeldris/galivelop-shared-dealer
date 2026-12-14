@@ -81,6 +81,15 @@ def github_repo(remote: str) -> tuple[str, str] | None:
     return owner, name
 
 
+def same_repo(first: str, second: str) -> bool:
+    """Si dos URL nombran el mismo repositorio: iguales, o de GitHub con el mismo `owner/nombre` (sin mayúsculas)."""
+    if first == second:
+        return True
+    one, other = github_repo(first), github_repo(second)
+    return one is not None and other is not None and \
+        tuple(part.lower() for part in one) == tuple(part.lower() for part in other)
+
+
 def resolve_alias(remote: str) -> str:
     """El remoto tal como lo usará git, con los alias `url.<x>.insteadOf` aplicados; si git no lo dice, el mismo."""
     if remote.startswith("-"):

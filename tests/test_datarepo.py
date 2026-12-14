@@ -527,6 +527,21 @@ class NetworkAndCloneTest(DataRepoTestCase):
         with mock.patch.object(Path, "write_text", side_effect=PermissionError("denied")):
             self.assertIn("denied", self.fails("git", repo._mark_synced))
 
+    def test_a_lock_that_vanishes_before_its_removal_is_not_an_error(self):
+        repo = self.ready()
+        lock_file = repo.clone / ".git" / "index.lock"
+        lock_file.write_text("")
+        unlink = Path.unlink
+
+        def vanished(path, missing_ok=False):
+            if path == lock_file:
+                os.remove(path)  # otro proceso lo borra entre el glob y el borrado
+            return unlink(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", autospec=True, side_effect=vanished):
+            self.assertEqual(repo.read(refresh=False).problems, [])
+        self.assertFalse(lock_file.exists())
+
     def test_sync_mark_failing_after_the_push_only_warns(self):
         warnings = []
         self.ready()
@@ -800,6 +815,54 @@ class PrivacyTest(DataRepoTestCase):
     def test_init_checks_even_with_a_clone(self):
         self.assertTrue(self.github(404).init().private)
         self.fails("public_repo", self.github(200).init)
+
+
+class PushTargetTest(DataRepoTestCase):
+    """El push solo va al Repo de datos comprobado: ni `pushInsteadOf` ni `pushurl` lo mandan a otro sitio."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.ready()
+        self.other = self.bare("other.git")
+
+    def global_config(self, text):
+        with open(self.root / ".gitconfig", "a") as stream:
+            stream.write(text)
+
+    def refused(self):
+        before = self.remote_head()
+        message = self.fails("privacy_unknown", self.repo.write, adds(event()))
+        self.assertIn("pushInsteadOf", message)
+        self.assertEqual(git.run("for-each-ref", cwd=self.other).stdout, "")
+        self.assertEqual(self.remote_head(), before)
+        self.assert_clone_equals_remote(self.repo)
+
+    def test_push_instead_of_to_another_repo(self):
+        self.global_config(f'[url "{self.other}"]\n pushInsteadOf = {self.remote}\n')
+        self.refused()
+
+    def test_explicit_pushurl_in_the_clone(self):
+        git.run("config", "remote.origin.pushurl", self.other, cwd=self.repo.clone)
+        self.refused()
+
+    def test_pushurl_in_the_global_config(self):
+        self.global_config(f'[remote "origin"]\n pushurl = {self.other}\n')
+        self.refused()
+
+    def test_several_push_urls_with_one_elsewhere(self):
+        git.run("config", "--add", "remote.origin.pushurl", self.remote, cwd=self.repo.clone)
+        git.run("config", "--add", "remote.origin.pushurl", self.other, cwd=self.repo.clone)
+        self.refused()
+
+    def test_pushurl_to_the_same_repo_is_used(self):
+        git.run("config", "--add", "remote.origin.pushurl", self.remote, cwd=self.repo.clone)
+        git.run("config", "--add", "remote.origin.pushurl", self.remote, cwd=self.repo.clone)
+        result = self.repo.write(adds(event()))
+        self.assertEqual(result.commit, self.remote_head())
+
+    def test_no_origin(self):
+        git.run("remote", "remove", "origin", cwd=self.repo.clone)
+        self.assertIn("no origin", self.fails("git", self.repo._check_push_target))
 
 
 class PathTest(DataRepoTestCase):
