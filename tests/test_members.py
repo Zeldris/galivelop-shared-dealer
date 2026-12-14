@@ -296,29 +296,29 @@ class AnnouncementsFollowTheSubscriber(unittest.TestCase):
         self.assertFalse(self.seen_by(["acme/gart"], []), "gart is not subscribed")
 
 
-class FirstAddKeepsHistory(unittest.TestCase):
-    def test_the_authors_old_history_is_kept_and_the_first_entry_is_added(self):
-        old = entry(T0, "someone@example.org", False, ["acme/x"])  # no es admin de sí mismo: sin efecto, pero es historial
-        snapshot = Snapshot([], {"acme/x": {}}, {"ana@example.org": member("ana@example.org", old)}, [], None,
-                            False, None)
-        outcome = {}
-        write = ops.members_change("add", "ana@example.org", "bob@example.net", outcome,
-                                   now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
-        history = write.files[members.path("ana@example.org")]["history"]
-        self.assertEqual(history[0], old, "the old entry must stay")
-        self.assertEqual((len(history), history[-1]["admin"], history[-1]["by"]), (2, True, "ana@example.org"))
-        self.assertTrue(outcome["activated"])
+class FirstAddWithAMemberWithoutValidEntries(unittest.TestCase):
+    """LEV-2: un Miembro legible cuyas entradas descarta todas `replay` (se borró a mano el archivo del admin) no deja
+    el Repo «sin Miembros»: ni él ni nadie se hace primer admin, ni escribe, ni ve nada."""
 
+    def snapshot(self):
+        orphan = entry(T0, ADMIN, False, ["zeldris/*"])  # la dio un admin cuyo archivo ya no está
+        return Snapshot([created(1)], {ORIGIN: {}, DEST: {}}, {GUEST: member(GUEST, orphan)}, [], None, False, None)
 
-class FirstAddWithFutureHistory(unittest.TestCase):
-    def test_first_entry_goes_after_an_older_entry_with_a_later_at(self):
-        old = entry("2027-01-01T00:00:00.000Z", "someone@example.org", False, ["acme/x"])
-        snapshot = Snapshot([], {"acme/x": {}}, {"ana@example.org": member("ana@example.org", old)}, [], None,
-                            False, None)
-        write = ops.members_change("add", "ana@example.org", "bob@example.net", {},
-                                   now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
-        history = write.files[members.path("ana@example.org")]["history"]
-        self.assertGreater(history[-1]["at"], old["at"], "first must replay after the old entry")
+    def test_nobody_becomes_the_first_admin(self):
+        for author in (GUEST, "eve@example.org"):
+            with self.assertRaises(Refused) as caught:
+                ops.members_change("add", author, "eve@example.org", {},
+                                   now=lambda: "2026-12-13T10:00:00.000Z")(self.snapshot())
+            self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+            self.assertIn(f"{members.path(GUEST)} has no valid entry", caught.exception.message)
+
+    def test_writes_are_refused_and_reads_show_nothing(self):
+        snapshot = self.snapshot()
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, signed(created(5), "eve@example.org"))
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn(f"{members.path(GUEST)} has no valid entry", caught.exception.message)
+        self.assertEqual(ops.restrict(snapshot, None, at(5)).events, [])
 
 
 class FirstAddWithAnUnreadableMember(unittest.TestCase):

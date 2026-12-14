@@ -159,6 +159,9 @@ si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
 | `members remove <correo>` | entrada `removed: true` en su historial |
 | `members list` | `{"active", "members": [{email, admin, receives, sends}]}` con lo vigente ahora |
 
+- **`active`** de `members list`: los permisos cuentan; puede ir con `members` vacía cuando están cerrados por un
+  Miembro ilegible o sin entrada válida (LEV-2, `docs/design/v0.4.md` §Por defecto).
+
 - **Un solo patrón de correo** (`members.EMAIL_PATTERN`, el de los esquemas `gvsd.event/1`, `gvsd.member/1` y
   `gvsd.message/1`): minúsculas, sin espacios ni `/ \ : * ? " < > |` (el correo da nombre a `members/<correo>.json`, que
   tiene que valer en Windows: sin nombres reservados como `con.x@…`). Un `user.email` de git que no lo cumple da

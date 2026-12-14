@@ -171,21 +171,34 @@ def unreadable_members(snapshot: Snapshot) -> list:
     return sorted(path for path, _ in snapshot.problems if path.startswith("members/"))
 
 
+def closed_reason(snapshot: Snapshot, timeline: team.Timeline) -> Optional[str]:
+    """Por qué los permisos están cerrados (LEV-2); `None` si están activos o si no hay nada bajo `members/`.
+
+    Cerrados: sin ninguna entrada válida (`timeline` inactivo) y con algo bajo `members/`: un archivo que no se pudo
+    leer, o un Miembro legible cuyas entradas descarta todas `replay` (p. ej. se borró a mano el del admin). Ese Repo
+    no está «sin Miembros»: nadie escribe con permiso, nadie ve nada y nadie se hace primer admin hasta arreglarlo.
+    """
+    if timeline.active:
+        return None
+    unread = unreadable_members(snapshot)
+    if unread:
+        return (f"{unread[0]} cannot be read, so this data repo may have members and permissions stay closed: "
+                f"fix or remove it by hand")
+    if snapshot.members:
+        path = team.path(min(snapshot.members))
+        return (f"{path} has no valid entry (its admin is missing), so this data repo has members and permissions "
+                f"stay closed: fix or remove it by hand")
+    return None
+
+
 def _timeline(snapshot: Snapshot, at: str) -> Tuple[Optional[team.Timeline], Optional[str]]:
     """Los permisos del Repo de datos si están activos en `at` (si no, `None`: sin `members/`, o antes de la primera),
-    y el motivo por el que están cerrados (LEV-2).
-
-    Cerrados: sin ningún Miembro legible y con algo bajo `members/` que no se pudo leer. Ese Repo no está «sin
-    Miembros» (el ilegible puede ser el admin): nadie escribe con permiso y nadie ve nada hasta arreglarlo a mano.
+    y el motivo por el que están cerrados (`closed_reason`).
     """
     timeline = team.replay(snapshot.members.values())
     if timeline.active:
         return (timeline if at >= timeline.since else None), None
-    unread = unreadable_members(snapshot)
-    if unread:
-        return None, (f"{unread[0]} cannot be read, so this data repo may have members and permissions stay "
-                      f"closed: fix or remove it by hand")
-    return None, None
+    return None, closed_reason(snapshot, timeline)
 
 
 def authorize(snapshot: Snapshot, event: Mapping[str, Any], data: Optional[Mapping[str, Any]] = None,
@@ -342,20 +355,15 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             if action != "add":
                 raise Refused("unknown_member", f"{target} is not a member: this data repo has no members yet; "
                                                 f"run `gvsd members add` first")
-            unread = unreadable_members(snapshot)
-            if unread:
-                # Un Miembro que no se pudo leer puede ser el admin: sin él, cualquiera se haría admin.
-                raise Refused(team.NOT_PERMITTED, f"{unread[0]} cannot be read, so this data repo may already have "
-                                                  f"members: fix or remove it by hand before adding one")
+            closed = closed_reason(snapshot, timeline)
+            if closed:
+                # Un Miembro ilegible o sin entrada válida puede ser (o venir de) el admin: si no, cualquiera se haría
+                # admin. Así, el primer admin solo lo da un Repo de datos sin nada bajo `members/`.
+                raise Refused(team.NOT_PERMITTED, closed)
             owners = _owners(snapshot)
-            own = snapshot.members.get(author)  # un documento sin entrada válida no pierde su historial
-            last = _last_at(own)
-            if last is not None and at <= last:
-                at = _after(last)  # `replay` ordena por `at`: `first` no puede quedar antes de lo ya escrito
             first = {"at": at, "by": author, "admin": True, "receives": [f"{o}/*" for o in owners],
                      "sends": [{"from": f"{a}/*", "to": f"{b}/*"} for a in owners for b in owners]}
-            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author,
-                                        "history": [*(own["history"] if own else []), first]}
+            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author, "history": [first]}
             at = _after(at)
             outcome["activated"] = True
         else:

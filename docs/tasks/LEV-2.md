@@ -15,6 +15,8 @@ Todo lo que mira si hay Miembros (`snapshot.members` vacío, `Timeline.active`):
 4. Ilegible el de otro, no el de quien actúa: como 2.
 5. Archivo desconocido bajo `members/` (`members/notes.txt`): cuenta como ilegible (puede ser un Miembro mal
    nombrado), igual que en `members add`.
+6. Miembros legibles sin ninguna entrada válida (`replay` las descarta todas: se borró a mano el archivo del admin):
+   cerrados, como 3 (hallazgo de la revisión).
 
 ## Acceptance
 
@@ -29,7 +31,7 @@ Todo lo que mira si hay Miembros (`snapshot.members` vacío, `Timeline.active`):
 ## Files
 
 `gvsd/ops.py`, `gvsd/cli.py`, `tests/test_members.py`, `tests/test_cli_members.py`, `docs/design/v0.4.md`,
-`docs/records/pending.md`
+`docs/design/h3-cli.md`, `docs/records/pending.md`
 
 ## Change log
 
@@ -37,8 +39,15 @@ Todo lo que mira si hay Miembros (`snapshot.members` vacío, `Timeline.active`):
   además el motivo de cierre cuando no hay ningún Miembro legible y sí alguno ilegible; `_member_perms` lo da como
   `not_permitted`, `restrict` devuelve el estado sin eventos y `members add` usa el mismo predicado. `members list`
   lo dice en texto y con `active: true`.
+- 2026-12-14: arreglo de la revisión (1 hallazgo medio). `ops.closed_reason` cierra también con Miembros legibles
+  sin ninguna entrada válida («members/X has no valid entry»); el mismo predicado en `_timeline`, `members add` y
+  `members list`. Por eso el primer admin solo lo da un Repo sin nada bajo `members/`: salen los tests que
+  conservaban el historial propio en el primer `add` y el código que lo hacía. `h3-cli.md` define `active`. gvsd
+  no crea `members/.gitkeep` ni `members/README.md`; `check` los da como `unknown_file` y ahora cierran el Repo.
 
 ## Verification
 
 - `red-without-fix.sh` con `UnreadableMembersCloseThePermissions` + `UnreadableMemberTest` sin `gvsd/ops.py` y
   `gvsd/cli.py`, y `UnreadableMemberTest` solo sin `gvsd/cli.py`: rojos de aserción, verdes con el arreglo.
+- Ídem con `FirstAddWithAMemberWithoutValidEntries` y `test_a_member_without_valid_entries_closes_them_too` (sin
+  `ops.py` y `cli.py`, y el segundo solo sin `cli.py`).

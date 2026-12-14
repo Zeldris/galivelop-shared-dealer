@@ -370,7 +370,21 @@ class UnreadableMemberTest(MembersTestCase):
         listed = self.succeeds("members", "list")
         self.assertEqual((listed["active"], listed["members"]), (True, []))
         code, out, _ = self.run_cli("members", "list")
-        self.assertIn(f"{path} cannot be read, so permissions stay closed", out)
+        self.assertIn(f"{path} cannot be read", out)
+        self.assertIn("permissions stay closed", out)
+
+
+    def test_a_member_without_valid_entries_closes_them_too(self):
+        # El archivo del admin se borró a mano: queda Bob, dado de alta por él, sin ninguna entrada válida.
+        orphan = {"at": "2026-12-05T09:00:00.000Z", "by": ALICE, "admin": False, "receives": ["acme/*"], "sends": []}
+        path = members.path(BOB)
+        self.plant(path, json.dumps({"kind": "gvsd.member/1", "email": BOB, "history": [orphan]}))
+        message = self.refusal("not_permitted", "members", "add", ALICE, cwd=self.admin)
+        self.assertIn(f"{path} has no valid entry", message)
+        listed = self.succeeds("members", "list")
+        self.assertEqual((listed["active"], listed["members"]), (True, []))
+        code, out, _ = self.run_cli("members", "list")
+        self.assertIn(f"{path} has no valid entry", out)
 
 
 if __name__ == "__main__":
