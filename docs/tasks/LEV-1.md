@@ -43,6 +43,14 @@ hallazgo de la revisión)
   casan. (3) `_checked` no escribe en una ruta de `snapshot.problems` (`bad_write`), y `members add` no toma por «sin
   Miembros» un Repo con un Miembro ilegible (`not_permitted`). (4) Viñeta del destino del push en
   `h2-repo-datos.md` §Privacidad.
+- 2026-12-14: arreglos de la segunda revisión (3 hallazgos medios). (1) Un clon sin `gvsd.checkedTarget` (de antes
+  del cambio) apunta el destino sin consultar si es el mismo repo que el remoto configurado; solo si no, comprobación
+  estricta: una API de GitHub sin respuesta clara ya no lo bloquea para siempre. (2) Con la clave, un destino que un
+  `insteadOf` lleva a otro repositorio (ni el comprobado ni el configurado) da `privacy_unknown`, sin push ni
+  apuntarlo, sea cual sea el host y aunque sea privado; el mensaje dice cómo arreglarlo y no lleva URL. (3)
+  `same_repo` fuera de GitHub: el puerto no estándar y el usuario de ssh cuentan (solo `git` o ninguno casa con
+  https, cuyo usuario es credencial), y `host:ruta` relativa casa con `ssh://host/ruta` solo con `git@`. Además,
+  `test_global_url_of_origin` comprueba el motivo y §Escribir dice que una ruta ilegible no se reescribe.
 
 ## Verification
 
@@ -56,4 +64,9 @@ hallazgo de la revisión)
   `test_a_member_that_cannot_be_read_is_not_rewritten` (sin `gvsd/datarepo.py`);
   `test_a_push_instead_of_to_the_same_repo_by_another_way_is_used` y `SameRepoTest` (sin `gvsd/privacy.py`);
   `FirstAddWithAnUnreadableMember` (sin `gvsd/ops.py`). `test_global_url_of_origin` ya pasaba antes: guarda.
+- Segunda revisión, `red-without-fix.sh` (rojos de aserción): `test_an_instead_of_added_after_the_check_is_refused`,
+  `test_an_instead_of_in_the_environment_is_refused`, `test_a_moved_target_is_refused_even_if_private`,
+  `test_an_instead_of_to_the_same_repo_by_another_way_is_used_without_a_query` y
+  `test_a_clone_without_the_target_records_the_configured_remote_without_a_query` (sin `gvsd/datarepo.py`);
+  `SameRepoTest` (sin `gvsd/privacy.py`).
 - Check: unittest, `cargo fmt --check`, `clippy -D warnings` y `cargo test --workspace` en verde.

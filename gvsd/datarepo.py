@@ -299,7 +299,10 @@ class DataRepo:
         `origin`: un `remote.origin.url` global se pone delante de la del clon y movería fetch y push juntos. Mueven
         el push `url.<x>.pushInsteadOf`, `remote.origin.pushurl` y `remote.origin.url` de cualquier configuración de
         git (global, del sistema, un `include`, `GIT_CONFIG_*`): eso se rechaza. Un `insteadOf` añadido después de la
-        comprobación mueve el destino: se vuelve a comprobar, estricta, antes de subir.
+        comprobación y que lleve a otro repositorio (`privacy.same_repo`) se rechaza sin subir ni apuntarlo, sea
+        cual sea el host y aunque sea privado: un alias no cambia el Repo de datos, `gvsd init --data` sí. Un clon de
+        antes de `gvsd.checkedTarget` apunta su destino sin consultar si es el remoto configurado (una API de GitHub
+        sin respuesta clara no lo puede bloquear para siempre); si no, lo comprueba estricto.
         """
         pushes = self._git("remote", "get-url", "--push", "--all", "origin", check=False)
         if pushes.returncode != 0:
@@ -311,9 +314,19 @@ class DataRepo:
                                                f"{self.remote} (a url.*.pushInsteadOf, remote.origin.pushurl or "
                                                f"remote.origin.url in the git config; see git remote get-url --push "
                                                f"--all origin there): nothing pushed")
-        if resolved != self._checked_target():
-            self._require_private(strict=True)
-            self._remember_target(resolved)
+        checked = self._checked_target()
+        if resolved == checked:
+            return
+        if checked is None:
+            if not privacy.same_repo(resolved, self.remote):
+                self._require_private(strict=True)
+        elif not (privacy.same_repo(resolved, checked) or privacy.same_repo(resolved, self.remote)):
+            # Sin URL en el mensaje: puede llevar credenciales.
+            raise GvsdError("privacy_unknown", f"the clone {self.clone} would push the data repo to another repository "
+                                               f"than the one whose privacy was checked (a url.*.insteadOf in the git "
+                                               f"config moved it; see git ls-remote --get-url there): nothing pushed; "
+                                               f"undo that redirect, or set the new data repo with gvsd init --data")
+        self._remember_target(resolved)
 
     def _resolved_target(self, clone: Optional[Path] = None) -> str:
         """`self.remote` como lo usará git en el clon, con los `insteadOf` aplicados (no la URL de `origin`)."""

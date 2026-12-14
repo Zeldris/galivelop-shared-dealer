@@ -909,7 +909,7 @@ class PushTargetTest(DataRepoTestCase):
     def test_global_url_of_origin(self):
         mirror, before = self.mirror()
         self.global_config(f'[remote "origin"]\n url = {mirror}\n')
-        self.fails("privacy_unknown", self.repo.write, adds(event()))
+        self.assertIn("remote.origin.url", self.fails("privacy_unknown", self.repo.write, adds(event())))
         self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
 
     def moved(self, mirror, private):
@@ -925,29 +925,81 @@ class PushTargetTest(DataRepoTestCase):
         self.addCleanup(patcher.stop)
         return checked
 
-    def test_an_instead_of_added_after_the_check_is_checked_again(self):
+    def checked_target(self):
+        result = git.run("config", "--local", "--get", datarepo._CHECKED_KEY, cwd=self.repo.clone, check=False)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def moved_away(self, mirror, before, checked, target):
+        """Un destino movido a otro repositorio tras la comprobación: `privacy_unknown`, sin consultar ni apuntarlo."""
+        message = self.fails("privacy_unknown", self.repo.write, adds(event()))
+        self.assertIn("another repository than the one whose privacy was checked", message)
+        self.assertIn("gvsd init --data", message)
+        self.assertEqual(checked, [])
+        self.assertEqual(self.checked_target(), target)
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def test_an_instead_of_added_after_the_check_is_refused(self):
         mirror, before = self.mirror()
+        target = self.checked_target()
+        checked = self.moved(mirror, private=False)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        self.moved_away(mirror, before, checked, target)
+
+    def test_an_instead_of_in_the_environment_is_refused(self):
+        mirror, before = self.mirror()
+        target = self.checked_target()
+        checked = self.moved(mirror, private=False)
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{mirror}.insteadOf",
+                                          "GIT_CONFIG_VALUE_0": self.remote}):
+            self.moved_away(mirror, before, checked, target)
+
+    def test_a_moved_target_is_refused_even_if_private(self):
+        mirror, before = self.mirror()
+        target = self.checked_target()
+        checked = self.moved(mirror, private=True)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        self.moved_away(mirror, before, checked, target)
+        self.moved_away(mirror, before, checked, target)  # tampoco la segunda vez: no se apuntó
+
+    def test_an_instead_of_to_the_same_repo_by_another_way_is_used_without_a_query(self):
+        checked = self.moved(self.other, private=False)
+        self.global_config(f'[url "file://{self.remote}/"]\n insteadOf = {self.remote}\n')
+        result = self.repo.write(adds(event()))
+        self.assertEqual((result.commit, checked), (self.remote_head(), []))
+        self.assertEqual(self.checked_target(), f"file://{self.remote}/")
+
+    def forget_target(self):
+        """Un clon de antes de `gvsd.checkedTarget`."""
+        git.run("config", "--local", "--unset", datarepo._CHECKED_KEY, cwd=self.repo.clone)
+
+    def test_a_clone_without_the_target_records_the_configured_remote_without_a_query(self):
+        self.forget_target()
+        queries = []
+        patcher = mock.patch.object(datarepo.privacy, "check",
+                                    side_effect=lambda remote, query: queries.append(remote) or datarepo.privacy.UNKNOWN)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        result = self.repo.write(adds(event()))
+        self.assertEqual((result.commit, queries), (self.remote_head(), []))
+        self.assertEqual(self.checked_target(), self.remote)
+
+    def test_a_clone_without_the_target_checks_a_moved_one_strictly(self):
+        mirror, before = self.mirror()
+        self.forget_target()
         checked = self.moved(mirror, private=False)
         self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
         self.fails("public_repo", self.repo.write, adds(event()))
-        self.assertEqual(checked, [mirror])
+        self.assertEqual((checked, self.checked_target()), ([mirror], None))
         self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
 
-    def test_an_instead_of_in_the_environment_is_checked_again(self):
-        mirror, before = self.mirror()
-        self.moved(mirror, private=False)
-        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{mirror}.insteadOf",
-                                          "GIT_CONFIG_VALUE_0": self.remote}):
-            self.fails("public_repo", self.repo.write, adds(event()))
-        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
-
-    def test_a_moved_target_that_is_private_is_used_and_checked_once(self):
+    def test_a_clone_without_the_target_uses_a_moved_private_one_and_checks_it_once(self):
         mirror, _ = self.mirror()
+        self.forget_target()
         checked = self.moved(mirror, private=True)
         self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
         first = self.repo.write(adds(event()))
         self.repo.write(adds(event()))
-        self.assertEqual(checked, [mirror])
+        self.assertEqual((checked, self.checked_target()), ([mirror], mirror))
         git.run("merge-base", "--is-ancestor", first.commit, "main", cwd=mirror)  # falla si no llegó
 
     def test_a_push_instead_of_to_the_same_repo_by_another_way_is_used(self):

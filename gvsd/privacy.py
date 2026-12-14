@@ -83,11 +83,16 @@ def github_repo(remote: str) -> tuple[str, str] | None:
 
 def same_repo(first: str, second: str) -> bool:
     """Si dos URL nombran el mismo repositorio: iguales; de GitHub con el mismo `owner/nombre` (sin mayúsculas); o
-    con el mismo host y la misma ruta, sea cual sea el protocolo (`ssh`, `https`, `git@host:`, `file://`).
+    con el mismo host, puerto y ruta, sea cual sea el protocolo (`ssh`, `https`, `git@host:`, `file://`).
 
-    Lo que se normaliza no cambia de repositorio: el usuario y el puerto de la URL, las mayúsculas del host, la barra
-    final, el `.git` final en un host (no en una ruta local, donde `x` y `x.git` son carpetas distintas) y `\\` por
-    `/` en una ruta local. Un host, un owner o una ruta distintos nunca casan.
+    Lo que se normaliza no cambia de repositorio: el puerto por defecto de cada protocolo, las mayúsculas del host,
+    la barra final, el `.git` final en un host (no en una ruta local, donde `x` y `x.git` son carpetas distintas),
+    `\\` por `/` en una ruta local y el `usuario:contraseña@` de `http(s)`, que es una credencial. El usuario de
+    `ssh` y de `usuario@host:ruta` sí es parte del repositorio (en `ssh` corriente o gitolite, `~alice` no es `~bob`):
+    dos formas `ssh` casan solo con el mismo usuario, y una `ssh` casa con una `http(s)` solo si su usuario es `git`
+    o no lo lleva. Una ruta relativa de `host:ruta` sale de la carpeta del usuario: casa con `ssh://host/ruta` solo
+    con el usuario `git` (el de los servicios de alojamiento). Un host, un puerto, un owner o una ruta distintos
+    nunca casan.
     """
     if first == second:
         return True
@@ -96,28 +101,50 @@ def same_repo(first: str, second: str) -> bool:
         return one is not None and other is not None and \
             tuple(part.lower() for part in one) == tuple(part.lower() for part in other)
     here, there = _location(first), _location(second)
-    return here is not None and here == there
+    if here is None or there is None or here[:3] != there[:3]:
+        return False
+    (_, _, _, ssh_here, user_here), (_, _, _, ssh_there, user_there) = here, there
+    if ssh_here and ssh_there:
+        return user_here == user_there
+    if ssh_here or ssh_there:
+        return (user_here if ssh_here else user_there) in (None, "git")
+    return True
 
 
-def _location(url: str) -> tuple[str, str] | None:
-    """`(host, ruta)` de una URL de git, para compararla; host vacío para una ruta local. `None` si no se entiende."""
+_DEFAULT_PORTS = {"ssh": 22, "git+ssh": 22, "ssh+git": 22, "https": 443, "http": 80, "git": 9418}
+_SSH = {"ssh", "git+ssh", "ssh+git"}
+
+
+def _location(url: str) -> tuple[str, int | None, str, bool, str | None] | None:
+    """`(host, puerto, ruta, es ssh, usuario de ssh)` de una URL de git, para compararla; host vacío para una ruta
+    local, puerto `None` si es el de su protocolo. `None` si no se entiende."""
     if "://" in url:
         try:
             parts = urlsplit(url)
             host = parts.hostname or ""
+            port = parts.port
         except ValueError:
             return None
         scheme = parts.scheme.lower()
         if scheme == "file":
-            return ("", _local_path(unquote(parts.path))) if host in ("", "localhost") else None
+            if host not in ("", "localhost") or port is not None:
+                return None
+            return "", None, _local_path(unquote(parts.path)), False, None
         if scheme not in _SCHEMES or not host:
             return None
-        path = unquote(parts.path)
+        if port == _DEFAULT_PORTS[scheme]:
+            port = None
+        ssh = scheme in _SSH
+        user = parts.username if ssh else None
+        path, home = unquote(parts.path), False
     else:
-        match = re.fullmatch(r"(?:[^/\\:@]+@)?([^/\\:@]{2,}):(.*)", url)
+        match = re.fullmatch(r"(?:([^/\\:@]+)@)?([^/\\:@]{2,}):(.*)", url)
         if not match:
-            return "", _local_path(url)
-        host, path = match.groups()
+            return "", None, _local_path(url), False, None
+        user, host, path = match.groups()
+        port, ssh = None, True
+        # `alice@host:datos` es `~alice/datos`; con `git@`, los servicios de alojamiento lo leen desde la raíz.
+        home = not path.startswith("/") and user != "git"
     segments = [segment for segment in path.split("/") if segment]
     if not segments or any(segment in (".", "..") for segment in segments):
         return None
@@ -125,7 +152,7 @@ def _location(url: str) -> tuple[str, str] | None:
         segments[-1] = segments[-1][:-4]
         if not segments[-1]:
             return None
-    return host.lower().rstrip("."), "/".join(segments)
+    return host.lower().rstrip("."), port, ("~/" if home else "") + "/".join(segments), ssh, user
 
 
 def _local_path(path: str) -> str:
