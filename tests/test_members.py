@@ -4,6 +4,7 @@ from pathlib import Path
 
 from gvsd import core, ids, members, ops, schemas
 from gvsd.datarepo import Snapshot
+from gvsd.errors import Refused
 from tests.test_core import DEST, MSG, ORIGIN, OTHER, at, created, ev
 
 ADMIN = "ana@example.org"
@@ -143,6 +144,56 @@ class Audit(unittest.TestCase):
         self.assertEqual(codes(members.audit(docs, [])), [(members.NOT_ADMIN, "members/eve__at__example.com.json")])
 
 
+
+class UnreadableMembersCloseThePermissions(unittest.TestCase):
+    """LEV-2: un documento bajo `members/` que no se pudo leer no deja el Repo «sin Miembros»."""
+
+    NOW = at(5)
+
+    def snapshot(self, people, problems):
+        events = [created(1)]
+        return Snapshot(events, {ORIGIN: {}, DEST: {}}, people, problems, None, False, None)
+
+    def admin(self):
+        return {ADMIN: member(ADMIN, entry(T0, ADMIN, True, ["zeldris/*"], [("zeldris/*", "zeldris/*")]))}
+
+    def assert_closed(self, snapshot, path):
+        event = signed(created(5), ADMIN)
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, event)
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn(f"{path} cannot be read", caught.exception.message)
+        with self.assertRaises(Refused) as caught:
+            ops.authorize_repo(snapshot, ORIGIN, lambda: None, self.NOW, "register or rename")
+        self.assertIn(f"{path} cannot be read", caught.exception.message)
+        # Lectura: como quien no es Miembro, nada (y sin pedir el correo).
+        self.assertEqual(ops.restrict(snapshot, None, self.NOW).events, [])
+        self.assertEqual(ops.restrict(snapshot, ADMIN, self.NOW).events, [])
+
+    def test_only_an_unreadable_member(self):
+        path = members.path("adm@example.org")
+        self.assert_closed(self.snapshot({}, [(path, "invalid")]), path)
+
+    def test_an_unknown_file_under_members(self):
+        self.assert_closed(self.snapshot({}, [("members/notes.txt", "unknown_file")]), "members/notes.txt")
+
+    def test_without_members_nothing_is_closed(self):
+        snapshot = self.snapshot({}, [("repos/x.json", "invalid")])
+        ops.authorize(snapshot, signed(created(5), ADMIN))
+        self.assertIs(ops.restrict(snapshot, None, self.NOW), snapshot)
+
+    def test_a_readable_admin_still_works_and_the_unreadable_one_is_no_member(self):
+        other = members.path(GUEST)
+        snapshot = self.snapshot(self.admin(), [(other, "bad_json")])
+        ops.authorize(snapshot, signed(created(5), ADMIN))
+        ops.authorize_repo(snapshot, ORIGIN, lambda: ADMIN, self.NOW, "register or rename")
+        self.assertEqual(len(ops.restrict(snapshot, ADMIN, self.NOW).events), 1)
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, signed(created(5), GUEST))
+        self.assertIn(f"{GUEST} is not a member", caught.exception.message)
+        self.assertEqual(ops.restrict(snapshot, GUEST, self.NOW).events, [])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -245,26 +296,37 @@ class AnnouncementsFollowTheSubscriber(unittest.TestCase):
         self.assertFalse(self.seen_by(["acme/gart"], []), "gart is not subscribed")
 
 
-class FirstAddKeepsHistory(unittest.TestCase):
-    def test_the_authors_old_history_is_kept_and_the_first_entry_is_added(self):
-        old = entry(T0, "someone@example.org", False, ["acme/x"])  # no es admin de sí mismo: sin efecto, pero es historial
-        snapshot = Snapshot([], {"acme/x": {}}, {"ana@example.org": member("ana@example.org", old)}, [], None,
-                            False, None)
-        outcome = {}
-        write = ops.members_change("add", "ana@example.org", "bob@example.net", outcome,
-                                   now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
-        history = write.files[members.path("ana@example.org")]["history"]
-        self.assertEqual(history[0], old, "the old entry must stay")
-        self.assertEqual((len(history), history[-1]["admin"], history[-1]["by"]), (2, True, "ana@example.org"))
-        self.assertTrue(outcome["activated"])
+class FirstAddWithAMemberWithoutValidEntries(unittest.TestCase):
+    """LEV-2: un Miembro legible cuyas entradas descarta todas `replay` (se borró a mano el archivo del admin) no deja
+    el Repo «sin Miembros»: ni él ni nadie se hace primer admin, ni escribe, ni ve nada."""
+
+    def snapshot(self):
+        orphan = entry(T0, ADMIN, False, ["zeldris/*"])  # la dio un admin cuyo archivo ya no está
+        return Snapshot([created(1)], {ORIGIN: {}, DEST: {}}, {GUEST: member(GUEST, orphan)}, [], None, False, None)
+
+    def test_nobody_becomes_the_first_admin(self):
+        for author in (GUEST, "eve@example.org"):
+            with self.assertRaises(Refused) as caught:
+                ops.members_change("add", author, "eve@example.org", {},
+                                   now=lambda: "2026-12-13T10:00:00.000Z")(self.snapshot())
+            self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+            self.assertIn(f"{members.path(GUEST)} has no valid entry", caught.exception.message)
+
+    def test_writes_are_refused_and_reads_show_nothing(self):
+        snapshot = self.snapshot()
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, signed(created(5), "eve@example.org"))
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn(f"{members.path(GUEST)} has no valid entry", caught.exception.message)
+        self.assertEqual(ops.restrict(snapshot, None, at(5)).events, [])
 
 
-class FirstAddWithFutureHistory(unittest.TestCase):
-    def test_first_entry_goes_after_an_older_entry_with_a_later_at(self):
-        old = entry("2027-01-01T00:00:00.000Z", "someone@example.org", False, ["acme/x"])
-        snapshot = Snapshot([], {"acme/x": {}}, {"ana@example.org": member("ana@example.org", old)}, [], None,
-                            False, None)
-        write = ops.members_change("add", "ana@example.org", "bob@example.net", {},
-                                   now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
-        history = write.files[members.path("ana@example.org")]["history"]
-        self.assertGreater(history[-1]["at"], old["at"], "first must replay after the old entry")
+class FirstAddWithAnUnreadableMember(unittest.TestCase):
+    def test_an_unreadable_member_is_not_taken_for_no_members(self):
+        # El único admin, con una fecha que no existe, sale de `snapshot.members`: el Repo no está «sin Miembros».
+        snapshot = Snapshot([], {"acme/x": {}}, {}, [(members.path("adm@example.org"), "invalid")], None, False, None)
+        with self.assertRaises(Refused) as caught:
+            ops.members_change("add", "eve@example.org", "eve@example.org", {},
+                               now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn("cannot be read", caught.exception.message)

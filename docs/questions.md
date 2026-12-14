@@ -874,3 +874,12 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Question: Revisión EQP-1..3, medio 6: con permisos activos, repo add, nombres cortos y subscribe no exigen ser Miembro (repos/ no lleva actor). ¿Qué hacemos? a) exigir Miembro (admin, o receives/sends sobre ese Repo) y dar not_permitted/no_email [recomendado]; b) dejar repos/ fuera de los permisos en v0.4 y escribirlo en v0.4.md.
 - Answer: a
 - Answered: 2026-12-13
+
+## Q-98
+- Refs:
+- Status: answered
+- Asked: 2026-12-14
+- Question: P-r0td7b sigue bloqueada (gart no ha cambiado la descripción de grun; tarea gart-H21). ¿Qué hago mientras? a) barrido de leves (pushInsteadOf en el Repo de datos, unlink de candados, rutas /tmp predecibles en tests, leves de EQP-4); b) cerrar y publicar ya la v0.5.0; c) parar hasta que gart entregue
+- Recommendation: a: barrido de leves; es trabajo útil sin depender de gart y engorda la v0.5, que hoy solo lleva EQP-4 y GART-1
+- Answer: a
+- Answered: 2026-12-14

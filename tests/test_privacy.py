@@ -186,3 +186,52 @@ class HttpStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameRepoTest(unittest.TestCase):
+    def test_same_repo(self):
+        same = [("/x/data.git", "/x/data.git"),
+                ("https://github.com/Zeldris/gvsd-data", "git@github.com:zeldris/gvsd-data.git"),
+                ("ssh://git@ssh.github.com/zeldris/gvsd-data.git", "https://github.com/zeldris/GVSD-data/"),
+                # Otros hosts: el `pushInsteadOf` de ssh a https de siempre, `.git`, barra final, usuario y puerto.
+                ("https://gitlab.com/acme/data", "git@gitlab.com:acme/data.git"),
+                ("https://GitLab.com/acme/sub/data.git/", "ssh://git@gitlab.com:22/acme/sub/data"),
+                ("https://user:secret@example.com/acme/data", "https://example.com/acme/data.git"),
+                # El usuario `git` (o ninguno) de ssh frente a https; el mismo usuario y el puerto por defecto en ssh.
+                ("https://gitlab.com/g/x", "git@gitlab.com:g/x"), ("git@h.example:data", "ssh://git@h.example/data"),
+                ("https://h.example/data", "ssh://h.example/data"),
+                ("alice@h.example:/srv/data", "ssh://alice@h.example:22/srv/data.git"),
+                ("https://h.example:443/data", "https://h.example/data"),
+                # Rutas locales: `file://`, barra final o repetida, `\\` de Windows y la letra de unidad.
+                ("/x/data.git", "/x/data.git/"), ("/x/data.git", "file:///x/data.git"),
+                ("/x//data.git", "file://localhost/x/data.git/"), ("C:\\x\\d.git", "c:/x/d.git"),
+                ("C:/x/d.git", "file:///C:/x/d.git"), ("/x/my data.git", "file:///x/my%20data.git")]
+        different = [("/x/data.git", "/x/other.git"),
+                     ("https://github.com/zeldris/gvsd-data", "git@github.com:someone/gvsd-data.git"),
+                     ("https://github.com/zeldris/gvsd-data", "https://gitlab.com/zeldris/gvsd-data"),
+                     # Otro host, otro owner, otra ruta: nunca el mismo, aunque el resto case.
+                     ("https://gitlab.com/acme/data", "https://gitlab.example.com/acme/data"),
+                     ("https://gitlab.com/acme/data", "git@gitlab.com:evil/data.git"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/acme/data2"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/acme/sub/data"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/ACME/data"),
+                     ("https://gitlab.com/acme/data", "/acme/data"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/acme/x/../data"),
+                     ("/x/data", "/x/data.git"), ("/x/data.git", "x/data.git"), ("/x/data.git", "file://host/x/data.git"),
+                     ("/x/a/../data.git", "/x/data.git"), ("https://gitlab.com/", "https://gitlab.com/.git"),
+                     # Otro usuario de ssh, otro puerto o la carpeta del usuario frente a la raíz: otro repositorio.
+                     ("alice@h.example:data.git", "bob@h.example:data.git"),
+                     ("ssh://alice@h.example/data", "ssh://bob@h.example/data"),
+                     ("ssh://h.example:2222/data", "ssh://h.example/data"),
+                     ("https://h.example:8443/data", "https://h.example/data"),
+                     ("h.example:data", "ssh://h.example/data"), ("alice@h.example:data", "ssh://alice@h.example/data"),
+                     ("ssh://h.example/data", "ssh://git@h.example/data"),
+                     ("ssh://alice@h.example/data", "https://h.example/data"),
+                     ("bob@h.example:/data", "https://h.example/data"),
+                     ("file:///x/data.git", "file://localhost:2222/x/data.git")]
+        for first, second in same:
+            with self.subTest(first=first, second=second):
+                self.assertTrue(privacy.same_repo(first, second))
+        for first, second in different:
+            with self.subTest(first=first, second=second):
+                self.assertFalse(privacy.same_repo(first, second))

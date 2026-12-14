@@ -537,7 +537,12 @@ def _run_members_list(call: _Call) -> Output:
         if perms is not None:
             rows.append({"email": email, "admin": perms.admin, "receives": list(perms.receives),
                          "sends": [{"from": a, "to": b} for a, b in perms.sends]})
-    document = views.with_stale({"active": timeline.active, "members": rows}, snapshot.stale, snapshot.synced)
+    closed = ops.closed_reason(snapshot, timeline)
+    # `active`: los permisos cuentan; un Miembro ilegible o sin entrada válida los deja cerrados, no apagados (LEV-2).
+    document = views.with_stale({"active": timeline.active or bool(closed), "members": rows}, snapshot.stale,
+                                snapshot.synced)
+    if closed:
+        return document, [f"gvsd: no valid members: {closed} (nobody writes or sees anything)"]
     if not timeline.active:
         return document, ["gvsd: no members: permissions are off (run gvsd members add to turn them on)"]
     return document, [f"{row['email']}{' (admin)' if row['admin'] else ''}  receives: "

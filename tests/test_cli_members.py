@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from gvsd import git, home, members
+from gvsd import git, home, ids, members
 from tests.test_cli_messages import MessagesTestCase
 
 ALICE, BOB = "alice@example.org", "bob@example.org"
@@ -205,6 +205,32 @@ class AccessTest(MembersTestCase):
         self.assertIn(other, [m["id"] for m in self.succeeds("list", "--all", cwd=self.admin)["items"]])
         self.as_(self.grun, ALICE)
 
+    def test_receiving_only_on_the_origin_of_an_announcement_does_not_show_it(self):
+        # Un Anuncio lo ve quien envía desde su Origen o recibe en un Repo suscrito a él: recibir en el Origen no basta.
+        self.succeeds("subscribe", "gart", cwd=self.grun)
+        self.pushed += 1
+        self.as_(self.gart, ALICE)
+        announced = self.succeeds("announce", "0.4", "--repo", "gart", cwd=self.gart)["message"]
+        self.pushed += 1
+        for email, repo in (("carol@example.org", "acme/gart"), ("dan@example.org", "acme/galivelop-grun")):
+            self.succeeds("members", "add", email, "--receives", repo, cwd=self.admin)
+            self.pushed += 1
+        short = ids.short_id("announcement", announced)
+
+        def inbox_text():  # los Anuncios del Buzón solo salen en texto
+            code, out, err = self.run_cli("inbox", cwd=self.grun)
+            self.assertEqual((code, err), (0, ""), out)
+            return out
+
+        self.as_(self.grun, "dan@example.org")  # recibe en grun, suscrito a gart: lo ve
+        self.assertIn(short, inbox_text())
+        self.assertEqual([i["id"] for i in self.succeeds("list", "--all", cwd=self.grun)["items"]], [announced])
+        self.as_(self.grun, "carol@example.org")  # solo recibe en gart, el Origen: no lo ve
+        self.assertNotIn(short, inbox_text())
+        self.assertEqual(self.succeeds("list", "--all", cwd=self.grun)["items"], [])
+        self.error("unknown_message", "show", announced, cwd=self.grun)
+        self.as_(self.grun, ALICE)
+
     def test_inbox_ack_only_acks_what_is_visible(self):
         self.succeeds("send", "gart", "--type", "otro", "--title", "t", cwd=self.grun)
         self.pushed += 1
@@ -314,6 +340,51 @@ class EmptyListTest(MembersTestCase):
         code, out, _ = self.run_cli("members", "list")
         self.assertIn("permissions are off", out)
         self.error("unknown_member", "members", "set", BOB, "--admin", cwd=self.admin)
+
+
+
+class UnreadableMemberTest(MembersTestCase):
+    """LEV-2: un Miembro ilegible sin ninguno legible cierra los permisos; no los apaga."""
+
+    def plant(self, path, content):
+        """Un archivo escrito a mano en el Repo de datos, como el que deja una edición rota."""
+        hand = self.root / "hand"
+        git.run("clone", "-q", self.remote, str(hand))
+        (hand / path).parent.mkdir(parents=True, exist_ok=True)
+        (hand / path).write_text(content, encoding="utf-8")
+        git.run("add", path, cwd=hand)
+        git.run("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "hand", cwd=hand)
+        git.run("push", "-q", "origin", "HEAD:main", cwd=hand)
+        self.pushed += 1
+
+    def test_writes_are_refused_reads_show_nothing_and_list_says_why(self):
+        self.send()
+        path = members.path(ALICE)
+        self.plant(path, "{")
+        message = self.refusal("not_permitted", "notify", "gart", "--title", "t", cwd=self.grun)
+        self.assertIn(f"{path} cannot be read", message)
+        self.assertIn(f"{path} cannot be read",
+                      self.refusal("not_permitted", "repo", "add", "acme/new", cwd=self.grun))
+        self.assertEqual(self.succeeds("inbox", cwd=self.gart)["items"], [])
+        self.assertEqual(self.succeeds("list", "--all", cwd=self.gart)["items"], [])
+        listed = self.succeeds("members", "list")
+        self.assertEqual((listed["active"], listed["members"]), (True, []))
+        code, out, _ = self.run_cli("members", "list")
+        self.assertIn(f"{path} cannot be read", out)
+        self.assertIn("permissions stay closed", out)
+
+
+    def test_a_member_without_valid_entries_closes_them_too(self):
+        # El archivo del admin se borró a mano: queda Bob, dado de alta por él, sin ninguna entrada válida.
+        orphan = {"at": "2026-12-05T09:00:00.000Z", "by": ALICE, "admin": False, "receives": ["acme/*"], "sends": []}
+        path = members.path(BOB)
+        self.plant(path, json.dumps({"kind": "gvsd.member/1", "email": BOB, "history": [orphan]}))
+        message = self.refusal("not_permitted", "members", "add", ALICE, cwd=self.admin)
+        self.assertIn(f"{path} has no valid entry", message)
+        listed = self.succeeds("members", "list")
+        self.assertEqual((listed["active"], listed["members"]), (True, []))
+        code, out, _ = self.run_cli("members", "list")
+        self.assertIn(f"{path} has no valid entry", out)
 
 
 if __name__ == "__main__":

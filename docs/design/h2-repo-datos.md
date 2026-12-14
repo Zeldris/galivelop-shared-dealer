@@ -120,6 +120,8 @@ gvsd-data/
   `owner/nombre` a minúsculas (Q-28, `h1-nucleo.md` §Repo): dos grafías del mismo Repo dan el mismo archivo, y un
   documento con mayúsculas no cumple el esquema.
 - `gvsd-data.json` y `README.md`: solo `init`.
+- Una ruta que la lectura no entendió (en `Snapshot.problems`: un Miembro o un Repo ilegible) no se reescribe
+  (`bad_write`): se arregla o se borra a mano.
 - Un `Write` sin archivos es un error de quien llama (`bad_write`).
 
 **Commits (por defecto):** el autor es la identidad de git configurada; si no hay, `gvsd <gvsd@invalid>`. Se pasan
@@ -144,6 +146,16 @@ espera de hasta 30 s; si no llega, error `locked`. Entre máquinas, el push seri
   - otra respuesta o sin red: **desconocido**.
 - `init` falla con `privacy_unknown` si es desconocido. Un clon nuevo hecho sin `init` (la primera orden en un
   contenedor) avisa y sigue si es desconocido, y falla si es público.
+- **El push va solo adonde se comprobó** (LEV-1). Antes de cada push, cada URL de push de `origin`
+  (`git remote get-url --push --all`) tiene que ser el mismo repositorio (`privacy.same_repo`: mismo host, puerto y
+  ruta, sea cual sea el protocolo; en ssh, también el mismo usuario, y solo `git` o ninguno casa con https) que el
+  remoto con sus alias `insteadOf` aplicados en el clon, no la URL de fetch de `origin`. Un `url.<x>.pushInsteadOf`,
+  un `remote.origin.pushurl` o un `remote.origin.url` de otra configuración de git (global, del sistema,
+  `GIT_CONFIG_*`) que lleve a otro sitio da `privacy_unknown` y nada sale. El clon apunta (`gvsd.checkedTarget`)
+  adónde llevaba el remoto al comprobar su privacidad; si un `insteadOf` posterior lo lleva a otro repositorio, da
+  `privacy_unknown`, nada sale y no se apunta, sea cual sea el host y aunque sea privado: se deshace el alias o se
+  cambia el Repo de datos con `gvsd init --data`. Un clon de antes de esa clave apunta su destino sin consultar si es
+  el remoto configurado, y si no, lo comprueba estricto (`public_repo` o `privacy_unknown`).
 - En los tests, la consulta se inyecta: ningún test sale a la red.
 
 ## `gvsd init` (Q-24)
