@@ -19,7 +19,8 @@ Cerrar siete leves de `docs/records/pending.md` mientras `P-r0td7b` sigue bloque
 
 ## Files
 
-`gvsd/`, `tests/`, `app/crates/*/tests/`, `docs/records/pending.md`
+`gvsd/`, `tests/`, `app/crates/*/tests/`, `docs/records/pending.md`, `docs/design/h2-repo-datos.md` (§Privacidad,
+hallazgo de la revisión)
 
 ## Change log
 
@@ -32,6 +33,16 @@ Cerrar siete leves de `docs/records/pending.md` mientras `P-r0td7b` sigue bloque
   el mapa origen -> suscriptores una vez; el esquema de Miembros impone la forma de `at` y la lectura marca `invalid`
   el Miembro con una fecha que no existe (mes 13), que `_after` no podría leer; test por CLI de un Miembro que solo
   recibe en el Origen de un Anuncio (no lo ve en `inbox` ni en `list`; quien recibe en un Repo suscrito, sí).
+- 2026-12-14: arreglos de la revisión (4 hallazgos). (1) `_check_push_target` compara las URL de push con el remoto
+  resuelto en el clon (`ls-remote --get-url <remoto>`), no con la URL de fetch de `origin`: un `remote.origin.url`
+  global (con o sin `pushurl`) ya no mueve el destino sin verse; el clon guarda en `gvsd.checkedTarget` adónde
+  llevaba el remoto al comprobar la privacidad y, si un `insteadOf` posterior (global o `GIT_CONFIG_*`) lo mueve, se
+  vuelve a comprobar estricta antes del push. Fuera de git (un `Host` de `~/.ssh/config`, redirecciones HTTP) no se
+  mira. (2) `privacy.same_repo` normaliza cualquier host (usuario, puerto, mayúsculas del host, `.git` y barra
+  final) y las rutas locales (`file://`, `\`, barras repetidas, letra de unidad); host, owner o ruta distintos nunca
+  casan. (3) `_checked` no escribe en una ruta de `snapshot.problems` (`bad_write`), y `members add` no toma por «sin
+  Miembros» un Repo con un Miembro ilegible (`not_permitted`). (4) Viñeta del destino del push en
+  `h2-repo-datos.md` §Privacidad.
 
 ## Verification
 
@@ -39,4 +50,10 @@ Cerrar siete leves de `docs/records/pending.md` mientras `P-r0td7b` sigue bloque
   `test_a_lock_that_vanishes_before_its_removal_is_not_an_error` y
   `test_member_with_an_instant_that_does_not_exist_is_invalid` (sin `gvsd/datarepo.py`): rojos de aserción, verdes
   con el arreglo. El test por CLI del Anuncio falla si `can_see` acepta recibir en el Origen (comprobado a mano).
+- Arreglos de la revisión, `red-without-fix.sh` (rojos de aserción): `test_global_url_and_pushurl_of_origin`,
+  `test_an_instead_of_added_after_the_check_is_checked_again`, `test_an_instead_of_in_the_environment_is_checked_again`,
+  `test_a_moved_target_that_is_private_is_used_and_checked_once` y
+  `test_a_member_that_cannot_be_read_is_not_rewritten` (sin `gvsd/datarepo.py`);
+  `test_a_push_instead_of_to_the_same_repo_by_another_way_is_used` y `SameRepoTest` (sin `gvsd/privacy.py`);
+  `FirstAddWithAnUnreadableMember` (sin `gvsd/ops.py`). `test_global_url_of_origin` ya pasaba antes: guarda.
 - Check: unittest, `cargo fmt --check`, `clippy -D warnings` y `cargo test --workspace` en verde.

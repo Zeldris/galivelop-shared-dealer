@@ -320,6 +320,11 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             if action != "add":
                 raise Refused("unknown_member", f"{target} is not a member: this data repo has no members yet; "
                                                 f"run `gvsd members add` first")
+            unread = sorted(path for path, _ in snapshot.problems if path.startswith("members/"))
+            if unread:
+                # Un Miembro que no se pudo leer puede ser el admin: sin él, cualquiera se haría admin.
+                raise Refused(team.NOT_PERMITTED, f"{unread[0]} cannot be read, so this data repo may already have "
+                                                  f"members: fix or remove it by hand before adding one")
             owners = _owners(snapshot)
             own = snapshot.members.get(author)  # un documento sin entrada válida no pierde su historial
             last = _last_at(own)

@@ -13,7 +13,7 @@ import sys
 import urllib.error
 import urllib.request
 from typing import Callable, Mapping
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from gvsd import git
 from gvsd.errors import GvsdError
@@ -82,12 +82,62 @@ def github_repo(remote: str) -> tuple[str, str] | None:
 
 
 def same_repo(first: str, second: str) -> bool:
-    """Si dos URL nombran el mismo repositorio: iguales, o de GitHub con el mismo `owner/nombre` (sin mayúsculas)."""
+    """Si dos URL nombran el mismo repositorio: iguales; de GitHub con el mismo `owner/nombre` (sin mayúsculas); o
+    con el mismo host y la misma ruta, sea cual sea el protocolo (`ssh`, `https`, `git@host:`, `file://`).
+
+    Lo que se normaliza no cambia de repositorio: el usuario y el puerto de la URL, las mayúsculas del host, la barra
+    final, el `.git` final en un host (no en una ruta local, donde `x` y `x.git` son carpetas distintas) y `\\` por
+    `/` en una ruta local. Un host, un owner o una ruta distintos nunca casan.
+    """
     if first == second:
         return True
     one, other = github_repo(first), github_repo(second)
-    return one is not None and other is not None and \
-        tuple(part.lower() for part in one) == tuple(part.lower() for part in other)
+    if one is not None or other is not None:
+        return one is not None and other is not None and \
+            tuple(part.lower() for part in one) == tuple(part.lower() for part in other)
+    here, there = _location(first), _location(second)
+    return here is not None and here == there
+
+
+def _location(url: str) -> tuple[str, str] | None:
+    """`(host, ruta)` de una URL de git, para compararla; host vacío para una ruta local. `None` si no se entiende."""
+    if "://" in url:
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname or ""
+        except ValueError:
+            return None
+        scheme = parts.scheme.lower()
+        if scheme == "file":
+            return ("", _local_path(unquote(parts.path))) if host in ("", "localhost") else None
+        if scheme not in _SCHEMES or not host:
+            return None
+        path = unquote(parts.path)
+    else:
+        match = re.fullmatch(r"(?:[^/\\:@]+@)?([^/\\:@]{2,}):(.*)", url)
+        if not match:
+            return "", _local_path(url)
+        host, path = match.groups()
+    segments = [segment for segment in path.split("/") if segment]
+    if not segments or any(segment in (".", "..") for segment in segments):
+        return None
+    if segments[-1].lower().endswith(".git"):
+        segments[-1] = segments[-1][:-4]
+        if not segments[-1]:
+            return None
+    return host.lower().rstrip("."), "/".join(segments)
+
+
+def _local_path(path: str) -> str:
+    """Una ruta local con `/`, sin barras repetidas ni la final, y la letra de unidad de Windows en minúscula."""
+    path = path.replace("\\", "/")
+    if re.match(r"/[A-Za-z]:/", path):  # `file:///C:/x`
+        path = path[1:]
+    if re.match(r"[A-Za-z]:", path):
+        path = path[0].lower() + path[1:]
+    lead = "//" if path.startswith("//") else "/" if path.startswith("/") else ""
+    segments = [segment for segment in path.split("/") if segment and segment != "."]
+    return lead + "/".join(segments)
 
 
 def resolve_alias(remote: str) -> str:

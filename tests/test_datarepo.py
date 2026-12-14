@@ -718,6 +718,18 @@ class ReadTest(DataRepoTestCase):
         self.assertEqual(dict(snapshot.problems), {"members/ana__at__example.org.json": "invalid",
                                                    "members/bea__at__example.org.json": "invalid"})
 
+    def test_a_member_that_cannot_be_read_is_not_rewritten(self):
+        # Reescribirlo perdería su historial: `members add` lo haría con lo poco que entiende.
+        path = "members/ana__at__example.org.json"
+        broken = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": [
+            {"by": "ana@example.org", "admin": True, "receives": [], "sends": [], "at": "2026-13-05T15:32:07.123Z"}]}
+        self.seed({path: broken})
+        repo, head = self.open(), self.remote_head()
+        fixed = dict(broken, history=[dict(broken["history"][0], at=AT)])
+        message = self.fails("bad_write", repo.write, lambda snapshot: Write({path: fixed}, "reescribe"))
+        self.assertIn(f"{path} is invalid", message)
+        self.assertEqual(self.remote_head(), head)
+
     def test_paths_differing_only_in_case_are_not_read(self):
         doc = event()
         lower = path_of(doc)
@@ -876,6 +888,75 @@ class PushTargetTest(DataRepoTestCase):
     def test_no_origin(self):
         git.run("remote", "remove", "origin", cwd=self.repo.clone)
         self.assertIn("no origin", self.fails("git", self.repo._check_push_target))
+
+    # Lo que mueve el destino: `pushInsteadOf` y `pushurl` (arriba, solo el push); un `remote.origin.url` global, que
+    # va delante del del clon; un `insteadOf` añadido después de comprobar la privacidad (global o en `GIT_CONFIG_*`),
+    # que mueve fetch y push juntos. Un `Host` de `~/.ssh/config` o una redirección HTTP no los ve git: no se miran.
+
+    def mirror(self):
+        """Otro Repo de datos con lo mismo: el fetch desde él funciona y solo el push dice adónde va la escritura."""
+        path = self.root / "mirror.git"
+        git.run("clone", "-q", "--bare", self.remote, str(path))
+        return str(path), git.run("rev-parse", "main", cwd=path).stdout.strip()
+
+    def test_global_url_and_pushurl_of_origin(self):
+        mirror, before = self.mirror()
+        self.global_config(f'[remote "origin"]\n url = {mirror}\n pushurl = {mirror}\n')
+        head = self.remote_head()
+        self.assertIn("remote.origin.url", self.fails("privacy_unknown", self.repo.write, adds(event())))
+        self.assertEqual((self.remote_head(), git.run("rev-parse", "main", cwd=mirror).stdout.strip()), (head, before))
+
+    def test_global_url_of_origin(self):
+        mirror, before = self.mirror()
+        self.global_config(f'[remote "origin"]\n url = {mirror}\n')
+        self.fails("privacy_unknown", self.repo.write, adds(event()))
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def moved(self, mirror, private):
+        """La privacidad de lo que resuelve git: pública para `mirror` si no es `private`; el resto no es de GitHub."""
+        checked = []
+
+        def check(remote, query):
+            resolved = datarepo.privacy.resolve_alias(remote)
+            checked.append(resolved)
+            return None if resolved != mirror else datarepo.privacy.PRIVATE if private else datarepo.privacy.PUBLIC
+        patcher = mock.patch.object(datarepo.privacy, "check", side_effect=check)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return checked
+
+    def test_an_instead_of_added_after_the_check_is_checked_again(self):
+        mirror, before = self.mirror()
+        checked = self.moved(mirror, private=False)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        self.fails("public_repo", self.repo.write, adds(event()))
+        self.assertEqual(checked, [mirror])
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def test_an_instead_of_in_the_environment_is_checked_again(self):
+        mirror, before = self.mirror()
+        self.moved(mirror, private=False)
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{mirror}.insteadOf",
+                                          "GIT_CONFIG_VALUE_0": self.remote}):
+            self.fails("public_repo", self.repo.write, adds(event()))
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def test_a_moved_target_that_is_private_is_used_and_checked_once(self):
+        mirror, _ = self.mirror()
+        checked = self.moved(mirror, private=True)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        first = self.repo.write(adds(event()))
+        self.repo.write(adds(event()))
+        self.assertEqual(checked, [mirror])
+        git.run("merge-base", "--is-ancestor", first.commit, "main", cwd=mirror)  # falla si no llegó
+
+    def test_a_push_instead_of_to_the_same_repo_by_another_way_is_used(self):
+        # `file://` y la barra final nombran el mismo `--bare`: no es otro destino.
+        self.global_config(f'[url "file://{self.remote}/"]\n pushInsteadOf = {self.remote}\n')
+        self.assertIn(f"file://{self.remote}/",
+                      git.run("remote", "get-url", "--push", "origin", cwd=self.repo.clone).stdout)
+        result = self.repo.write(adds(event()))
+        self.assertEqual(result.commit, self.remote_head())
 
 
 class PathTest(DataRepoTestCase):

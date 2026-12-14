@@ -192,11 +192,28 @@ class SameRepoTest(unittest.TestCase):
     def test_same_repo(self):
         same = [("/x/data.git", "/x/data.git"),
                 ("https://github.com/Zeldris/gvsd-data", "git@github.com:zeldris/gvsd-data.git"),
-                ("ssh://git@ssh.github.com/zeldris/gvsd-data.git", "https://github.com/zeldris/GVSD-data/")]
+                ("ssh://git@ssh.github.com/zeldris/gvsd-data.git", "https://github.com/zeldris/GVSD-data/"),
+                # Otros hosts: el `pushInsteadOf` de ssh a https de siempre, `.git`, barra final, usuario y puerto.
+                ("https://gitlab.com/acme/data", "git@gitlab.com:acme/data.git"),
+                ("https://GitLab.com/acme/sub/data.git/", "ssh://git@gitlab.com:22/acme/sub/data"),
+                ("https://user:secret@example.com/acme/data", "https://example.com/acme/data.git"),
+                # Rutas locales: `file://`, barra final o repetida, `\\` de Windows y la letra de unidad.
+                ("/x/data.git", "/x/data.git/"), ("/x/data.git", "file:///x/data.git"),
+                ("/x//data.git", "file://localhost/x/data.git/"), ("C:\\x\\d.git", "c:/x/d.git"),
+                ("C:/x/d.git", "file:///C:/x/d.git"), ("/x/my data.git", "file:///x/my%20data.git")]
         different = [("/x/data.git", "/x/other.git"),
                      ("https://github.com/zeldris/gvsd-data", "git@github.com:someone/gvsd-data.git"),
                      ("https://github.com/zeldris/gvsd-data", "https://gitlab.com/zeldris/gvsd-data"),
-                     ("https://example.com/zeldris/gvsd-data", "https://example.com/zeldris/gvsd-data.git")]
+                     # Otro host, otro owner, otra ruta: nunca el mismo, aunque el resto case.
+                     ("https://gitlab.com/acme/data", "https://gitlab.example.com/acme/data"),
+                     ("https://gitlab.com/acme/data", "git@gitlab.com:evil/data.git"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/acme/data2"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/acme/sub/data"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/ACME/data"),
+                     ("https://gitlab.com/acme/data", "/acme/data"),
+                     ("https://gitlab.com/acme/data", "https://gitlab.com/acme/x/../data"),
+                     ("/x/data", "/x/data.git"), ("/x/data.git", "x/data.git"), ("/x/data.git", "file://host/x/data.git"),
+                     ("/x/a/../data.git", "/x/data.git"), ("https://gitlab.com/", "https://gitlab.com/.git")]
         for first, second in same:
             with self.subTest(first=first, second=second):
                 self.assertTrue(privacy.same_repo(first, second))

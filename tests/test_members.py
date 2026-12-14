@@ -4,6 +4,7 @@ from pathlib import Path
 
 from gvsd import core, ids, members, ops, schemas
 from gvsd.datarepo import Snapshot
+from gvsd.errors import Refused
 from tests.test_core import DEST, MSG, ORIGIN, OTHER, at, created, ev
 
 ADMIN = "ana@example.org"
@@ -268,3 +269,14 @@ class FirstAddWithFutureHistory(unittest.TestCase):
                                    now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
         history = write.files[members.path("ana@example.org")]["history"]
         self.assertGreater(history[-1]["at"], old["at"], "first must replay after the old entry")
+
+
+class FirstAddWithAnUnreadableMember(unittest.TestCase):
+    def test_an_unreadable_member_is_not_taken_for_no_members(self):
+        # El único admin, con una fecha que no existe, sale de `snapshot.members`: el Repo no está «sin Miembros».
+        snapshot = Snapshot([], {"acme/x": {}}, {}, [(members.path("adm@example.org"), "invalid")], None, False, None)
+        with self.assertRaises(Refused) as caught:
+            ops.members_change("add", "eve@example.org", "eve@example.org", {},
+                               now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn("cannot be read", caught.exception.message)

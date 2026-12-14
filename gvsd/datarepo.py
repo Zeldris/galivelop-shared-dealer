@@ -41,6 +41,7 @@ BAD_JSON = "bad_json"
 MISPLACED = "misplaced"
 INVALID = "invalid"
 UNKNOWN_FILE = "unknown_file"
+_CHECKED_KEY = "gvsd.checkedTarget"  # en el clon: el destino de `remote` cuando se comprobó su privacidad
 
 _SYNCED = "gvsd-synced"
 _REGULAR = ("100644", "100755")
@@ -224,6 +225,8 @@ class DataRepo:
                  privacy_checked: bool) -> Optional[WriteResult]:
         """Un intento entero; `None` si el remoto avanzó y hay que repetirlo."""
         if not self._ensure_clone(privacy_checked=privacy_checked):
+            if privacy_checked:
+                self._remember_target()  # `init` acaba de comprobar la privacidad con el clon que ya había
             self._restore()
             try:
                 self._sync()
@@ -290,22 +293,43 @@ class DataRepo:
                                    f"state is unknown, read it again before retrying: {detail}")
 
     def _check_push_target(self) -> None:
-        """Cada URL de push de `origin` es el Repo de datos de la URL de fetch, la que se comprobó que es privada.
+        """Cada URL de push de `origin` es el Repo de datos cuya privacidad se comprobó.
 
-        `url.<x>.pushInsteadOf` y `remote.origin.pushurl` (de cualquier configuración de git, también la global)
-        cambian solo el push: sin esto, el Repo de datos podría ir a otro owner sin que lo vea `privacy`.
+        El destino es `self.remote` con los alias `url.<x>.insteadOf` aplicados en el clon, no la URL de fetch de
+        `origin`: un `remote.origin.url` global se pone delante de la del clon y movería fetch y push juntos. Mueven
+        el push `url.<x>.pushInsteadOf`, `remote.origin.pushurl` y `remote.origin.url` de cualquier configuración de
+        git (global, del sistema, un `include`, `GIT_CONFIG_*`): eso se rechaza. Un `insteadOf` añadido después de la
+        comprobación mueve el destino: se vuelve a comprobar, estricta, antes de subir.
         """
-        fetch = self._git("remote", "get-url", "origin", check=False)
         pushes = self._git("remote", "get-url", "--push", "--all", "origin", check=False)
-        if fetch.returncode != 0 or pushes.returncode != 0:
+        if pushes.returncode != 0:
             raise GvsdError("git", f"the clone {self.clone} has no origin: nothing pushed")
-        target = fetch.stdout.strip()
-        urls = [url for url in pushes.stdout.splitlines() if url.strip()]
-        if not urls or any(not privacy.same_repo(url.strip(), target) for url in urls):
+        resolved = self._resolved_target()
+        urls = [url.strip() for url in pushes.stdout.splitlines() if url.strip()]
+        if not urls or any(not privacy.same_repo(url, resolved) for url in urls):
             raise GvsdError("privacy_unknown", f"the clone {self.clone} would push the data repo somewhere else than "
-                                               f"{self.remote} (a url.*.pushInsteadOf or remote.origin.pushurl in "
-                                               f"the git config; see git remote get-url --push --all origin there): "
-                                               f"nothing pushed")
+                                               f"{self.remote} (a url.*.pushInsteadOf, remote.origin.pushurl or "
+                                               f"remote.origin.url in the git config; see git remote get-url --push "
+                                               f"--all origin there): nothing pushed")
+        if resolved != self._checked_target():
+            self._require_private(strict=True)
+            self._remember_target(resolved)
+
+    def _resolved_target(self, clone: Optional[Path] = None) -> str:
+        """`self.remote` como lo usará git en el clon, con los `insteadOf` aplicados (no la URL de `origin`)."""
+        result = self._git("ls-remote", "--get-url", self.remote, clone=clone, check=False)
+        if result.returncode != 0 or not result.stdout.strip():
+            raise GvsdError("git", f"git cannot resolve the data repo remote in the clone {clone or self.clone}")
+        return result.stdout.strip()
+
+    def _checked_target(self) -> Optional[str]:
+        """El destino que tenía el remoto cuando se comprobó su privacidad; `None` en un clon de antes de guardarlo."""
+        result = self._git("config", "--local", "--get", _CHECKED_KEY, check=False)
+        return result.stdout.rstrip("\n") if result.returncode == 0 else None
+
+    def _remember_target(self, target: Optional[str] = None, clone: Optional[Path] = None) -> None:
+        """Apunta en el clon el destino recién comprobado: si un alias lo mueve después, el push lo vuelve a comprobar."""
+        self._git("config", "--local", _CHECKED_KEY, target or self._resolved_target(clone), clone=clone)
 
     def _checked(self, write: Any, tree: Mapping[str, str], snapshot: Snapshot) -> Write:
         """Lo que devolvió `op`, comprobado contra las reglas de escritura; si no, `bad_write`."""
@@ -314,6 +338,7 @@ class DataRepo:
         if not write.files:
             raise _bad_write("a Write needs at least one file")
         names = _by_folded_name({*tree, *(path for path in write.files if isinstance(path, str))})
+        broken = dict(snapshot.problems)
         for path, document in write.files.items():
             if not isinstance(path, str):
                 raise _bad_write(f"not a path: {path!r}")
@@ -342,6 +367,9 @@ class DataRepo:
             twins = [other for other in names[path.casefold()] if other != path]
             if twins:
                 raise _bad_write(f"{path} differs only in case from {twins[0]}: macOS and Windows see one file")
+            if path in broken:
+                # La lectura no lo entendió: reescribirlo perdería lo que tiene (el historial de un Miembro).
+                raise _bad_write(f"{path} is {broken[path]} in the data repo: fix or remove it by hand first")
             if path in tree:
                 if kind == "gvsd.event/1":
                     raise _bad_write(f"{path} already exists: an event is never rewritten")
@@ -516,6 +544,7 @@ class DataRepo:
                                    # Un enlace simbólico del Repo de datos sale como archivo normal: no se sigue.
                                    ("core.symlinks", "false")):
                     self._git("config", key, value, clone=partial)
+                self._remember_target(clone=partial)
                 try:
                     self._sync(partial)
                 except _FetchFailed as exc:

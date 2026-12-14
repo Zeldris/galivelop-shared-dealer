@@ -144,6 +144,13 @@ espera de hasta 30 s; si no llega, error `locked`. Entre máquinas, el push seri
   - otra respuesta o sin red: **desconocido**.
 - `init` falla con `privacy_unknown` si es desconocido. Un clon nuevo hecho sin `init` (la primera orden en un
   contenedor) avisa y sigue si es desconocido, y falla si es público.
+- **El push va solo adonde se comprobó** (LEV-1). Antes de cada push, cada URL de push de `origin`
+  (`git remote get-url --push --all`) tiene que ser el mismo repositorio (`privacy.same_repo`: mismo host y ruta,
+  sea cual sea el protocolo) que el remoto con sus alias `insteadOf` aplicados en el clon, no la URL de fetch de
+  `origin`. Un `url.<x>.pushInsteadOf`, un `remote.origin.pushurl` o un `remote.origin.url` de otra configuración de
+  git (global, del sistema, `GIT_CONFIG_*`) que lleve a otro sitio da `privacy_unknown` y nada sale. El clon apunta
+  (`gvsd.checkedTarget`) adónde llevaba el remoto al comprobar su privacidad; si un `insteadOf` posterior lo mueve,
+  la privacidad se vuelve a comprobar, estricta (`public_repo` o `privacy_unknown`), antes de subir.
 - En los tests, la consulta se inyecta: ningún test sale a la red.
 
 ## `gvsd init` (Q-24)
