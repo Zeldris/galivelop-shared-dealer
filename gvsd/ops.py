@@ -222,6 +222,11 @@ def authorize_repo(snapshot: Snapshot, repo: str, email: EmailSource, at: str, w
                                       f"that receives or sends on {repo}")
 
 
+def _subscribers(snapshot: Snapshot, origin: str) -> list:
+    """Los Repos dados de alta que están suscritos a los Anuncios de `origin`."""
+    return [repo for repo, document in snapshot.repos.items() if origin in document.get("subscriptions", [])]
+
+
 def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     """Lo que `email` puede ver (`members.can_see`): el estado con solo los eventos de sus mensajes.
 
@@ -236,7 +241,7 @@ def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     visible = set()
     if perms is not None:
         visible = {m.id for m in core.compute(snapshot.events).messages.values()
-                   if team.can_see(perms, m.channel, m.origin, m.to)}
+                   if team.can_see(perms, m.channel, m.origin, m.to, _subscribers(snapshot, m.origin))}
     return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
 
 
@@ -268,6 +273,12 @@ def _after(instant: str) -> str:
     """El instante un milisegundo después."""
     seconds = calendar.timegm(time.strptime(instant[:19], "%Y-%m-%dT%H:%M:%S"))
     return ids.format_instant(seconds * 1000 + int(instant[20:23]) + 1)
+
+
+def _last_at(document: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """El `at` más tardío del historial de un Miembro; `None` si no hay."""
+    instants = [e["at"] for e in (document or {}).get("history", []) if isinstance(e, dict) and isinstance(e.get("at"), str)]
+    return max(instants) if instants else None
 
 
 def _owners(snapshot: Snapshot) -> list:
@@ -305,12 +316,22 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
                 raise Refused("unknown_member", f"{target} is not a member: this data repo has no members yet; "
                                                 f"run `gvsd members add` first")
             owners = _owners(snapshot)
+            own = snapshot.members.get(author)  # un documento sin entrada válida no pierde su historial
+            last = _last_at(own)
+            if last is not None and at <= last:
+                at = _after(last)  # `replay` ordena por `at`: `first` no puede quedar antes de lo ya escrito
             first = {"at": at, "by": author, "admin": True, "receives": [f"{o}/*" for o in owners],
                      "sends": [{"from": f"{a}/*", "to": f"{b}/*"} for a in owners for b in owners]}
-            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author, "history": [first]}
+            files[team.path(author)] = {"kind": "gvsd.member/1", "email": author,
+                                        "history": [*(own["history"] if own else []), first]}
             at = _after(at)
             outcome["activated"] = True
         else:
+            # `replay` ordena por `at`: con el reloj de otro admin adelantado, el cambio no puede quedar antes de lo suyo
+            for who in (target, author):
+                last = _last_at(snapshot.members.get(who))
+                if last is not None and at <= last:
+                    at = _after(last)
             now_perms = timeline.at(author, at)
             if now_perms is None or not now_perms.admin:
                 raise Refused(team.NOT_PERMITTED, f"{author} is not an admin: only an admin changes the members")
@@ -322,8 +343,7 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
         # `activated`: el documento del autor recién creado es el vigente si el objetivo es él mismo.
         history = list(files[team.path(target)]["history"]) if team.path(target) in files else             list(current["history"]) if current else []
         existing = timeline.at(target, at) if timeline.active else (
-            team.Permissions(True, tuple(files[team.path(author)]["history"][0]["receives"]),
-                             tuple((x["from"], x["to"]) for x in files[team.path(author)]["history"][0]["sends"]))
+            team.Permissions(True, tuple(first["receives"]), tuple((x["from"], x["to"]) for x in first["sends"]))
             if target == author else None)
         if action == "add" and existing is not None:
             if outcome["activated"]:
@@ -582,15 +602,26 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         at = now()
         snapshot, before = compute_visible(snapshot, actor.get("email"), at, published)  # solo se acusa lo que se ve
         document = inbox.build_inbox(before, repo, at)
-        pending = [item for item in document["items"] if item["action"] == "ack"]
+        events = []
+        pending = []
+        if any(item["action"] == "ack" for item in document["items"]):
+            _registered(repo, snapshot)  # antes de autorizar: el orden de errores no cambia
+        for item in document["items"]:
+            if item["action"] != "ack":
+                continue
+            event = _event(chosen.get(item["id"]) or ids.new_ulid(), item["id"], "ack", at, repo, actor, {})
+            found = before.messages[item["id"]]
+            try:
+                authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
+            except Refused as refused:
+                if refused.code != team.NOT_PERMITTED:
+                    raise
+                continue  # lo ve (p. ej. por `sends`) pero no puede acusarlo: se salta
+            chosen[item["id"]] = event["id"]
+            pending.append(item)
+            events.append(event)
         if not pending:
             raise Unchanged(f"nothing to acknowledge in the inbox of {repo}", document)
-        _registered(repo, snapshot)
-        events = [_event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
-                  for item in pending]
-        for event in events:
-            found = before.messages[event["message"]]
-            authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         after = core.compute([*snapshot.events, *events], before.published)
         known = {ignored.event for ignored in before.ignored}
         new = {event["id"] for event in events}
