@@ -222,9 +222,13 @@ def authorize_repo(snapshot: Snapshot, repo: str, email: EmailSource, at: str, w
                                       f"that receives or sends on {repo}")
 
 
-def _subscribers(snapshot: Snapshot, origin: str) -> list:
-    """Los Repos dados de alta que están suscritos a los Anuncios de `origin`."""
-    return [repo for repo, document in snapshot.repos.items() if origin in document.get("subscriptions", [])]
+def _subscribers(snapshot: Snapshot) -> Dict[str, list]:
+    """Origen -> los Repos dados de alta que están suscritos a sus Anuncios; se calcula una vez por lectura."""
+    by_origin: Dict[str, list] = {}
+    for repo, document in snapshot.repos.items():
+        for origin in dict.fromkeys(document.get("subscriptions", [])):
+            by_origin.setdefault(origin, []).append(repo)
+    return by_origin
 
 
 def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
@@ -240,8 +244,9 @@ def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     perms = timeline.at(email, at)
     visible = set()
     if perms is not None:
+        subscribers = _subscribers(snapshot)
         visible = {m.id for m in core.compute(snapshot.events).messages.values()
-                   if team.can_see(perms, m.channel, m.origin, m.to, _subscribers(snapshot, m.origin))}
+                   if team.can_see(perms, m.channel, m.origin, m.to, subscribers.get(m.origin, ()))}
     return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
 
 

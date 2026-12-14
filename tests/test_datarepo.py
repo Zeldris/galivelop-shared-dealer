@@ -705,6 +705,19 @@ class ReadTest(DataRepoTestCase):
             "members/ana__at__example.org.json": "invalid", "members/otro.json": "misplaced",
             "members/x/y.json": "unknown_file"})
 
+    def test_member_with_an_instant_that_does_not_exist_is_invalid(self):
+        # El esquema impone la forma `...SS.mmmZ` de `at` (lo que asumen `ops._last_at`/`_after`); un mes 13 la cumple.
+        entry = {"by": "ana@example.org", "admin": True, "receives": [], "sends": []}
+        good = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": [dict(entry, at=AT)]}
+        self.seed({"members/ana__at__example.org.json": dict(good, history=[dict(entry, at=AT),
+                                                                         dict(entry, at="2026-13-05T15:32:07.123Z")]),
+                   "members/bea__at__example.org.json": dict(good, email="bea@example.org", history=[
+                       dict(entry, at="2026-12-05 15:32:07Z")])})
+        snapshot = self.open().read()
+        self.assertEqual(snapshot.members, {})
+        self.assertEqual(dict(snapshot.problems), {"members/ana__at__example.org.json": "invalid",
+                                                   "members/bea__at__example.org.json": "invalid"})
+
     def test_paths_differing_only_in_case_are_not_read(self):
         doc = event()
         lower = path_of(doc)

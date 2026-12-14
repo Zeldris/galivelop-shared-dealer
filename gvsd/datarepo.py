@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
-from gvsd import git, home as homes, ids, lock, members as team, privacy, schemas
+from gvsd import core, git, home as homes, ids, lock, members as team, privacy, schemas
 from gvsd.errors import GvsdError
 
 MARK = "gvsd-data.json"
@@ -438,7 +438,9 @@ class DataRepo:
                 else:
                     problem = MISPLACED
             elif problem is None and is_member:
-                if schemas.validate(document) or document["kind"] != "gvsd.member/1":
+                # El esquema da la forma de `at`; una fecha que no existe (mes 13) tampoco vale: `ops._after` la lee.
+                if schemas.validate(document) or document["kind"] != "gvsd.member/1" \
+                        or any(core.parse_instant(entry["at"]) is None for entry in document["history"]):
                     problem = INVALID
                 elif path == team.path(document["email"]):
                     people[document["email"]] = document

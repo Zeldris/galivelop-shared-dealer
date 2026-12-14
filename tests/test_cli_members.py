@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from gvsd import git, home, members
+from gvsd import git, home, ids, members
 from tests.test_cli_messages import MessagesTestCase
 
 ALICE, BOB = "alice@example.org", "bob@example.org"
@@ -203,6 +203,32 @@ class AccessTest(MembersTestCase):
         self.assertEqual(len(self.succeeds("list", "--all", cwd=self.admin)["items"]), 2)
         self.assertEqual(self.succeeds("check", cwd=self.grun)["ok"], True)
         self.assertIn(other, [m["id"] for m in self.succeeds("list", "--all", cwd=self.admin)["items"]])
+        self.as_(self.grun, ALICE)
+
+    def test_receiving_only_on_the_origin_of_an_announcement_does_not_show_it(self):
+        # Un Anuncio lo ve quien envía desde su Origen o recibe en un Repo suscrito a él: recibir en el Origen no basta.
+        self.succeeds("subscribe", "gart", cwd=self.grun)
+        self.pushed += 1
+        self.as_(self.gart, ALICE)
+        announced = self.succeeds("announce", "0.4", "--repo", "gart", cwd=self.gart)["message"]
+        self.pushed += 1
+        for email, repo in (("carol@example.org", "acme/gart"), ("dan@example.org", "acme/galivelop-grun")):
+            self.succeeds("members", "add", email, "--receives", repo, cwd=self.admin)
+            self.pushed += 1
+        short = ids.short_id("announcement", announced)
+
+        def inbox_text():  # los Anuncios del Buzón solo salen en texto
+            code, out, err = self.run_cli("inbox", cwd=self.grun)
+            self.assertEqual((code, err), (0, ""), out)
+            return out
+
+        self.as_(self.grun, "dan@example.org")  # recibe en grun, suscrito a gart: lo ve
+        self.assertIn(short, inbox_text())
+        self.assertEqual([i["id"] for i in self.succeeds("list", "--all", cwd=self.grun)["items"]], [announced])
+        self.as_(self.grun, "carol@example.org")  # solo recibe en gart, el Origen: no lo ve
+        self.assertNotIn(short, inbox_text())
+        self.assertEqual(self.succeeds("list", "--all", cwd=self.grun)["items"], [])
+        self.error("unknown_message", "show", announced, cwd=self.grun)
         self.as_(self.grun, ALICE)
 
     def test_inbox_ack_only_acks_what_is_visible(self):
