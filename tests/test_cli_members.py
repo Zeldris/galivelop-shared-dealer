@@ -342,5 +342,36 @@ class EmptyListTest(MembersTestCase):
         self.error("unknown_member", "members", "set", BOB, "--admin", cwd=self.admin)
 
 
+
+class UnreadableMemberTest(MembersTestCase):
+    """LEV-2: un Miembro ilegible sin ninguno legible cierra los permisos; no los apaga."""
+
+    def plant(self, path, content):
+        """Un archivo escrito a mano en el Repo de datos, como el que deja una edición rota."""
+        hand = self.root / "hand"
+        git.run("clone", "-q", self.remote, str(hand))
+        (hand / path).parent.mkdir(parents=True, exist_ok=True)
+        (hand / path).write_text(content, encoding="utf-8")
+        git.run("add", path, cwd=hand)
+        git.run("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "hand", cwd=hand)
+        git.run("push", "-q", "origin", "HEAD:main", cwd=hand)
+        self.pushed += 1
+
+    def test_writes_are_refused_reads_show_nothing_and_list_says_why(self):
+        self.send()
+        path = members.path(ALICE)
+        self.plant(path, "{")
+        message = self.refusal("not_permitted", "notify", "gart", "--title", "t", cwd=self.grun)
+        self.assertIn(f"{path} cannot be read", message)
+        self.assertIn(f"{path} cannot be read",
+                      self.refusal("not_permitted", "repo", "add", "acme/new", cwd=self.grun))
+        self.assertEqual(self.succeeds("inbox", cwd=self.gart)["items"], [])
+        self.assertEqual(self.succeeds("list", "--all", cwd=self.gart)["items"], [])
+        listed = self.succeeds("members", "list")
+        self.assertEqual((listed["active"], listed["members"]), (True, []))
+        code, out, _ = self.run_cli("members", "list")
+        self.assertIn(f"{path} cannot be read, so permissions stay closed", out)
+
+
 if __name__ == "__main__":
     unittest.main()
