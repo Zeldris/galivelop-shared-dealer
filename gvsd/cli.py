@@ -458,11 +458,12 @@ def _read_file(path: str, what: str, call: _Call) -> str:
 
 
 def _no_duplicates(pairs: list) -> Dict[str, Any]:
-    keys = [key for key, _ in pairs]
-    for key in keys:
-        if keys.count(key) > 1:
+    found: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in found:
             raise ValueError(f"the key {key!r} is repeated in an object")
-    return dict(pairs)
+        found[key] = value
+    return found
 
 
 def _no_constant(name: str) -> Any:
@@ -494,6 +495,10 @@ def _piece(index: int, item: Any) -> Dict[str, Any]:
     for name in _PIECE_TEXTS:
         if name in item and (not isinstance(item[name], str) or not item[name].strip()):
             raise GvsdError("usage", f"{where}: {name} must be a text that is not blank")
+        try:
+            item.get(name, "").encode("utf-8")
+        except UnicodeEncodeError as exc:  # un sustituto suelto (`"\ud800"`): JSON válido que no se puede escribir
+            raise GvsdError("usage", f"{where}: {name} cannot be written as UTF-8") from exc
     for name in _PIECE_NUMBERS:
         value = item.get(name, 1)
         if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= _MAX_INT:

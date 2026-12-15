@@ -293,6 +293,23 @@ class PiecesFileTest(MessagesTestCase):
         self.assertIn("cannot both be read from stdin", error["message"])
         self.assert_no_commit()
 
+    def test_a_text_that_is_not_utf8_is_usage_with_its_piece(self):
+        for name in ("description", "format", "path"):
+            piece = dict({"key": "a", "description": "x"}, **{name: "\ud800"})
+            self.bad(json.dumps([piece]), f"piece 0 (a): {name} cannot be written as UTF-8")
+
+    def test_an_object_with_many_keys_takes_linear_time(self):
+        class Key(str):  # cuenta las comparaciones: un tope de tiempo fallaría con la máquina cargada
+            compared = 0
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                Key.compared += 1
+                return str.__eq__(self, other)
+        pairs = [(Key(f"k{n}"), n) for n in range(2000)]
+        self.assertEqual(len(cli._no_duplicates(pairs)), 2000)
+        self.assertLess(Key.compared, 20000)
+
     def test_other_type_is_usage(self):
         self.bad(self.PIECES, "goes with --type activo, not contrato", type="contrato")
 

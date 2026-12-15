@@ -29,4 +29,4 @@ Fuera: `gvsd fetch` (`ACT-2`), la app y las skills (`ACT-3`).
 ## Files
 
 `gvsd/schemas/`, `gvsd/core.py`, `gvsd/ops.py`, `gvsd/delivery.py`, `gvsd/git.py`, `gvsd/views.py`, `gvsd/cli.py`,
-`tests/`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`
+`tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`
