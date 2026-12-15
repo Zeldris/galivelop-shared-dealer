@@ -88,5 +88,10 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - ACT-1 (observación): `reason: " "` en un `return` vale en el esquema (la CLI sí lo rechaza), y los textos de una Pieza se aceptan sin recortar y con NUL.
 - ACT-1 (observación): `ops.py` y `delivery.py` usan ayudantes privados de `core.py` (`_is_relative_path`).
 - ACT-1 sin probar en Windows: `git.blob_digests` (hilos y `taskkill`); lo comprueba la persona con un `deliver --files` real.
+- ACT-2 (leve): el esquema del evento admite un `delivery.commit` de 7 a 64 hexadecimales junto a `files`, y `fetch` pide el sha entero (40 o 64). `deliver` siempre escribe el entero; solo pasaría con un evento hecho a mano. Exigirlo en el núcleo cuando hay `files`.
+- ACT-2 (leve): `fetch` baja el árbol entero del commit entregado, no solo los archivos de la Entrega; con un Destino grande se notará (mirar `--filter=blob:none`).
+- ACT-2 (observación): con `GIT_DEFAULT_HASH=sha256` en el entorno, `fetch` de un commit sha1 fallaría (por lectura).
+- ACT-2 (observación): `show` y otras lecturas tapan con `***` una ruta que contenga el usuario del remoto (8 letras o más); solo `fetch` enseña las suyas tal cual. `fetch.py` usa la privada `delivery._raw_origin`.
+- ACT-2 sin probar en Windows ni macOS (junctions, borrado de los objetos de git de solo lectura, Ctrl-C) ni contra GitHub real: lo comprueba la persona con un `gvsd fetch` de verdad.
 - ACT-3: mirar que el cliente Rust acepte enteros escritos como `1.0` en `size`, `width` y `height` (el esquema los deja pasar).
 - `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).
