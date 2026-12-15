@@ -201,7 +201,10 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     if "pieces" in document:
         lines += ["", "pieces:"]
         for piece in document["pieces"]:
-            size = f" {piece['width']}x{piece['height']}" if "width" in piece and "height" in piece else ""
+            if "width" in piece and "height" in piece:
+                size = f" {piece['width']}x{piece['height']}"
+            else:
+                size = "".join(f", {k} {piece[k]}" for k in ("width", "height") if k in piece)
             extra = "".join(f", {k} {piece[k]}" for k in ("format", "path") if k in piece)
             lines.append(f"  {piece['key']}: {piece['description']}{size}{extra}")
     if "files" in document:

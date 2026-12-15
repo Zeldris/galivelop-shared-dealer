@@ -202,6 +202,27 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("return", {"reason": ""}), "at least 1")
         self.rejects(event("return", {"reason": "x", "y": 1}), 'unknown property "y"')
 
+    def test_integer_maximum(self):
+        big, over = 9007199254740991, 9007199254740992
+        piece = lambda **kw: event("created", dict(REQUEST, request_type="activo",
+                                                   pieces=[dict({"key": "a", "description": "x"}, **kw)]))
+        file_ = lambda n: event("deliver", {"delivery": {"commit": "abc1234"},
+                                            "files": [{"path": "a", "size": n, "sha256": "a" * 64}]})
+        for doc in (piece(width=big, height=big), file_(big)):
+            self.assertEqual(schemas.validate(doc), [])
+        for doc in (piece(width=over), piece(height=over), file_(over)):
+            self.rejects(doc, "at most 9007199254740991")
+        msg = dict(MESSAGE, pieces=[{"key": "a", "description": "x", "width": over}])
+        self.rejects(msg, "at most 9007199254740991")
+        msg = dict(MESSAGE, files=[{"path": "a", "size": over, "sha256": "a" * 64}])
+        self.rejects(msg, "at most 9007199254740991")
+
+    def test_shared_defs_match_between_event_and_message(self):
+        load = lambda n: json.loads((Path(schemas.__file__).parent / "schemas" / f"gvsd.{n}.1.schema.json").read_text("utf-8"))
+        ev_defs, msg_defs = load("event")["$defs"], load("message")["$defs"]
+        for name in ("pieces", "files", "pieceKey", "sha256"):
+            self.assertEqual(ev_defs[name], msg_defs[name], name)
+
     def test_message_with_assets(self):
         doc = dict(MESSAGE, pieces=[{"key": "a", "description": "x"}], files=[{"path": "a", "size": 1, "sha256": "a" * 64,
                                                                               "piece": "a"}],

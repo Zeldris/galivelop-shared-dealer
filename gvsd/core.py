@@ -253,6 +253,9 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
     files = [dict(f) for f in data.get("files", ())] if kind == "deliver" else []
     if kind == "deliver":
+        for f in files:
+            if not _is_relative_path(f["path"]):
+                return BAD_CONTENT, f"la ruta {f['path']!r} no es relativa a la raíz del Destino"
         repeated = _first_repeated(f["path"] for f in files)
         if repeated is not None:
             return BAD_CONTENT, f"la ruta {repeated!r} está repetida entre los archivos"
@@ -272,6 +275,15 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         msg.status = target
     msg.updated, msg.last_by = ev["at"], repo
     return None
+
+
+def _is_relative_path(path: str) -> bool:
+    """Ruta de archivo de una Entrega: relativa, con `/`, sin segmentos vacíos, `.` ni `..`, sin unidad de Windows."""
+    if not path or path.startswith("/") or "\\" in path:
+        return False
+    if len(path) >= 2 and path[1] == ":" and path[0].isalpha():
+        return False
+    return all(seg not in ("", ".", "..") for seg in path.split("/"))
 
 
 def _first_repeated(values: Iterable[str]) -> Optional[str]:

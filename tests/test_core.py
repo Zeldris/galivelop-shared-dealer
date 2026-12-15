@@ -353,10 +353,6 @@ class Contradictions(unittest.TestCase):
         self.assertEqual((r.messages[MSG].status, r.messages[other].status), ("open", "seen"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 PIECES = [{"key": "73", "description": "icono"}, {"key": "74", "description": "fondo", "format": "png"}]
 SHA = "a" * 64
 
@@ -461,6 +457,22 @@ class Assets(unittest.TestCase):
                   ev("deliver", 3, DEST, {"delivery": {"commit": "abc1234"}, "files": [file_("a", "73")]})]
         self.assertEqual(self.rejected(*events)[1][0][0], core.BAD_CONTENT)
 
+    def test_unsafe_file_paths_are_bad_content(self):
+        for path in ("/etc/x", "../x", "a/../x", "./a.png", "a/./b", "a//b", "a/", "C:/x", "c:x", "a\\b", "."):
+            m, ignored = self.rejected(*activo([file_(path)]))
+            self.assertEqual([c for c, _ in ignored], [core.BAD_CONTENT], path)
+            self.assertEqual((m.status, m.files), ("accepted", []), path)
+            self.assertIn(repr(path), core.compute(activo([file_(path)])).ignored[0].text)
+        for path in ("a.png", "a/b.png", "ab:c/d", ".hidden", "a..b", "x/.y"):
+            self.assertEqual(self.rejected(*activo([file_(path)]))[0].status, "delivered", path)
+        # `a.png` y `./a.png` ya no cuelan una ruta repetida: la segunda es mala
+        self.assertEqual(self.rejected(*activo([file_("a.png"), file_("./a.png")]))[1][0][0], core.BAD_CONTENT)
+
+    def test_piece_path_is_informative(self):
+        pieces = [{"key": "a", "description": "x", "path": "/abs/../x\\y"}]
+        m = one([created(request_type="activo", pieces=pieces)])
+        self.assertEqual(m.pieces, pieces)
+
     def test_bad_content_after_a_return_keeps_the_state(self):
         events = activo([file_("a")]) + [ev("return", 4, ORIGIN, {"reason": "r"}),
                                          ev("deliver", 5, DEST, {"delivery": {"commit": "def5678"},
@@ -488,3 +500,7 @@ class Assets(unittest.TestCase):
         ):
             r = core.compute([event])
             self.assertEqual([i.code for i in r.ignored], [core.INVALID], event)
+
+
+if __name__ == "__main__":
+    unittest.main()

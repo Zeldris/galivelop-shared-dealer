@@ -315,7 +315,8 @@ class ShowTest(ReadTestCase):
 
     def test_pieces_files_and_returns(self):
         pieces = [{"key": "73", "description": "icono", "format": "svg", "width": 32, "height": 32},
-                  {"key": "74", "description": "fondo"}]
+                  {"key": "74", "description": "fondo"}, {"key": "75", "description": "ancho", "width": 32},
+                  {"key": "76", "description": "alto", "height": 16, "format": "png"}]
         sha = "b" * 64
         files = [{"path": "e/73.svg", "size": 120, "sha256": sha, "piece": "73"},
                  {"path": "e/74a.png", "size": 9, "sha256": sha, "piece": "74", "candidate": True}]
@@ -331,6 +332,8 @@ class ShowTest(ReadTestCase):
         code, out, err = self.run_cli("show", ULID_A[-6:].lower())
         self.assertEqual((code, err), (0, ""))
         self.assertIn("  73: icono 32x32, format svg", out)
+        self.assertIn("  75: ancho, width 32\n", out)
+        self.assertIn("  76: alto, height 16, format png\n", out)
         self.assertIn("  e/74a.png  9 bytes  [candidate of 74]", out)
         self.hand(ULID_A, "return", "acme/galivelop-grun", {"reason": "el trazo no se lee"}, actor="person")
         document = self.read_json("gvsd.message/1", "show", ULID_A[-6:].lower())
