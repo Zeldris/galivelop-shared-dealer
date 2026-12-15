@@ -1,7 +1,8 @@
 """La CLI `gvsd`: `init` (`docs/design/h2-repo-datos.md`) y los subcomandos de H3 (`docs/design/h3-cli.md`).
 
 Todo lo que se imprime pasa por `Redactor`: un remoto puede llevar una contraseña o un token (el `origin` de una
-sesión en la nube) y no sale en ninguna salida. `config.json` y el clon guardan el remoto entero, como git.
+sesión en la nube) y no sale en ninguna salida. Solo las rutas de los archivos que `fetch` ha escrito
+(`fetch.Verbatim`) van tal cual. `config.json` y el clon guardan el remoto entero, como git.
 """
 
 from __future__ import annotations
@@ -14,10 +15,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Union
 from urllib.parse import unquote
 
-from gvsd import __version__, context, core, delivery, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -190,7 +191,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _add_read_commands(commands: Any) -> None:
-    """`inbox`, `list`, `show` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
+    """`inbox`, `list`, `show`, `fetch` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
     box = commands.add_parser("inbox", parents=[_common(read=True)], help="what the acting repo has pending",
                               description="The inbox of the acting repo.")
     box.add_argument("--ack", action="store_true", help="acknowledge everything that waits for an ack, in one commit")
@@ -208,6 +209,16 @@ def _add_read_commands(commands: Any) -> None:
                                description="Show a message, its thread, delivery, wait and events.")
     show.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     show.set_defaults(run=_run_show)
+    bring = commands.add_parser("fetch", parents=[_common(read=True)], help="bring the files of a delivery, checked",
+                                description="Write the files of a delivery, checked, in a folder of the origin's "
+                                            "checkout. All or nothing; it writes no event.")
+    bring.add_argument("message", metavar="id", help="the request: full id, P-xxxxxx or its 6 characters")
+    bring.add_argument("--into", metavar="FOLDER", required=True,
+                       help="where to write them, inside the checkout (created if missing)")
+    bring.add_argument("--piece", metavar="KEY", action="append", default=[],
+                       help="only the files of the piece KEY (repeatable)")
+    bring.add_argument("--force", action="store_true", help="replace the files that are already there and differ")
+    bring.set_defaults(run=_run_fetch)
     check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
                                 description="Report problems of the data repo; exit 1 if there are any.")
     check.set_defaults(run=_run_check)
@@ -324,7 +335,7 @@ def _add_text(command: argparse.ArgumentParser, title: str, body: str, body_file
 
 
 # Lo que devuelve cada orden: el documento de `--json` y las líneas de texto para personas.
-Output = Tuple[Dict[str, Any], List[str]]
+Output = Tuple[Dict[str, Any], Sequence[Union[str, fetch.Line]]]
 
 
 class _Call:
@@ -334,6 +345,7 @@ class _Call:
                  cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
         self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
         self.stdin = stdin
+        self.learn: Callable[[str], None] = lambda text: None  # enseña a `Redactor` un remoto que puede llevar secretos
         self.email: Optional[str] = None
         self.email_read = False  # `_git_email` lee git una sola vez por orden
         self.exit_code = 0  # `check` sale con 1 si hay problemas, con su documento en stdout
@@ -836,6 +848,20 @@ def _run_show(call: _Call) -> Output:
     return document, views.show_lines(document)
 
 
+def _run_fetch(call: _Call) -> Output:
+    options = call.options
+    snapshot, result, _ = _read(call)
+    message = context.resolve_message(options.message, result)
+    if options.repo is not None:
+        acting = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
+        if acting != message.origin:
+            raise GvsdError("not_in_repo", f"the files of a delivery are for the origin of the request "
+                                           f"({message.origin}), not for {acting}")
+    document = fetch.fetch(message, call.cwd, options.into, pieces=options.piece, force=options.force,
+                           learn=call.learn)
+    return views.with_stale(document, snapshot.stale, snapshot.synced), fetch.lines(message, document)
+
+
 def _run_check(call: _Call) -> Output:
     snapshot, result, _ = _read(call, filtered=False)
     document = views.check_document(snapshot, result, snapshot.stale)
@@ -872,6 +898,7 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
             redact.learn(repo.remote)
         folder = os.getcwd() if cwd is None else cwd
         call = _Call(options, repo, env, folder, warn, gh, source)
+        call.learn = redact.learn
         document, lines = options.run(call)
     except GvsdError as exc:
         return _fail(exc.code, redact(exc.message), as_json, out, err, getattr(exc, "reason", None))
@@ -881,12 +908,14 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         print(json.dumps(_redacted(document, redact)), file=out)
     else:
         for line in lines:
-            print(redact(line), file=out)
+            print("".join(_redacted([line] if isinstance(line, str) else list(line), redact)), file=out)
     return call.exit_code
 
 
 def _redacted(value: Any, redact: Redactor) -> Any:
-    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`."""
+    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`, salvo las `fetch.Verbatim`."""
+    if isinstance(value, fetch.Verbatim):
+        return value
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):

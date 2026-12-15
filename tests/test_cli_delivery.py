@@ -458,10 +458,9 @@ class DeliverFilesTest(DeliveryTestCase):
 
     def test_names_with_spaces_accents_and_glob_characters_are_literal(self):
         message = self.request([])
-        names = ["w/a b.txt", "w/ñandú.txt", "w/st*r.txt", "w/br[a].txt", "w/-lead.txt", "w/:colon.txt", "-top.txt",
-                 ":top.txt"]
+        names = ["w/a b.txt", "w/ñandú.txt", "w/br[a].txt", "w/-lead.txt", "-top.txt"]
         data = {name: name.encode() for name in names}
-        data.update({"w/stXr.txt": b"no", "w/bra.txt": b"no", "w/other.txt": b"no"})
+        data.update({"w/bra.txt": b"no", "w/other.txt": b"no"})
         sha = self.add(data)
         for name in names:
             with self.subTest(name=name):
@@ -537,6 +536,32 @@ class DeliverFilesTest(DeliveryTestCase):
         self.fails("usage", "lfs/pointer.png is a Git LFS pointer", message, sha, "--files", "lfs")
         event = self.deliver(message, sha, "--files", "lfs/notes.md")  # solo menciona LFS: es un texto normal
         self.assertEqual([f["path"] for f in event["data"]["files"]], ["lfs/notes.md"])
+
+    def commit_tree(self, names):
+        """Un commit subido con esos nombres, que el disco de la máquina puede no admitir."""
+        oid = git.run("rev-parse", "HEAD:pushed.txt", cwd=self.code).stdout.strip()
+        git.run("rm", "-r", "-q", "--cached", "--ignore-unmatch", "w", cwd=self.code)
+        config = ["core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false"]
+        for name in names:
+            git.run("update-index", "--add", "--cacheinfo", f"100644,{oid},{name}", cwd=self.code, config=config)
+        git.run("commit", "-q", "-m", "names", cwd=self.code, config=config)
+        git.run("push", "-q", "origin", "main", cwd=self.code)
+        return git.run("rev-parse", "HEAD", cwd=self.code).stdout.strip()
+
+    def test_paths_that_fetch_would_always_refuse_are_not_delivered(self):
+        message = self.request()
+        for names, text in (((":top",), "':'"), (("aux.svg",), "'aux.svg' is a reserved name in Windows"),
+                            (("st*r.txt",), "'*'"), (("end.",), "ends in a dot or a space"),
+                            (("end ",), "ends in a dot or a space"), (("Icon.png", "icon.png"), "are the same file"),
+                            (("a", "A/b"), "needs a folder with that name")):
+            with self.subTest(names=names):
+                sha = self.commit_tree(["w/ok.png", *(f"w/{name}" for name in names)])
+                said = self.fails("usage", text, message, sha, "--piece", "73=w/ok.png", "--files", "w",
+                                  "--without", "74")
+                for name in names:
+                    self.assertIn(f"w/{name}", said)
+        event = self.deliver(message, sha, "--piece", "73=w/ok.png", "--without", "74")  # solo cuenta lo que se entrega
+        self.assertEqual([f["path"] for f in event["data"]["files"]], ["w/ok.png"])
 
     def test_a_name_that_is_not_utf8(self):
         message = self.request([])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import signal
@@ -61,13 +62,17 @@ def environment(base: Mapping[str, str] | None = None) -> dict[str, str]:
 
 
 def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None = None,
-        config: Sequence[str] = (), check: bool = True, text: bool = True) -> GitResult:
+        config: Sequence[str] = (), check: bool = True, text: bool = True,
+        git_dir: str | os.PathLike | None = None) -> GitResult:
     """`git -c <config>... <args>`. Con `check`, una salida distinta de 0 lanza `GitError`.
+
+    `git_dir` nombra el repositorio con `--git-dir` en vez de buscarlo desde `cwd`: un repo `--bare` lo necesita donde
+    la persona tiene `safe.bareRepository=explicit`.
 
     Con `text=False`, `stdout` son los bytes tal cual (nombres que no son UTF-8); `stderr` sigue siendo texto.
     Pasado `timeout` (segundos) mata el grupo de procesos entero y lanza `GitError`, con o sin `check`.
     """
-    command = [GIT]
+    command = [GIT, *_git_dir_options(git_dir)]
     for option in config:
         command += ["-c", option]
     command += args
@@ -111,12 +116,17 @@ _HEAD = 1024
 _ERROR_LIMIT = 1 << 16
 
 
-def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float = 600.0) -> Dict[str, BlobDigest]:
+def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float = 600.0,
+                 into: str | os.PathLike | None = None,
+                 git_dir: str | os.PathLike | None = None) -> Dict[str, BlobDigest]:
     """Tamaño y `sha256` de los bytes de cada blob (sin filtros: ni autocrlf ni smudge ni textconv), con un solo
-    `git cat-file --batch` y leyendo por trozos. Mismo entorno, grupo de procesos y `GitError` que `run`.
+    `git cat-file --batch` y leyendo por trozos. Mismo entorno, `git_dir`, grupo de procesos y `GitError` que `run`.
 
     Vuelve como mucho `timeout` más unos segundos después de empezar, aunque un nieto de git retenga una tubería.
-    Si se leyeron todos los blobs y solo `stderr` sigue retenido, devuelve el resultado."""
+    Si se leyeron todos los blobs y solo `stderr` sigue retenido, devuelve el resultado.
+
+    Con `into` (una carpeta vacía de quien llama), los bytes de cada blob quedan además en `<into>/<oid>`, escritos según
+    se leen; si falla, lo que haya a medias lo borra quien llama, con su carpeta."""
     unique = list(dict.fromkeys(oids))
     if not unique:
         return {}
@@ -124,8 +134,9 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
         raise GitError(f"git cat-file: no such directory: {os.fspath(cwd)}")
     try:
         process = subprocess.Popen(
-            [GIT, "cat-file", "--batch"], cwd=cwd, env=environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, bufsize=0, **_group_options(sys.platform))
+            [GIT, *_git_dir_options(git_dir), "cat-file", "--batch"], cwd=cwd, env=environment(),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+            **_group_options(sys.platform))
     except OSError as exc:
         raise GitError(f"cannot run git: {exc}") from exc
     errors: list[bytes] = []
@@ -154,7 +165,7 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
 
     def read() -> None:
         try:
-            outcome["failure"] = _read_blobs(process.stdout, unique, result)
+            outcome["failure"] = _read_blobs(process.stdout, unique, result, into)
         except BaseException as exc:  # llega a quien llama como `GitError`, no se pierde en el hilo
             outcome["error"] = exc
         finally:
@@ -180,6 +191,8 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
             process.wait(timeout=_REAP_SECONDS)
         except subprocess.TimeoutExpired:
             pass
+        if into is not None and threads[2].ident is not None:
+            threads[2].join(timeout=_REAP_SECONDS)  # que suelte su archivo: quien llama va a borrar la carpeta
         raise
     failure, error = str(outcome["failure"]), outcome["error"]
     if timed_out or failure or error is not None or len(result) != len(unique):
@@ -206,7 +219,8 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
     return result
 
 
-def _read_blobs(stream, oids: Sequence[str], result: Dict[str, BlobDigest]) -> str:
+def _read_blobs(stream, oids: Sequence[str], result: Dict[str, BlobDigest],
+                into: str | os.PathLike | None = None) -> str:
     """Lee de `stream` (sin búfer) la respuesta de `cat-file --batch` a `oids`; devuelve el fallo o `""`."""
     buffer = b""
 
@@ -226,14 +240,17 @@ def _read_blobs(stream, oids: Sequence[str], result: Dict[str, BlobDigest]) -> s
             return f"cannot read the blob {oid}: {b' '.join(header).decode('utf-8', 'replace') or 'no answer'}"
         remaining, digest, head = int(header[2]), hashlib.sha256(), b""
         size = remaining
-        while remaining:
-            if not buffer and not more():
-                return f"the blob {oid} ended early"
-            part, buffer = buffer[:remaining], buffer[remaining:]
-            if len(head) < _HEAD:
-                head = (head + part)[:_HEAD]
-            digest.update(part)
-            remaining -= len(part)
+        with contextlib.nullcontext() if into is None else open(os.path.join(into, oid), "xb") as copy:
+            while remaining:
+                if not buffer and not more():
+                    return f"the blob {oid} ended early"
+                part, buffer = buffer[:remaining], buffer[remaining:]
+                if len(head) < _HEAD:
+                    head = (head + part)[:_HEAD]
+                digest.update(part)
+                if copy is not None:
+                    copy.write(part)
+                remaining -= len(part)
         if not buffer and not more() or buffer[:1] != b"\n":
             return f"the blob {oid} ended early"
         buffer = buffer[1:]
@@ -272,6 +289,10 @@ def _close(pipe) -> None:
 
 def _as_text(value: str | bytes) -> str:
     return value if isinstance(value, str) else value.decode("utf-8", "replace")
+
+
+def _git_dir_options(git_dir: str | os.PathLike | None) -> list[str]:
+    return [] if git_dir is None else [f"--git-dir={os.fspath(git_dir)}"]
 
 
 def _text_options(text: bool) -> dict:

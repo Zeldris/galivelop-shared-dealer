@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from gvsd import context, core, git, home as homes
+from gvsd import context, core, git, home as homes, paths
 from gvsd.datarepo import Snapshot
 from gvsd.errors import GvsdError
 
@@ -170,6 +170,7 @@ def read_files(selection: Selection, sha: str, cwd: str | os.PathLike) -> List[D
         raise GvsdError("usage", "no files to deliver")
     if len(chosen) > MAX_FILES:
         raise GvsdError("usage", f"{len(chosen)} files: a delivery carries at most {MAX_FILES}")
+    paths.check_paths(sorted(chosen), "usage")  # lo que `fetch` rechazaría siempre no se entrega
     digests = git.blob_digests([entries[path][1] for path in chosen], cwd=cwd, timeout=READ_TIMEOUT)
     files: List[Dict[str, object]] = []
     for path in sorted(chosen):

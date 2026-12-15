@@ -14,6 +14,8 @@ CODES = frozenset({
     "not_permitted", "no_email", "unknown_member",
     # v0.5 (`docs/design/v0.5.md`): una Entrega sin archivo para alguna Pieza de la Petición.
     "missing_piece",
+    # v0.5, `fetch`: archivos que no se pueden traer, que no son los entregados, que pisarían otros o con una ruta peligrosa.
+    "not_available", "checksum", "exists", "unsafe_path",
 })
 
 
