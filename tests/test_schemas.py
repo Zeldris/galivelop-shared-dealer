@@ -156,6 +156,64 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("wait", {}), 'missing required property "wait"')
         self.rejects(event("ack", {"x": 1}), 'unknown property "x"')
 
+    def test_assets_valid(self):
+        piece = {"key": "73", "description": "d", "format": "svg", "width": 32, "height": 32, "path": "src/a.svg"}
+        files = [{"path": "a", "size": 0, "sha256": "f" * 64}, {"path": "b", "size": 3, "sha256": "0" * 64, "piece": "73",
+                                                                  "candidate": True},
+                 {"path": "c", "size": 3, "sha256": "0" * 64, "candidate": False}]
+        for doc in (event("created", dict(REQUEST, request_type="activo", pieces=[piece, {"key": "a", "description": "x"}])),
+                    event("created", dict(REQUEST, request_type="activo",
+                                          pieces=[{"key": "a" * 64, "description": "x"}])),
+                    event("created", dict(REQUEST, request_type="activo",
+                                          pieces=[{"key": "a", "description": "x"}] * 1000)),
+                    event("deliver", {"delivery": {"commit": "abc1234"}, "files": files}),
+                    event("return", {"reason": "no vale"})):
+            self.assertEqual(schemas.validate(doc), [])
+
+    def test_assets_rejections(self):
+        ok = {"path": "a", "size": 1, "sha256": "a" * 64}
+        pieces = lambda items, **kw: event("created", dict(REQUEST, request_type=kw.get("t", "activo"), pieces=items))
+        deliver = lambda files, delivery=None: event("deliver", {"delivery": delivery or {"commit": "abc1234"},
+                                                                  "files": files})
+        piece = {"key": "a", "description": "x"}
+        self.rejects(pieces([piece], t="otro"), "no value is allowed here")
+        self.rejects(event("created", dict(REQUEST, request_type="activo", pieces=[])), "at least 1")
+        self.rejects(pieces([piece] * 1001), "at most 1000")
+        self.rejects(pieces([dict(piece, key="a" * 65)]), "does not match")
+        self.rejects(pieces([dict(piece, key="A")]), "does not match")
+        self.rejects(pieces([{"key": "a"}]), 'missing required property "description"')
+        self.rejects(pieces([dict(piece, width=0)]), "must be at least 1")
+        self.rejects(deliver([]), "at least 1")
+        self.rejects(deliver([ok] * 1001), "at most 1000")
+        self.rejects(deliver([ok], {"version": "0.4"}), "no value is allowed here")
+        self.rejects(deliver([ok], {"file": "x"}), "no value is allowed here")
+        self.rejects(deliver([dict(ok, size=-1)]), "must be at least 0")
+        self.rejects(deliver([dict(ok, size=True)]), "integer")
+        self.rejects(deliver([dict(ok, size=1.5)]), "integer")
+        self.rejects(deliver([dict(ok, sha256="A" * 64)]), "does not match")
+        self.rejects(deliver([dict(ok, sha256="a" * 63)]), "does not match")
+        self.rejects(deliver([dict(ok, path=3)]), "string")
+        self.rejects(deliver([dict(ok, path="")]), "at least 1")
+        self.rejects(deliver([dict(ok, candidate=True)]), 'missing required property "piece"')
+        self.rejects(deliver([dict(ok, candidate="si", piece="a")]), "boolean")
+        self.rejects(deliver([dict(ok, piece="A")]), "does not match")
+        self.rejects(deliver([dict(ok, extra=1)]), 'unknown property "extra"')
+        self.rejects(event("return", {}), 'missing required property "reason"')
+        self.rejects(event("return", {"reason": ""}), "at least 1")
+        self.rejects(event("return", {"reason": "x", "y": 1}), 'unknown property "y"')
+
+    def test_message_with_assets(self):
+        doc = dict(MESSAGE, pieces=[{"key": "a", "description": "x"}], files=[{"path": "a", "size": 1, "sha256": "a" * 64,
+                                                                              "piece": "a"}],
+                   returns=[{"repo": "zeldris/grun", "actor": "person", "at": AT, "reason": "r"}])
+        doc["events"] = doc["events"] + [{"id": U1, "event": "return", "applied": True, "at": AT, "repo": "zeldris/grun",
+                                          "actor": {"kind": "agent", "via": "t"}}]
+        self.assertEqual(schemas.validate(doc), [])
+        self.assertEqual(schemas.validate(dict(LIST, items=[doc])), [])
+        self.rejects(dict(MESSAGE, returns=[{"repo": "zeldris/grun", "actor": "person", "at": AT}]),
+                     'missing required property "reason"')
+        self.rejects(dict(MESSAGE, files=[{"path": "a", "size": 1, "sha256": "x"}]), "does not match")
+
     def test_malformed_nested(self):
         self.rejects(event("created", dict(REQUEST, wait={"repo": "zeldris/gart"})), 'missing required property "version"')
         self.rejects(event("created", {"channel": "notice", "to": "zeldris/gart", "title": "t", "extra": 1}),

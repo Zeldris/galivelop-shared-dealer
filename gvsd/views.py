@@ -125,6 +125,13 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
         document["wait"] = dict(message.wait, met=met)
     if message.delivery:
         document["delivery"] = dict(message.delivery)
+    if message.pieces:
+        document["pieces"] = [dict(p) for p in message.pieces]
+    if message.files:
+        document["files"] = [dict(f) for f in message.files]
+    if message.returns:
+        document["returns"] = [{"repo": r.repo, "actor": r.actor, "at": r.at, "reason": r.reason}
+                               for r in message.returns]
     document["events"] = [_event_entry(e, codes) for e in ordered]
     return document
 
@@ -191,6 +198,22 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     if "delivery" in document:
         (kind, value), = document["delivery"].items()
         lines.append(f"delivery: {kind} {value}")
+    if "pieces" in document:
+        lines += ["", "pieces:"]
+        for piece in document["pieces"]:
+            size = f" {piece['width']}x{piece['height']}" if "width" in piece and "height" in piece else ""
+            extra = "".join(f", {k} {piece[k]}" for k in ("format", "path") if k in piece)
+            lines.append(f"  {piece['key']}: {piece['description']}{size}{extra}")
+    if "files" in document:
+        lines += ["", "files:"]
+        for item in document["files"]:
+            tag = ""
+            if "piece" in item:
+                tag = f"  [{'candidate of' if item.get('candidate') else 'piece'} {item['piece']}]"
+            lines.append(f"  {item['path']}  {item['size']} bytes{tag}")
+    if "returns" in document:
+        lines += ["", "returns:"]
+        lines += [f"  {r['at']}  {r['repo']} ({r['actor']}): {r['reason']}" for r in document["returns"]]
     if document["replies"]:
         lines += ["", "thread:"]
         lines += [f"  {r['at']}  {r['repo']} ({r['actor']}): {r['text']}" for r in document["replies"]]

@@ -313,6 +313,38 @@ class ShowTest(ReadTestCase):
         self.assertRegex(out, r"  acme/gart \(agent\): Hello\n")
         self.assertRegex(out, r"created  +acme/galivelop-grun \(agent, gvsd-cli\)\n")
 
+    def test_pieces_files_and_returns(self):
+        pieces = [{"key": "73", "description": "icono", "format": "svg", "width": 32, "height": 32},
+                  {"key": "74", "description": "fondo"}]
+        sha = "b" * 64
+        files = [{"path": "e/73.svg", "size": 120, "sha256": sha, "piece": "73"},
+                 {"path": "e/74a.png", "size": 9, "sha256": sha, "piece": "74", "candidate": True}]
+        plain = self.send(title="Plain")["message"]
+        self.assertFalse({"pieces", "files", "returns"} & set(self.read_json("gvsd.message/1", "show", plain)))
+        self.hand(ULID_A, "created", "acme/galivelop-grun",
+                  {"channel": "request", "to": "acme/gart", "title": "Assets", "request_type": "activo", "pieces": pieces})
+        self.hand(ULID_A, "ack", "acme/gart", {})
+        self.hand(ULID_A, "accept", "acme/gart", {}, actor="person")
+        self.hand(ULID_A, "deliver", "acme/gart", {"delivery": {"commit": "abc1234"}, "files": files})
+        document = self.read_json("gvsd.message/1", "show", ULID_A[-6:].lower())
+        self.assertEqual((document["pieces"], document["files"], "returns" in document), (pieces, files, False))
+        code, out, err = self.run_cli("show", ULID_A[-6:].lower())
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("  73: icono 32x32, format svg", out)
+        self.assertIn("  e/74a.png  9 bytes  [candidate of 74]", out)
+        self.hand(ULID_A, "return", "acme/galivelop-grun", {"reason": "el trazo no se lee"}, actor="person")
+        document = self.read_json("gvsd.message/1", "show", ULID_A[-6:].lower())
+        self.assertEqual((document["status"], "files" in document, "delivery" in document, document["returns"][0]["reason"]),
+                         ("accepted", False, False, "el trazo no se lee"))
+        self.assertEqual(document["events"][-1]["event"], "return")
+        code, out, err = self.run_cli("show", ULID_A[-6:].lower())
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out, r"returns:\n  \S+  acme/galivelop-grun \(person\): el trazo no se lee\n")
+        self.assertRegex(out, r"return   +acme/galivelop-grun \(person, test\)\n")
+        listed = self.read_json("gvsd.list/1", "list")
+        self.assertEqual([i["returns"][0]["reason"] for i in listed["items"] if "returns" in i], ["el trazo no se lee"])
+        self.assertEqual(self.run_cli("check")[0], 0)
+
     def test_ids_unknown_and_ambiguous(self):
         message = self.send()["message"]
         short = ids.short_id("request", message)
