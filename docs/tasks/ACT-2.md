@@ -19,7 +19,7 @@ Que el Origen reciba los archivos de una Entrega con una orden, comprobados. Dis
 - [x] Repetirlo no cambia nada; `--force` sustituye; `--piece` trae solo esa Pieza.
 - [x] `not_in_repo`, `not_available` y Entrega sin archivos, con su motivo.
 - [x] No deja carpetas temporales, tampoco al fallar; ningún test sale a la red.
-- [ ] `h3-cli.md` al día; check completo en verde.
+- [x] `h3-cli.md` al día; check completo en verde.
 
 ## Files
 
