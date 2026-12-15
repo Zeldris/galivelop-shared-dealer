@@ -13,12 +13,12 @@ Que el Origen reciba los archivos de una Entrega con una orden, comprobados. Dis
 
 ## Acceptance
 
-- [ ] Trae los archivos con sus bytes exactos desde un remoto de prueba, también de una rama que no es la principal.
-- [ ] No escribe nada si falla algo: `sha256` o tamaño distinto, ruta que sale de `--into` (`..`, absoluta, enlace),
+- [x] Trae los archivos con sus bytes exactos desde un remoto de prueba, también de una rama que no es la principal.
+- [x] No escribe nada si falla algo: `sha256` o tamaño distinto, ruta que sale de `--into` (`..`, absoluta, enlace),
   nombre que Windows no admite, choque de mayúsculas, archivo distinto ya presente sin `--force`.
-- [ ] Repetirlo no cambia nada; `--force` sustituye; `--piece` trae solo esa Pieza.
-- [ ] `not_in_repo`, `not_available` y Entrega sin archivos, con su motivo.
-- [ ] No deja carpetas temporales, tampoco al fallar; ningún test sale a la red.
+- [x] Repetirlo no cambia nada; `--force` sustituye; `--piece` trae solo esa Pieza.
+- [x] `not_in_repo`, `not_available` y Entrega sin archivos, con su motivo.
+- [x] No deja carpetas temporales, tampoco al fallar; ningún test sale a la red.
 - [ ] `h3-cli.md` al día; check completo en verde.
 
 ## Files

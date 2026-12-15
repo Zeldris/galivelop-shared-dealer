@@ -1,0 +1,552 @@
+"""`gvsd fetch`: un remoto local hace de `https://github.com/acme/gart` (`insteadOf`); ningún test sale a la red."""
+
+import hashlib
+import json
+import os
+import shutil
+import signal
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from gvsd import core, fetch, git, ids
+from gvsd.errors import GvsdError
+from tests import test_datarepo
+from tests.test_cli_messages import MessagesTestCase
+from tests.test_versions import hanging
+
+GRUN, GART = "acme/galivelop-grun", "acme/gart"
+BINARY = b"\x89PNG\r\n\x1a\n\x00\xff\xfe\r\n"
+CRLF = b"uno\r\ndos\ntres\r"
+
+
+def can_link():
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            os.symlink(folder, os.path.join(folder, "link"), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+LINKS = unittest.skipUnless(can_link(), "esta máquina no deja crear enlaces simbólicos")
+
+
+def entry(path, data, **extra):
+    return {"path": path, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), **extra}
+
+
+def commit_files(bare, files, branch="side", modes=None):
+    """Un commit con `files` ({ruta: bytes}) en `branch` del repo `bare`, sin carpeta de trabajo: los bytes tal cual."""
+    (Path(bare) / "index").unlink(missing_ok=True)
+    blob = Path(bare) / "blob.tmp"
+    for path, data in files.items():
+        blob.write_bytes(data)
+        oid = git.run("hash-object", "-w", "--no-filters", str(blob), cwd=bare).stdout.strip()
+        mode = (modes or {}).get(path, "100644")
+        if mode == "160000":
+            oid = "1" * 40
+        git.run("update-index", "--add", "--cacheinfo", f"{mode},{oid},{path}", cwd=bare)
+    tree = git.run("write-tree", cwd=bare).stdout.strip()
+    sha = git.run("commit-tree", "-m", "assets", tree, cwd=bare,
+                  config=["user.name=t", "user.email=t@invalid"]).stdout.strip()  # gw-allow-private
+    git.run("update-ref", f"refs/heads/{branch}", sha, cwd=bare)
+    return sha
+
+
+def snapshot(folder):
+    """Todo lo que hay en `folder` menos `.git`: ruta -> bytes, `None` si es una carpeta."""
+    return {path.relative_to(folder).as_posix(): path.read_bytes() if path.is_file() else None
+            for path in sorted(folder.rglob("*")) if ".git" not in path.relative_to(folder).parts}
+
+
+class FetchTestCase(test_datarepo.DataRepoTestCase):
+    """Un checkout del Origen y un remoto local del Destino; las carpetas temporales de `fetch` caen en `self.tmp`."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["GIT_ALLOW_PROTOCOL"] = "file"
+        self.code = self.bare("code.git")
+        for url in ("https://github.com/acme/gart", "https://github.com/acme/gart.git"):
+            git.run("config", "--global", f"url.{Path(self.code).as_posix()}.insteadOf", url)
+        self.top = self.root / "grun"
+        git.run("init", "-q", str(self.top))
+        git.run("remote", "add", "origin", "https://github.com/acme/Galivelop-Grun.git", cwd=self.top)
+        self.tmp = self.root / "tmp"
+        self.tmp.mkdir()
+        patcher = mock.patch.object(tempfile, "tempdir", str(self.tmp))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def message(self, files, sha, status="delivered", **changes):
+        values = {"id": ids.new_ulid(), "channel": "request", "request_type": "activo", "origin": GRUN, "to": GART,
+                  "title": "T", "status": status, "created": "", "updated": "", "delivery": {"commit": sha},
+                  "files": files}
+        return core.Message(**{**values, **changes})
+
+    def delivered(self, files, extra=None, **options):
+        """Una Entrega con los bytes de `files` ({ruta: bytes}); `extra`, lo que va de más en cada archivo."""
+        sha = commit_files(self.code, files, **options)
+        return self.message([entry(path, files[path], **(extra or {}).get(path, {})) for path in sorted(files)], sha)
+
+    def fetch(self, message, into="in", cwd=None, **options):
+        document = fetch.fetch(message, cwd or self.top, into, **options)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        return document
+
+    def refuses(self, code, text, message, into="in", cwd=None, **options):
+        """`fetch` falla con ese código y ese motivo, y deja el checkout y la carpeta temporal como estaban."""
+        before = snapshot(self.top)
+        with self.assertRaises(GvsdError) as caught:
+            fetch.fetch(message, cwd or self.top, into, **options)
+        self.assertEqual(caught.exception.code, code, caught.exception.message)
+        self.assertIn(text, caught.exception.message)
+        self.assertEqual(snapshot(self.top), before)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        return caught.exception.message
+
+    def statuses(self, document):
+        return {file["to"]: file["status"] for file in document["files"]}
+
+    def no_network(self):
+        return mock.patch.object(fetch, "_bring", side_effect=AssertionError("the network was used"))
+
+
+class BringTest(FetchTestCase):
+    def test_exact_bytes_from_a_branch_that_is_not_the_default(self):
+        commit_files(self.code, {"e/a.bin": b"main"}, branch="main")
+        git.run("config", "--global", "core.autocrlf", "true")
+        files = {"e/a.bin": BINARY, "e/sub/b.txt": CRLF, "e/empty": b"", "e/copy.bin": BINARY, "e/ñ o.txt": b"x" * 200000,
+                 "e/.gitattributes": b"* text eol=crlf\n"}
+        document = self.fetch(self.delivered(files), into="src/img")
+        self.assertEqual({path: data for path, data in snapshot(self.top / "src" / "img").items() if data is not None},
+                         {path[2:]: data for path, data in files.items()})
+        self.assertEqual({file["status"] for file in document["files"]}, {"written"})
+
+    def test_the_document(self):
+        files = {"e/73.svg": b"a", "e/74/x.png": b"b", "e/z": b"c"}
+        message = self.delivered(files, {"e/73.svg": {"piece": "73"}, "e/74/x.png": {"piece": "74", "candidate": True}})
+        document = self.fetch(message, into="src")
+        self.assertEqual(document, {"id": message.id, "commit": message.delivery["commit"], "into": "src", "files": [
+            {"path": "e/73.svg", "to": "src/73.svg", "status": "written", "piece": "73"},
+            {"path": "e/74/x.png", "to": "src/74/x.png", "status": "written", "piece": "74", "candidate": True},
+            {"path": "e/z", "to": "src/z", "status": "written"}]})
+
+    def test_only_the_delivered_commit_is_asked_for_without_history(self):
+        commit_files(self.code, {"e/a": b"old"})
+        message = self.delivered({"e/a": b"new"})
+        seen = []
+        real = fetch._entries
+
+        def look(bare, sha, *rest):
+            seen.append(git.run("rev-list", "--count", sha, cwd=bare).stdout.strip())
+            seen.append(git.run("for-each-ref", cwd=bare).stdout)
+            return real(bare, sha, *rest)
+        with mock.patch.object(fetch, "_entries", look):
+            self.fetch(message)
+        self.assertEqual(seen, ["1", ""])
+
+    def test_a_closed_request_can_be_fetched(self):
+        message = self.delivered({"a": b"x"})
+        message.status = "closed"
+        self.assertEqual(self.statuses(self.fetch(message)), {"in/a": "written"})
+
+    def test_the_machine_hooks_and_template_do_not_run(self):
+        mark = self.root / "ran"
+        for name in ("template/hooks", "hooks"):
+            hook = self.root / name / "reference-transaction"
+            hook.parent.mkdir(parents=True)
+            hook.write_text(f"#!/bin/sh\necho x >> '{mark.as_posix()}'\n")
+            hook.chmod(0o755)
+        message = self.delivered({"a": b"x"})
+        git.run("config", "--global", "init.templateDir", str(self.root / "template"))
+        git.run("config", "--global", "core.hooksPath", str(self.root / "hooks"))
+        self.fetch(message)
+        self.assertFalse(mark.exists())
+
+    @unittest.skipIf(sys.platform == "win32", "los permisos son de POSIX")
+    def test_the_executable_bit_is_not_kept_and_the_umask_is_respected(self):
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        self.fetch(self.delivered({"run.sh": b"x"}, modes={"run.sh": "100755"}))
+        self.assertEqual(stat.S_IMODE((self.top / "in" / "run.sh").stat().st_mode), 0o644)
+
+
+class NotAvailableTest(FetchTestCase):
+    def test_states_without_a_delivery_and_deliveries_without_files(self):
+        message = self.delivered({"a": b"x"})
+        with self.no_network():
+            for status in ("open", "accepted", "rejected", "withdrawn"):
+                with self.subTest(status=status):
+                    message.status = status
+                    self.refuses("not_available", f"is {status}, not delivered", message)
+            message.status, message.files = "delivered", []
+            self.refuses("not_available", "carries no files", message)
+
+    def test_a_commit_that_is_not_a_full_id_never_reaches_git(self):
+        message = self.delivered({"a": b"x"})
+        with self.no_network():
+            for bad in ("--upload-pack=touch x", "abcdef1", "HEAD", "a" * 41, "a" * 40 + "\n"):
+                with self.subTest(commit=bad):
+                    message.delivery = {"commit": bad}
+                    self.refuses("not_available", "full commit id", message)
+
+    def test_a_commit_or_a_repo_that_is_not_there(self):
+        message = self.delivered({"a": b"x"})
+        message.delivery = {"commit": "1" * 40}
+        self.refuses("not_available", "the commit is no longer there", message)
+        shutil.rmtree(self.code, onerror=lambda function, path, _: (os.chmod(path, stat.S_IWRITE), function(path)))
+        self.refuses("not_available", "cannot fetch the commit 1111111 of acme/gart", message)
+
+    def test_an_object_that_is_not_a_commit(self):
+        message = self.delivered({"a": b"x"})
+        tree = git.run("rev-parse", f"{message.delivery['commit']}^{{tree}}", cwd=self.code).stdout.strip()
+        message.delivery = {"commit": tree}
+        self.refuses("not_available", "is not a commit", message)
+
+    def test_a_fetch_without_answer_is_a_network_error(self):
+        message = self.delivered({"a": b"x"})
+        with hanging("--depth=1"):
+            self.refuses("network", "timed out", message)
+
+    def test_a_path_that_is_not_a_regular_file_of_the_commit(self):
+        files = {"e/ok": b"x", "e/link": b"ok", "e/sub": b"", "e/folder/f": b"y"}
+        sha = commit_files(self.code, files, modes={"e/link": "120000", "e/sub": "160000"})
+        for path, why in (("e/link", "symbolic link"), ("e/sub", "submodule"), ("e/nope", "is not a file"),
+                          ("e/folder", "is not a file")):
+            with self.subTest(path=path):
+                message = self.message([entry("e/ok", b"x"), entry(path, files.get(path, b""))], sha)
+                self.assertIn(path, self.refuses("not_available", why, message))
+
+    def test_another_size_or_sha256_is_a_checksum_error_with_the_path(self):
+        sha = commit_files(self.code, {"e/a": b"aaa", "e/b": b"bbb"})
+        good = entry("e/a", b"aaa")
+        for bad in (entry("e/b", b"BBB"), {**entry("e/b", b"bbb"), "size": 4}):
+            with self.subTest(bad=bad):
+                self.assertNotIn("e/a", self.refuses("checksum", "e/b", self.message([good, bad], sha)))
+
+
+class CheckoutTest(FetchTestCase):
+    def test_the_folder_must_be_a_checkout_of_the_origin(self):
+        message = self.delivered({"a": b"x"})
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.refuses("not_in_repo", "no git origin", message, cwd=outside)
+        git.run("init", "-q", str(outside))
+        git.run("remote", "add", "origin", "https://github.com/acme/other", cwd=outside)
+        self.refuses("not_in_repo", "this folder is a checkout of acme/other", message, cwd=outside)
+        self.refuses("not_in_repo", "not inside a working tree", message, cwd=self.top / ".git")
+
+    def test_into_is_relative_to_the_current_folder_or_absolute(self):
+        message = self.delivered({"e/a": b"x"})
+        (self.top / "src").mkdir()
+        self.assertEqual(self.fetch(message, into="img", cwd=self.top / "src")["files"][0]["to"], "src/img/a")
+        self.assertEqual(self.fetch(message, into=str(self.top / "abs"))["files"][0]["to"], "abs/a")
+        root = self.fetch(message, into=".")
+        self.assertEqual((root["into"], root["files"][0]["to"]), (".", "a"))
+
+    def test_into_outside_the_checkout_or_in_its_git_folder(self):
+        message = self.delivered({"a": b"x"})
+        with self.no_network():
+            for into in ("..", "../other", str(self.root), "src/../../x"):
+                with self.subTest(into=into):
+                    self.refuses("usage", "outside the checkout", message, into=into)
+            for into in (".git", ".git/hooks", ".GIT/x"):
+                with self.subTest(into=into):
+                    self.refuses("usage", "inside the git folder", message, into=into)
+            self.refuses("usage", "--into is empty", message, into=" ")
+
+    @LINKS
+    def test_into_follows_links_before_deciding(self):
+        message = self.delivered({"a": b"x"})
+        (self.top / "real").mkdir()
+        for name, target in (("out", self.root), ("hooks", self.top / ".git" / "hooks"), ("fine", self.top / "real")):
+            os.symlink(target, self.top / name, target_is_directory=True)
+        self.refuses("usage", "outside the checkout", message, into="out/x")
+        self.refuses("usage", "inside the git folder", message, into="hooks")
+        self.assertEqual(self.fetch(message, into="fine")["files"][0]["to"], "real/a")
+
+    def test_a_worktree_keeps_its_git_folder_safe_too(self):
+        git.run("commit", "-q", "--allow-empty", "-m", "x", cwd=self.top,
+                config=["user.name=t", "user.email=t@invalid"])  # gw-allow-private
+        tree = self.root / "tree"
+        git.run("worktree", "add", "-q", str(tree), cwd=self.top)
+        message = self.delivered({"a": b"x"})
+        self.assertEqual(self.fetch(message, cwd=tree)["files"][0]["to"], "in/a")
+        self.refuses("usage", "outside the checkout", message, cwd=tree, into=str(self.top / ".git"))
+
+
+class PathsTest(FetchTestCase):
+    def test_the_common_folder_of_the_whole_delivery_is_dropped_also_with_a_piece(self):
+        files = {"e/t/73/a": b"a", "e/t/73/b": b"b", "e/t/c": b"c"}
+        message = self.delivered(files, {"e/t/73/a": {"piece": "73"}, "e/t/73/b": {"piece": "73"}})
+        self.assertEqual(self.statuses(self.fetch(message, pieces=["73", "73"])),
+                         {"in/73/a": "written", "in/73/b": "written"})
+        self.assertEqual(self.statuses(self.fetch(message)),
+                         {"in/73/a": "same", "in/73/b": "same", "in/c": "written"})
+        self.assertEqual(self.statuses(self.fetch(self.delivered({"x/y/one": b"1"}), into="o")), {"o/one": "written"})
+
+    def test_common_depth(self):
+        for paths, depth in ((["a"], 0), (["a/b"], 1), (["a/b", "ab/c"], 0), (["a/b", "a/c/d"], 1),
+                             (["a/b/c", "a/b/d"], 2), (["a/x", "A/y"], 0), (["r", "a/b"], 0)):
+            with self.subTest(paths=paths):
+                self.assertEqual(fetch._common_depth(paths), depth)
+
+    def test_a_piece_without_files_is_a_usage_error(self):
+        message = self.delivered({"a": b"a"}, {"a": {"piece": "73"}})
+        with self.no_network():
+            self.assertIn("pieces with files: 73", self.refuses("usage", "'74'", message, pieces=["73", "74"]))
+
+    def test_unsafe_names_on_any_platform(self):
+        cases = {"/etc/x": "relative", "../x": "relative", "a/../x": "relative", "a//b": "relative", "a/./b": "relative",
+                 "": "relative", "a/": "relative", "C:/x": "':'", "C:x": "':'", "a\\b": "'\\\\'", "a/b:c": "':'",
+                 "a<b": "'<'", "a>b": "'>'", 'a"b': "'\"'", "a|b": "'|'", "a?b": "'?'", "a*b": "'*'",
+                 "a\nb": "'\\n'", "a\x00b": "'\\x00'", "a\x7fb": "'\\x7f'", "CON": "reserved", "a/nul.txt": "reserved",
+                 "com1.tar.gz/x": "reserved", "LPT9": "reserved", "aux .txt": "reserved", "COM¹": "reserved",
+                 "conin$": "reserved", "a./b": "dot or a space", "a ": "dot or a space", ".git/config": "folder of git",
+                 "a/.GIT/x": "folder of git", "git~1/x": "folder of git", ".g\u200cit/x": "folder of git",
+                 "\ud800": "valid Unicode"}
+        with self.no_network():
+            for path, why in cases.items():
+                with self.subTest(path=path):
+                    message = self.message([entry("ok", b""), entry(path, b"")], "1" * 40)
+                    self.refuses("unsafe_path", why, message)
+        fetch.check_paths(["console.txt", "com10", "a.b/.gitignore", ".github/x", "nul_/x", "com/x", "ñ/日本 1.png", "..a"])
+
+    def test_paths_that_clash_when_case_and_unicode_form_do_not_count(self):
+        for first, second, why in (("a/Icon.png", "A/icon.png", "same file"), ("x/\u00f1", "x/n\u0303", "same file"),
+                                   ("\u00c9", "e\u0301", "same file"), ("d/a", "D/A/b", "needs a folder"),
+                                   ("d/A/b", "d/a", "needs a folder")):
+            for paths in ((first, second), (second, first)):
+                with self.subTest(paths=paths), self.no_network():
+                    self.refuses("unsafe_path", why, self.message([entry(p, b"") for p in paths], "1" * 40))
+
+    def test_folders_that_differ_only_in_case_are_not_a_clash(self):
+        self.assertEqual(self.statuses(self.fetch(self.delivered({"A/x": b"1", "a/y": b"2"}))),
+                         {"in/A/x": "written", "in/a/y": "written"})
+
+    @LINKS
+    def test_links_in_the_way_are_never_followed(self):
+        message = self.delivered({"s/a": b"new", "b": b"b"})
+        away = self.root / "away"
+        away.mkdir()
+        (away / "a").write_bytes(b"mine")
+        (self.top / "in").mkdir()
+        os.symlink(away, self.top / "in" / "s", target_is_directory=True)
+        self.refuses("unsafe_path", "in/s is a link", message, force=True)
+        os.unlink(self.top / "in" / "s")
+        (self.top / "in" / "s").mkdir()
+        for target in (away / "a", away / "missing"):
+            with self.subTest(target=target.name):
+                os.symlink(target, self.top / "in" / "s" / "a")
+                self.refuses("unsafe_path", "in/s/a is a link", message, force=True)
+                os.unlink(self.top / "in" / "s" / "a")
+        self.assertEqual(snapshot(away), {"a": b"mine"})
+
+
+class ExistsTest(FetchTestCase):
+    def test_repeating_changes_nothing(self):
+        message = self.delivered({"e/a": b"a", "e/s/b": b"b"})
+        self.fetch(message)
+        target = self.top / "in" / "a"
+        os.utime(target, ns=(10 ** 18, 10 ** 18))
+        self.assertEqual(self.statuses(self.fetch(message)), {"in/a": "same", "in/s/b": "same"})
+        self.assertEqual(self.statuses(self.fetch(message, force=True)), {"in/a": "same", "in/s/b": "same"})
+        self.assertEqual(target.stat().st_mtime_ns, 10 ** 18)
+
+    def test_different_files_are_listed_and_only_force_replaces_them(self):
+        message = self.delivered({"a": b"aa", "b": b"bb", "c": b"cc", "d": b"dd"})
+        (self.top / "in").mkdir()
+        for name, data in (("a", b"AA"), ("b", b"longer"), ("c", b"cc")):
+            (self.top / "in" / name).write_bytes(data)
+        with self.no_network():
+            said = self.refuses("exists", "in/a, in/b; --force", message)
+        self.assertNotIn("in/c", said)
+        self.assertEqual(self.statuses(self.fetch(message, force=True)),
+                         {"in/a": "replaced", "in/b": "replaced", "in/c": "same", "in/d": "written"})
+        self.assertEqual(snapshot(self.top / "in"), {"a": b"aa", "b": b"bb", "c": b"cc", "d": b"dd"})
+
+    def test_a_folder_for_a_file_and_a_file_for_a_folder_also_with_force(self):
+        message = self.delivered({"a": b"a", "s/b": b"b"})
+        (self.top / "in" / "a").mkdir(parents=True)
+        (self.top / "in" / "s").write_bytes(b"file")
+        (self.top / "plain").write_bytes(b"file")
+        for force in (False, True):
+            with self.subTest(force=force), self.no_network():
+                said = self.refuses("exists", "in/a (not a file)", message, force=force)
+                self.assertIn("in/s (not a folder)", said)
+                self.refuses("exists", "plain (not a folder)", message, into="plain", force=force)
+
+    def test_a_file_that_changes_during_the_download_is_seen(self):
+        message = self.delivered({"a": b"a", "b": b"b"})
+        (self.top / "a").write_bytes(b"a")  # igual al empezar, otro al acabar la descarga
+        real = fetch._bring
+
+        def late(*args):
+            (self.top / "a").write_bytes(b"mine")
+            return real(*args)
+        with mock.patch.object(fetch, "_bring", late), self.assertRaises(GvsdError) as caught:
+            fetch.fetch(message, self.top, ".")
+        self.assertEqual(caught.exception.code, "exists")
+        self.assertIn("already there with other content: a;", caught.exception.message)
+        self.assertEqual(snapshot(self.top), {"a": b"mine"})
+
+
+class UndoTest(FetchTestCase):
+    """Un fallo en cualquier paso de la escritura deja el checkout como estaba."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = {"a": b"new a", "b": b"new b", "s/t/c": b"new c", "z": b"new z"}
+        self.files_message = self.delivered(self.files)
+        (self.top / "in").mkdir()
+        (self.top / "in" / "b").write_bytes(b"old b")
+        (self.top / "in" / "z").write_bytes(b"old z")
+
+    def failing(self, module, name, nth, error, after=False):
+        """`module.name` lanza `error` en su llamada `nth`, antes o después de hacer su trabajo."""
+        real, calls = getattr(module, name), []
+
+        def call(*args, **kwargs):
+            calls.append(args)
+            if len(calls) != nth:
+                return real(*args, **kwargs)
+            if after:
+                real(*args, **kwargs)
+            raise error
+        return mock.patch.object(module, name, call)
+
+    def test_every_replace_that_fails_is_undone(self):
+        for nth in range(1, 5):
+            with self.subTest(nth=nth), self.failing(fetch.os, "replace", nth, OSError("disk full")):
+                self.refuses("git", "disk full; nothing was changed", self.files_message, force=True)
+
+    def test_a_copy_that_fails_is_undone(self):
+        for nth in range(1, 5):
+            for after in (False, True):
+                with self.subTest(nth=nth, after=after), \
+                        self.failing(fetch, "_copy", nth, OSError("disk full"), after):
+                    self.refuses("git", "disk full", self.files_message, force=True)
+
+    def test_ctrl_c_is_undone_in_every_step(self):
+        before = snapshot(self.top)
+        handler = signal.getsignal(signal.SIGINT)
+        steps = [(fetch, "_bring", 1), (fetch, "_copy", 2), (fetch.shutil, "copy2", 1), (fetch, "_make_folders", 3)]
+        steps += [(fetch.os, "replace", nth) for nth in range(1, 5)]
+        for module, name, nth in steps:
+            for after in (False, True):
+                with self.subTest(step=name, nth=nth, after=after):
+                    with self.failing(module, name, nth, KeyboardInterrupt(), after), \
+                            self.assertRaises(KeyboardInterrupt):
+                        fetch.fetch(self.files_message, self.top, "in", force=True)
+                    self.assertEqual(snapshot(self.top), before)
+                    self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertIs(signal.getsignal(signal.SIGINT), handler)
+
+    def test_a_file_that_appears_at_the_last_moment_is_not_replaced(self):
+        real = fetch._copy
+
+        def copy(source, temp):
+            real(source, temp)
+            if temp.parent.name == "t":
+                (self.top / "in" / "a").write_bytes(b"mine")
+        with mock.patch.object(fetch, "_copy", copy), self.assertRaises(GvsdError) as caught:
+            fetch.fetch(self.files_message, self.top, "in", force=True)
+        self.assertEqual((caught.exception.code, "appeared" in caught.exception.message), ("exists", True))
+        self.assertEqual(snapshot(self.top / "in"), {"a": b"mine", "b": b"old b", "z": b"old z"})
+
+    def test_what_cannot_be_put_back_is_said_and_its_copy_stays(self):
+        real, calls = os.replace, []
+
+        def replace(source, target):
+            calls.append(target)
+            if len(calls) >= 4:  # la última sustitución y, al deshacer, la vuelta de `b`
+                raise OSError("no")
+            return real(source, target)
+        with mock.patch.object(fetch.os, "replace", replace), self.assertRaises(GvsdError) as caught:
+            fetch.fetch(self.files_message, self.top, "in", force=True)
+        self.assertEqual(caught.exception.code, "git")
+        self.assertIn("could not undo it all: the previous content of", caught.exception.message)
+        [copy] = (self.top / "in").glob(".gvsd-*.tmp")
+        self.assertIn(str(copy), caught.exception.message)
+        self.assertEqual((copy.read_bytes(), (self.top / "in" / "z").read_bytes()), (b"old b", b"old z"))
+
+    def test_success_leaves_no_temporary_files(self):
+        self.fetch(self.files_message, force=True)
+        self.assertEqual({path: data for path, data in snapshot(self.top / "in").items() if data is not None}, self.files)
+
+
+class FetchCliTest(MessagesTestCase):
+    """De punta a punta: `send`, `deliver --commit` y `fetch`, con el Repo de datos."""
+
+    FILES = {"e/73.png": BINARY, "e/74/a.txt": CRLF}
+
+    def setUp(self):
+        super().setUp()
+        (self.grun / "p.json").write_text(json.dumps([{"key": k, "description": "x"} for k in ("73", "74")]))
+        self.id = self.send("--pieces-file", "p.json", type="activo")["message"]
+        self.sha = commit_files(self.gart_tags, self.FILES)
+
+    def deliver(self):
+        self.step("ack", self.id, self.gart)
+        self.step("accept", self.id, self.gart, "--person")
+        code = self.work("gart-code", "https://github.com/acme/gart")  # el alias lleva su `origin` al remoto local
+        self.step("deliver", self.id, code, "--repo", "gart", "--commit", self.sha, "--piece", "73=e/73.png",
+                  "--candidate", "74=e/74")
+
+    def test_the_files_arrive_and_no_event_is_written(self):
+        self.deliver()
+        short = ids.short_id("request", self.id)
+        document = self.succeeds("fetch", short, "--into", "src", "--piece", "74", cwd=self.grun)
+        self.assertEqual(document, {"id": self.id, "commit": self.sha, "into": "src", "files": [
+            {"path": "e/74/a.txt", "to": "src/74/a.txt", "status": "written", "piece": "74", "candidate": True}]})
+        code, out, err = self.run_cli("fetch", short, "--into", "src", "--repo", "grun", cwd=self.grun)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"gvsd: {short} fetched from acme/gart (commit {self.sha[:7]}) into src: 1 written, "
+                              f"0 replaced, 1 already there\n  written   src/73.png  [piece 73]\n"
+                              f"  same      src/74/a.txt  [candidate of 74]\n")
+        self.assertEqual((self.grun / "src" / "73.png").read_bytes(), BINARY)
+        self.assertEqual((self.grun / "src" / "74" / "a.txt").read_bytes(), CRLF)
+        self.assert_no_commit()
+        self.assertEqual(self.state(self.id), "delivered")
+
+        (self.grun / "src" / "73.png").write_bytes(b"mine")
+        self.assertIn("src/73.png", self.error("exists", "fetch", short, "--into", "src", cwd=self.grun))
+        again = self.succeeds("fetch", short, "--into", "src", "--force", cwd=self.grun)
+        self.assertEqual([file["status"] for file in again["files"]], ["replaced", "same"])
+
+        self.assertIn("checkout of acme/galivelop-grun",
+                      self.error("not_in_repo", "fetch", short, "--into", "x", "--repo", "grun", cwd=self.gart))
+        self.error("not_in_repo", "fetch", short, "--into", "x", "--repo", "grun", cwd=self.root)
+        self.assertIn("not for acme/gart",
+                      self.error("not_in_repo", "fetch", short, "--into", "x", "--repo", "gart", cwd=self.grun))
+        self.assertIn("--into", self.error("usage", "fetch", short, cwd=self.grun))
+        self.error("unknown_message", "fetch", "ZZZZZZ", "--into", "x", cwd=self.grun)
+
+    def test_a_request_that_is_not_delivered(self):
+        self.assertIn("is open, not delivered",
+                      self.error("not_available", "fetch", self.id, "--into", "x", cwd=self.grun))
+
+    def test_the_credentials_of_the_origin_are_never_shown(self):
+        self.deliver()
+        git.run("remote", "set-url", "origin", "https://someone:s3cretpass@nowhere.invalid/acme/galivelop-grun",  # gw-allow-private: URL de ejemplo
+                cwd=self.grun)
+        stderr = git.GitResult(128, "", "fatal: cannot use s3cretpass")  # suelta, sin su URL
+        real = git.run
+
+        def run(*args, **options):
+            if "--depth=1" in args:
+                self.assertEqual(args[-2:], ("https://someone:s3cretpass@nowhere.invalid/acme/gart", self.sha))  # gw-allow-private: URL de ejemplo
+                return stderr
+            return real(*args, **options)
+        with mock.patch.object(fetch.git, "run", run):
+            said = self.error("not_available", "fetch", self.id, "--into", "x", cwd=self.grun)
+        self.assertNotIn("s3cretpass", said)
+        self.assertIn("***", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -174,6 +174,28 @@ class BlobDigestsTest(GitTestCase):
             self.assertEqual((got[oids[name]].size, got[oids[name]].sha256, got[oids[name]].head),
                              (len(data), hashlib.sha256(data).hexdigest(), data[:1024]))
 
+    def test_into_also_writes_the_exact_bytes_of_each_blob(self):
+        files = {"crlf.txt": b"a\r\nb\n\x00", "big": bytes(range(256)) * 1024, "empty": b""}
+        (self.repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n")
+        git.run("config", "core.autocrlf", "false", cwd=self.repo)
+        oids = {}
+        for name, data in files.items():
+            (self.root / "raw").write_bytes(data)
+            oids[name] = git.run("hash-object", "-w", "--no-filters", str(self.root / "raw"),
+                                 cwd=self.repo).stdout.strip()
+        into = self.root / "blobs"
+        into.mkdir()
+        got = git.blob_digests(list(oids.values()), cwd=self.repo, into=into)
+        self.assertEqual(got, git.blob_digests(list(oids.values()), cwd=self.repo))
+        self.assertEqual({path.name: path.read_bytes() for path in into.iterdir()},
+                         {oids[name]: data for name, data in files.items()})
+
+    def test_into_a_folder_that_cannot_be_written_is_a_git_error(self):
+        oids = self.commit_blobs({"a.txt": b"x"})
+        with self.assertRaises(git.GitError) as caught:
+            git.blob_digests([oids["a.txt"]], cwd=self.repo, into=self.root / "missing")
+        self.assertIn("cannot read the blobs", caught.exception.message)
+
     def test_filters_are_not_applied(self):
         (self.repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n")
         git.run("config", "core.autocrlf", "true", cwd=self.repo)

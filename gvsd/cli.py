@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 from urllib.parse import unquote
 
-from gvsd import __version__, context, core, delivery, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -190,7 +190,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _add_read_commands(commands: Any) -> None:
-    """`inbox`, `list`, `show` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
+    """`inbox`, `list`, `show`, `fetch` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
     box = commands.add_parser("inbox", parents=[_common(read=True)], help="what the acting repo has pending",
                               description="The inbox of the acting repo.")
     box.add_argument("--ack", action="store_true", help="acknowledge everything that waits for an ack, in one commit")
@@ -208,6 +208,16 @@ def _add_read_commands(commands: Any) -> None:
                                description="Show a message, its thread, delivery, wait and events.")
     show.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     show.set_defaults(run=_run_show)
+    bring = commands.add_parser("fetch", parents=[_common(read=True)], help="bring the files of a delivery, checked",
+                                description="Write the files of a delivery, checked, in a folder of the origin's "
+                                            "checkout. All or nothing; it writes no event.")
+    bring.add_argument("message", metavar="id", help="the request: full id, P-xxxxxx or its 6 characters")
+    bring.add_argument("--into", metavar="FOLDER", required=True,
+                       help="where to write them, inside the checkout (created if missing)")
+    bring.add_argument("--piece", metavar="KEY", action="append", default=[],
+                       help="only the files of the piece KEY (repeatable)")
+    bring.add_argument("--force", action="store_true", help="replace the files that are already there and differ")
+    bring.set_defaults(run=_run_fetch)
     check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
                                 description="Report problems of the data repo; exit 1 if there are any.")
     check.set_defaults(run=_run_check)
@@ -334,6 +344,7 @@ class _Call:
                  cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
         self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
         self.stdin = stdin
+        self.learn: Callable[[str], None] = lambda text: None  # enseña a `Redactor` un remoto que puede llevar secretos
         self.email: Optional[str] = None
         self.email_read = False  # `_git_email` lee git una sola vez por orden
         self.exit_code = 0  # `check` sale con 1 si hay problemas, con su documento en stdout
@@ -836,6 +847,20 @@ def _run_show(call: _Call) -> Output:
     return document, views.show_lines(document)
 
 
+def _run_fetch(call: _Call) -> Output:
+    options = call.options
+    snapshot, result, _ = _read(call)
+    message = context.resolve_message(options.message, result)
+    if options.repo is not None:
+        acting = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
+        if acting != message.origin:
+            raise GvsdError("not_in_repo", f"the files of a delivery are for the origin of the request "
+                                           f"({message.origin}), not for {acting}")
+    document = fetch.fetch(message, call.cwd, options.into, pieces=options.piece, force=options.force,
+                           learn=call.learn)
+    return views.with_stale(document, snapshot.stale, snapshot.synced), fetch.lines(message, document)
+
+
 def _run_check(call: _Call) -> Output:
     snapshot, result, _ = _read(call, filtered=False)
     document = views.check_document(snapshot, result, snapshot.stale)
@@ -872,6 +897,7 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
             redact.learn(repo.remote)
         folder = os.getcwd() if cwd is None else cwd
         call = _Call(options, repo, env, folder, warn, gh, source)
+        call.learn = redact.learn
         document, lines = options.run(call)
     except GvsdError as exc:
         return _fail(exc.code, redact(exc.message), as_json, out, err, getattr(exc, "reason", None))
