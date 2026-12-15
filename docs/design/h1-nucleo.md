@@ -61,9 +61,9 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 
 - **Piezas** (`pieces`, v0.5): de 1 a 1000 objetos `{"key", "description", "format"?, "width"?, "height"?, "path"?}`;
   `key` cumple `^[a-z0-9][a-z0-9._-]{0,63}$`; `width` y `height` son enteros ≥ 1. **Archivos** (`files`): de 1 a 1000
-  objetos `{"path", "size", "sha256", "piece"?, "candidate"?}`; `size` entero ≥ 0, `sha256` en 64 hexadecimales
+  objetos `{"path", "size", "sha256", "piece"?, "candidate"?}`; `size` entero de 0 a 9007199254740991 (`width` y `height`, de 1 a lo mismo), `sha256` en 64 hexadecimales
   minúsculos, `piece` con el patrón de `key`, y `candidate: true` solo con `piece`. Lo que el esquema no puede
-  decir (clave de Pieza o ruta repetida, un `piece` que la Petición no tiene) lo comprueba el núcleo: el evento se
+  decir (clave de Pieza o ruta repetida, un `piece` que la Petición no tiene, una ruta de archivo absoluta, con unidad de Windows, con `\\` o con segmentos vacíos, `.` o `..`; la `path` de una Pieza es solo informativa y no se comprueba) lo comprueba el núcleo: el evento se
   ignora con `bad_content`. Que cada Pieza tenga archivo (`missing_piece`) no lo comprueba el núcleo, sino la CLI.
 - **Tipo de petición** (`request_type`): `contrato`, `version`, `integracion`, `activo`, `alta`, `otro` (lista del DDD).
 - **Espera de versión** (`wait`): `{"repo": "owner/nombre", "version": "0.4"}`; se cumple cuando ese Repo ha publicado

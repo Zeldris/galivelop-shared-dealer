@@ -252,6 +252,8 @@ def _add_message_commands(commands: Any) -> None:
     send.add_argument("--wait", metavar="REPO@VERSION",
                       help="the destination cannot ack it until that repo publishes that version")
     _add_text(send, "--title", "--body", "--body-file")
+    send.add_argument("--pieces-file", metavar="PATH",
+                      help="a JSON array of the pieces asked for, with --type activo (- for stdin)")
     send.set_defaults(run=_run_send)
     notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
                                  description="Send a notice (a message that asks for nothing but to be seen).")
@@ -263,6 +265,7 @@ def _add_message_commands(commands: Any) -> None:
                             ("accept", "accept a request (the person's decision)"),
                             ("reject", "reject a request (the person's decision)"),
                             ("close", "close a delivered request (the origin)"),
+                            ("return", "return a delivery that does not do (the origin)"),
                             ("withdraw", "withdraw a message (the origin)")):
         command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
         command.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
@@ -271,6 +274,8 @@ def _add_message_commands(commands: Any) -> None:
                                  help="the person decided it (only the person accepts or rejects)")
         if name in ("reject", "close", "withdraw"):
             command.add_argument("--reason", metavar="TEXT", help="why")
+        if name == "return":
+            command.add_argument("--reason", metavar="TEXT", required=True, help="why the delivery does not do")
         command.set_defaults(run=_run_transition, event=name)
     reply = commands.add_parser("reply", parents=[_common(read=False)], help="reply in the thread of a message",
                                 description="Add a reply to the thread of a request.")
@@ -432,20 +437,95 @@ def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> 
     if value is not None and path is not None:
         raise GvsdError("usage", f"give the {what} as an argument or from a file, not both")
     if path is not None:
-        try:
-            if path == "-":
-                value = call.stdin.read()
-            else:
-                with open(os.path.join(call.cwd, path), encoding="utf-8") as stream:
-                    value = stream.read()
-        except (OSError, UnicodeDecodeError) as exc:
-            raise GvsdError("usage", f"cannot read the {what} from {path}: {exc}") from exc
+        value = _read_file(path, what, call)
     if value is None:
         return None
     value = value.strip()
     if not value:
         raise GvsdError("usage", f"the {what} is empty")
     return value
+
+
+def _read_file(path: str, what: str, call: _Call) -> str:
+    """El texto de un archivo (UTF-8) o, con `-`, de la entrada estándar; `usage` si no se puede leer."""
+    try:
+        if path == "-":
+            return call.stdin.read()
+        with open(os.path.join(call.cwd, path), encoding="utf-8") as stream:
+            return stream.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GvsdError("usage", f"cannot read the {what} from {path}: {exc}") from exc
+
+
+def _no_duplicates(pairs: list) -> Dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    for key in keys:
+        if keys.count(key) > 1:
+            raise ValueError(f"the key {key!r} is repeated in an object")
+    return dict(pairs)
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not valid JSON")
+
+
+_MAX_INT = 9007199254740991  # el tope de los esquemas: un cliente de enteros de 64 bits no desborda
+_MAX_PIECES = 1000
+_PIECE_KEY = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
+_PIECE_TEXTS = ("description", "format", "path")
+_PIECE_NUMBERS = ("width", "height")
+
+
+def _piece(index: int, item: Any) -> Dict[str, Any]:
+    """Una Pieza de `--pieces-file`, validada (`usage` con su posición y su clave)."""
+    where = f"piece {index}"
+    if not isinstance(item, dict):
+        raise GvsdError("usage", f"{where} is not an object")
+    key = item.get("key")
+    if not isinstance(key, str) or not _PIECE_KEY.match(key):
+        raise GvsdError("usage", f"{where} has no valid key: 1 to 64 characters of a-z, 0-9, . _ - and not starting "
+                                 f"with a symbol")
+    where = f"piece {index} ({key})"
+    unknown = sorted(set(item) - {"key", *_PIECE_TEXTS, *_PIECE_NUMBERS})
+    if unknown:
+        raise GvsdError("usage", f"{where} has an unknown property {unknown[0]!r}")
+    if "description" not in item:
+        raise GvsdError("usage", f"{where} needs a description")
+    for name in _PIECE_TEXTS:
+        if name in item and (not isinstance(item[name], str) or not item[name].strip()):
+            raise GvsdError("usage", f"{where}: {name} must be a text that is not blank")
+    for name in _PIECE_NUMBERS:
+        value = item.get(name, 1)
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= _MAX_INT:
+            raise GvsdError("usage", f"{where}: {name} must be a whole number from 1 to {_MAX_INT}")
+    return dict(item)
+
+
+def _pieces(options: argparse.Namespace, call: _Call) -> Optional[list]:
+    """Las Piezas de `send --pieces-file`; `None` sin la opción. Cualquier fallo es `usage`, antes de escribir nada."""
+    path = options.pieces_file
+    if path is None:
+        return None
+    if options.type != "activo":
+        raise GvsdError("usage", f"--pieces-file goes with --type activo, not {options.type}")
+    if path == "-" and options.body_file == "-":
+        raise GvsdError("usage", "the body and the pieces cannot both be read from stdin")
+    text = _read_file(path, "pieces", call).removeprefix("\ufeff")
+    try:
+        items = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+    except (ValueError, RecursionError) as exc:
+        raise GvsdError("usage", f"the pieces in {path} are not valid JSON: {exc}") from exc
+    if not isinstance(items, list):
+        raise GvsdError("usage", f"the pieces in {path} must be a JSON array")
+    if not 1 <= len(items) <= _MAX_PIECES:
+        raise GvsdError("usage", f"the pieces in {path} must be from 1 to {_MAX_PIECES}, not {len(items)}")
+    pieces = [_piece(index, item) for index, item in enumerate(items)]
+    seen: Dict[str, int] = {}
+    for index, piece in enumerate(pieces):
+        if piece["key"] in seen:
+            raise GvsdError("usage", f"the key {piece['key']!r} is repeated: pieces {seen[piece['key']]} and {index}")
+        seen[piece["key"]] = index
+    return pieces
 
 
 def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
@@ -571,6 +651,7 @@ def _prefetch(found: ops.Versions, checker: Optional[delivery.Checker] = None) -
 def _run_send(call: _Call) -> Output:
     options = call.options
     title = _text(options.title, None, "title", call)
+    pieces = _pieces(options, call)
     body = _text(options.body, options.body_file, "body", call)
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
@@ -578,7 +659,7 @@ def _run_send(call: _Call) -> Output:
     found = _versions(call, [options.wait] if options.wait else ())
     return _write_event(call, lambda outcome: ops.create(
         acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
-        versions=found), _prefetch(found))
+        versions=found, pieces=pieces), _prefetch(found))
 
 
 def _run_notify(call: _Call) -> Output:

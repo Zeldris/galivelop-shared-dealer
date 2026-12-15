@@ -11,7 +11,7 @@ import calendar
 import dataclasses
 import re
 import time
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 from gvsd import context, core, datarepo, ids, inbox, members as team, schemas
 from gvsd.datarepo import Snapshot, Write
@@ -499,6 +499,28 @@ def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
     return code
 
 
+def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Message]) -> str:
+    """Qué pieza o archivo hace que el núcleo ignore un `created` o un `deliver` con `bad_content`."""
+    data = event["data"]
+    pieces = data.get("pieces") or ()
+    repeated = core._first_repeated(p["key"] for p in pieces)
+    if repeated is not None:
+        return f"the piece key {repeated!r} is repeated"
+    files = data.get("files") or ()
+    for item in files:
+        if not core._is_relative_path(item["path"]):
+            return (f"the file path {item['path']!r} must be relative to the root of the destination, with / and no "
+                    f"empty, . or .. segments")
+    repeated = core._first_repeated(item["path"] for item in files)
+    if repeated is not None:
+        return f"the file path {repeated!r} is repeated"
+    keys = {p["key"] for p in message.pieces} if message is not None else set()
+    for item in files:
+        if "piece" in item and item["piece"] not in keys:
+            return f"the file {item['path']!r} is for the piece {item['piece']!r}, which the request does not have"
+    return "the content of the event is not valid"
+
+
 def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before: Optional[core.Message],
            short: str) -> core.Result:
     """Aplica `event` con el núcleo sobre el estado del intento; si lo ignoraría, `not_allowed` con su motivo.
@@ -511,7 +533,10 @@ def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before
     known = {ignored.event for ignored in core.compute(snapshot.events, published).ignored}
     for ignored in after.ignored:
         if ignored.event == event["id"]:
-            reason = _explain(ignored.code, event["event"], before, event["repo"]) if before else ignored.text
+            if ignored.code == core.BAD_CONTENT:
+                reason = _explain_bad_content(event, before)
+            else:
+                reason = _explain(ignored.code, event["event"], before, event["repo"]) if before else ignored.text
             raise NotAllowed(f"{event['event']} on {short} is not allowed ({ignored.code}): {reason}", ignored.code)
         if ignored.event not in known:
             raise NotAllowed(f"{event['event']} on {short} is not allowed (clock): it would make the event "
@@ -522,7 +547,8 @@ def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before
 
 def create(acting: str, channel: str, to: str, title: str, body: Optional[str], request_type: Optional[str],
            wait: Optional[str], actor: Dict[str, str], outcome: Dict[str, Any], *,
-           versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
+           versions: Versions = no_versions, now: Clock = ids.now_instant,
+           pieces: Optional[Sequence[Mapping[str, Any]]] = None) -> Op:
     """`send` (`channel` `request`) y `notify` (`notice`): el `created` de un mensaje nuevo.
 
     El Origen (`acting`) y el Destino (`to`) tienen que estar dados de alta, y ser distintos; `wait` es `repo@versión`.
@@ -543,6 +569,8 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
             data["body"] = body
         if wait is not None:
             data["wait"] = _wait(wait, snapshot)
+        if pieces is not None:
+            data["pieces"] = [dict(piece) for piece in pieces]
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
         authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)

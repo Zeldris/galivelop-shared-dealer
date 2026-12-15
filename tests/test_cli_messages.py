@@ -230,6 +230,167 @@ class SendTest(MessagesTestCase):
         self.assertEqual(self.events(), [])
 
 
+class PiecesFileTest(MessagesTestCase):
+    PIECES = [{"key": "73", "description": "icono", "format": "svg", "width": 32, "height": 32, "path": "src/73.svg"},
+              {"key": "a.b_c-1", "description": "fondo"}]
+
+    def put(self, content, name="piezas.json", binary=False):
+        path = self.grun / name
+        if binary:
+            path.write_bytes(content)
+        else:
+            path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+        return name
+
+    def asset(self, *extra, **kw):
+        return self.run_cli("send", "gart", "--type", kw.get("type", "activo"), "--title", "T", *extra, "--json",
+                            cwd=self.grun)
+
+    def bad(self, content, text, binary=False, **kw):
+        name = self.put(content, binary=binary)
+        code, out, err = self.asset("--pieces-file", name, **kw)
+        self.assertEqual((code, err), (1, ""), out)
+        error = json.loads(out)["error"]
+        self.assertEqual(error["code"], "usage", error["message"])
+        self.assertIn(text, error["message"])
+        self.assert_no_commit()
+        self.assertEqual(self.events(), [])
+
+    def test_pieces_are_written_in_the_created_event(self):
+        name = self.put(self.PIECES)
+        code, out, err = self.asset("--pieces-file", name)
+        self.assertEqual((code, err), (0, ""), out)
+        self.pushed += 1
+        [event] = self.events()
+        self.assertEqual(schemas.validate(event), [])
+        self.assertEqual(event["data"]["pieces"], self.PIECES)
+        self.assertEqual(self.result().messages[event["message"]].pieces, self.PIECES)
+
+    def test_without_the_option_the_event_is_the_same_as_before(self):
+        self.send(type="activo")
+        [event] = self.events()
+        self.assertEqual(event["data"], {"channel": "request", "to": "acme/gart", "title": "Title",
+                                         "request_type": "activo"})
+
+    def test_stdin_bom_and_blank_borders(self):
+        stdin = io.StringIO("\ufeff  " + json.dumps(self.PIECES[1:]) + "\n")
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(["send", "gart", "--type", "activo", "--title", "T", "--pieces-file", "-", "--json"],
+                        env=self.env, cwd=self.grun, query=self.query, stdout=out, stderr=err, stdin=stdin)
+        self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
+        self.assertEqual(self.events()[0]["data"]["pieces"], self.PIECES[1:])
+        self.pushed += 1
+        self.put(b"\xef\xbb\xbf" + json.dumps(self.PIECES[1:]).encode(), "bom.json", binary=True)
+        self.assertEqual(self.asset("--pieces-file", "bom.json")[0], 0)
+
+    def test_both_from_stdin_is_usage(self):
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(["send", "gart", "--type", "activo", "--title", "T", "--body-file", "-", "--pieces-file", "-",
+                         "--json"], env=self.env, cwd=self.grun, query=self.query, stdout=out, stderr=err,
+                        stdin=io.StringIO("[]"))
+        error = json.loads(out.getvalue())["error"]
+        self.assertEqual((code, error["code"]), (1, "usage"))
+        self.assertIn("cannot both be read from stdin", error["message"])
+        self.assert_no_commit()
+
+    def test_other_type_is_usage(self):
+        self.bad(self.PIECES, "goes with --type activo, not contrato", type="contrato")
+
+    def test_unreadable_and_bad_json(self):
+        code, out, err = self.asset("--pieces-file", "none.json")
+        self.assertIn("cannot read the pieces from none.json", json.loads(out)["error"]["message"])
+        self.assertEqual(json.loads(out)["error"]["code"], "usage")
+        self.bad(b"\xff\xfe[", "cannot read the pieces", binary=True)
+        self.bad("[{", "not valid JSON")
+        self.bad("", "not valid JSON")
+        self.bad('[{"key": "a", "description": "x", "width": NaN}]', "NaN is not valid JSON")
+        self.bad('[{"key": "a", "description": "x", "width": Infinity}]', "Infinity is not valid JSON")
+        self.bad('[{"key": "a", "key": "b", "description": "x"}]', "'key' is repeated in an object")
+        self.bad("[" * 200000, "not valid JSON")
+        self.bad('[{"key": "a", "description": "x", "width": ' + "9" * 6000 + "}]", "not valid JSON")
+
+    def test_shapes_that_are_not_pieces(self):
+        self.bad({"key": "a", "description": "x"}, "must be a JSON array")
+        self.bad("null", "must be a JSON array")
+        self.bad([], "must be from 1 to 1000, not 0")
+        self.bad([{"key": "a%d" % n, "description": "x"} for n in range(1001)], "not 1001")
+        self.bad(["a"], "piece 0 is not an object")
+        self.bad([{"key": "a", "description": "x"}, 3], "piece 1 is not an object")
+
+    def test_invalid_pieces_say_which(self):
+        ok = {"key": "a", "description": "x"}
+        self.bad([{"description": "x"}], "piece 0 has no valid key")
+        self.bad([ok, {"key": "A", "description": "x"}], "piece 1 has no valid key")
+        self.bad([{"key": "a" * 65, "description": "x"}], "piece 0 has no valid key")
+        self.bad([{"key": "a\n", "description": "x"}], "piece 0 has no valid key")
+        self.bad([{"key": 7, "description": "x"}], "piece 0 has no valid key")
+        self.bad([{"key": "a"}], "piece 0 (a) needs a description")
+        self.bad([dict(ok, description=" ")], "piece 0 (a): description must be a text that is not blank")
+        self.bad([dict(ok, description=3)], "description must be a text")
+        self.bad([dict(ok, format="")], "piece 0 (a): format must be a text")
+        self.bad([dict(ok, path=None)], "piece 0 (a): path must be a text")
+        self.bad([dict(ok, extra=1)], "piece 0 (a) has an unknown property 'extra'")
+        for name in ("width", "height"):
+            for value in (0, -1, 1.5, True, "3", None, 9007199254740992):
+                self.bad([dict(ok, **{name: value})], f"piece 0 (a): {name} must be a whole number from 1 to")
+        self.bad([ok, dict(ok, description="y")], "the key 'a' is repeated: pieces 0 and 1")
+
+    def test_limits_are_accepted(self):
+        pieces = [{"key": "a" * 64, "description": "x", "width": 9007199254740991, "height": 1}]
+        self.assertEqual(self.asset("--pieces-file", self.put(pieces))[0], 0)
+        self.pushed += 1
+        many = [{"key": "k%d" % n, "description": "x"} for n in range(1000)]
+        self.assertEqual(self.asset("--pieces-file", self.put(many, "many.json"))[0], 0)
+
+
+class ReturnTest(MessagesTestCase):
+    def test_return_the_delivery(self):
+        message = self.delivered()
+        document = self.step("return", message, self.grun, "--reason", "  el trazo no se lee  ")
+        self.assertEqual((document["event"], document["status"]), ("return", "accepted"))
+        event = [e for e in self.events() if e["event"] == "return"][0]
+        self.assertEqual((event["repo"], event["data"], schemas.validate(event)),
+                         ("acme/galivelop-grun", {"reason": "el trazo no se lee"}, []))
+        shown = self.succeeds("show", message, cwd=self.grun)
+        self.assertEqual((shown["status"], shown["returns"][0]["reason"], "delivery" in shown),
+                         ("accepted", "el trazo no se lee", False))
+        self.assertEqual(self.subject(), f"return {document['short']}")
+
+    def subject(self):
+        return git.run("log", "-1", "--format=%s", "main", cwd=self.remote).stdout.strip()
+
+    def test_text_output(self):
+        message = self.delivered()
+        code, out, err = self.run_cli("return", message, "--reason", "x", cwd=self.grun)
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out, rf"^gvsd: {SHORT} return written \(now accepted, commit [0-9a-f]{{7}}\)\n$")
+
+    def test_the_reason_is_mandatory_and_not_blank(self):
+        message = self.delivered()
+        code, out, err = self.run_cli("return", message, "--json", cwd=self.grun)
+        self.assertNotEqual(code, 0)
+        self.assertIn("--reason", out + err)
+        self.assertIn("reason is empty", self.error("usage", "return", message, "--reason", "  ", cwd=self.grun))
+        self.assert_no_commit()
+        self.assertEqual(self.state(message), "delivered")
+
+    def test_from_the_destination_or_out_of_state(self):
+        message = self.accepted()
+        reason = self.refused("invalid_transition", "return", message, "--reason", "x", cwd=self.grun)
+        self.assertIn("return is not valid from accepted", reason)
+        self.hand(message, "deliver", "acme/gart", {"delivery": {"version": "0.4"}})
+        reason = self.refused("wrong_repo", "return", message, "--reason", "x", cwd=self.gart)
+        self.assertIn("gart", reason)
+        self.step("return", message, self.grun, "--reason", "x")
+        self.refused("invalid_transition", "return", message, "--reason", "y", cwd=self.grun)  # ya no está entregada
+        self.hand(message, "deliver", "acme/gart", {"delivery": {"version": "0.5"}})
+        self.step("close", message, self.grun)
+        self.refused("after_final", "return", message, "--reason", "z", cwd=self.grun)
+        notice = self.notify()["message"]
+        self.refused("channel_not_allowed", "return", notice, "--reason", "x", cwd=self.grun)
+        self.assertEqual(core.compute(self.events()).ignored, [])
+
+
 class NotifyTest(MessagesTestCase):
     def test_json_text_and_event(self):
         document = self.notify(title="Heads up")

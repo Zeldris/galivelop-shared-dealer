@@ -91,13 +91,18 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 | Orden | Qué escribe |
 |---|---|
-| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>]` | `created` de una Petición |
+| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>] [--pieces-file <ruta o ->]` | `created` de una Petición |
 | `notify <destino> --title <texto> [--body …]` | `created` de un Aviso |
 | `announce <versión> [--title <texto>] [--body …]` | `created` de un Anuncio de versión; título por defecto `<corto> <versión>` |
 
 - `<destino>` tiene que estar dado de alta, como el Origen (Q-34); si falta uno, `unknown_repo` con la orden
   `gvsd repo add` que lo da de alta. Destino = Origen: `not_allowed`.
 - `--type` es un Tipo de petición de h1; `--wait grun@0.4` es una Espera de versión sobre un Repo dado de alta.
+- `--pieces-file` (v0.5) es un arreglo JSON de Piezas (`key`, `description`, y `format`, `width`, `height`, `path`
+  opcionales: `docs/design/v0.5.md`), solo con `--type activo`; se lee como `--body-file` (UTF-8, `-` la entrada
+  estándar; pedir la entrada estándar también el cuerpo es `usage`). Archivo ilegible, JSON mal formado (claves
+  repetidas, `NaN`, anidado sin fin), no un arreglo, Pieza inválida o clave repetida: `usage`, con la posición y la
+  clave de la Pieza, y nada escrito. Sin la opción, el evento es el de siempre.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
@@ -110,6 +115,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 | `accept <id> --person` / `reject <id> --person [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
 | `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>)` | `deliver` | §Entrega |
 | `close <id> [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
+| `return <id> --reason <texto>` | `return` | Devolución (v0.5): del Origen, de `delivered` a `accepted`; el motivo es obligatorio y no puede estar en blanco (`usage`). Con permisos activos exige `sends` del canal, como las demás acciones del Origen (`not_permitted`); desde el Destino o fuera de estado, `not_allowed` con su motivo |
 | `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | |
 | `wait <id> <repo>@<versión>` | `wait` | |
 
