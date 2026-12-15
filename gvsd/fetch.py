@@ -16,12 +16,11 @@ import signal
 import stat
 import tempfile
 import threading
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from gvsd import context, core, delivery, git, home as homes, ids
+from gvsd import context, core, delivery, git, home as homes, ids, paths
 from gvsd.errors import GvsdError
 
 FETCH_TIMEOUT = 600.0  # traer el commit entregado, con su árbol entero
@@ -29,9 +28,15 @@ READ_TIMEOUT = 600.0  # leer sus blobs
 STATUSES = ("delivered", "closed")
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _CHUNK = 1 << 16
-_BAD_CHARACTERS = set('<>:"|?*\\')
-_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])", re.IGNORECASE)
 _LINK_TAGS = (0xA000000C, 0xA0000003)  # enlace simbólico y junction de Windows
+
+
+class Verbatim(str):
+    """Una ruta del checkout que la CLI enseña tal cual: tapar en ella un secreto parecido daría otro archivo."""
+
+
+# Una línea para personas, en trozos: solo los `Verbatim` se libran del `Redactor`.
+Line = Tuple[str, ...]
 
 
 @dataclass
@@ -56,10 +61,11 @@ def fetch(message: core.Message, cwd: str | os.PathLike, into: str, *, pieces: S
     top, origin = _checkout(message, cwd)
     sha = _available(message)
     chosen = _chosen(message, pieces)
-    check_paths([file["path"] for file in message.files])
+    paths.check_paths([file["path"] for file in message.files])
     base = _into(into, cwd, top)
     strip = _common_depth([file["path"] for file in message.files])
     items = [_Item(file, base.joinpath(*file["path"].split("/")[strip:])) for file in chosen]
+    _outside_git(items, top)
     try:
         _inspect(items, top, force)  # antes de la red: lo que ya se sabe que no vale no descarga nada
         with _workspace() as work:
@@ -70,21 +76,22 @@ def fetch(message: core.Message, cwd: str | os.PathLike, into: str, *, pieces: S
             _write([(item, blobs[item.path]) for item in items if item.status != "same"], top)
     except OSError as exc:
         raise GvsdError("git", f"cannot write the files of the delivery: {exc}; nothing was changed") from exc
-    return {"id": message.id, "commit": sha, "into": _shown(base, top), "files": [
-        {"path": item.path, "to": _shown(item.target, top), "status": item.status,
+    return {"id": message.id, "commit": sha, "into": Verbatim(_shown(base, top)), "files": [
+        {"path": Verbatim(item.path), "to": Verbatim(_shown(item.target, top)), "status": item.status,
          **{key: item.file[key] for key in ("piece", "candidate") if key in item.file}} for item in items]}
 
 
-def lines(message: core.Message, document: Dict[str, Any]) -> List[str]:
+def lines(message: core.Message, document: Dict[str, Any]) -> List[Line]:
     """El texto para personas de un documento de `fetch`."""
     counts = [sum(1 for file in document["files"] if file["status"] == status)
               for status in ("written", "replaced", "same")]
-    rows = [f"gvsd: {ids.short_id(message.channel, message.id)} fetched from {message.to} (commit "
-            f"{document['commit'][:7]}) into {document['into']}: {counts[0]} written, {counts[1]} replaced, "
-            f"{counts[2]} already there"]
+    rows: List[Line] = [
+        (f"gvsd: {ids.short_id(message.channel, message.id)} fetched from {message.to} (commit "
+         f"{document['commit'][:7]}) into ", document["into"],
+         f": {counts[0]} written, {counts[1]} replaced, {counts[2]} already there")]
     for file in document["files"]:
         tag = f"  [{'candidate of' if file.get('candidate') else 'piece'} {file['piece']}]" if "piece" in file else ""
-        rows.append(f"  {file['status']:<8}  {file['to']}{tag}")
+        rows.append((f"  {file['status']:<8}  ", file["to"], tag))
     return rows
 
 
@@ -135,57 +142,9 @@ def _chosen(message: core.Message, pieces: Sequence[str]) -> List[Dict[str, Any]
 
 # --- rutas ---
 
-def check_paths(paths: Sequence[str]) -> None:
-    """`unsafe_path` si alguna ruta entregada no puede escribirse en cualquier plataforma, o si dos chocan."""
-    for path in paths:
-        reason = _unsafe(path)
-        if reason:
-            raise GvsdError("unsafe_path", f"the delivered path {path!r} is not safe to write: {reason}")
-    files: Dict[str, str] = {}
-    for path in paths:
-        other = files.setdefault(_folded(path), path)
-        if other is not path:
-            raise GvsdError("unsafe_path", f"the delivered paths {other!r} and {path!r} are the same file where case "
-                                           f"or Unicode form do not count")
-    for path in paths:
-        parts = path.split("/")
-        for depth in range(1, len(parts)):
-            other = files.get(_folded("/".join(parts[:depth])))
-            if other is not None:
-                raise GvsdError("unsafe_path", f"the delivered path {other!r} is a file and {path!r} needs a folder "
-                                               f"with that name")
-
-
-def _folded(text: str) -> str:
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", text).casefold())
-
-
-def _unsafe(path: str) -> Optional[str]:
-    """Por qué no se puede escribir una ruta entregada, o `None`."""
-    try:
-        path.encode("utf-8")
-    except UnicodeEncodeError:
-        return "it is not valid Unicode"
-    for segment in path.split("/"):
-        if segment in ("", ".", ".."):
-            return "it must be relative, with no empty, . or .. segments"
-        bad = [c for c in segment if c in _BAD_CHARACTERS or unicodedata.category(c) == "Cc"]
-        if bad:
-            return f"it has the character {bad[0]!r}"
-        if segment[-1] in ". ":
-            return f"{segment!r} ends in a dot or a space"
-        if _RESERVED.fullmatch(segment.split(".")[0].rstrip(" ")):
-            return f"{segment!r} is a reserved name in Windows"
-        # Lo que macOS ignora en un nombre (caracteres de formato) y el nombre corto que Windows da a `.git`.
-        plain = "".join(c for c in segment if unicodedata.category(c) != "Cf").casefold()
-        if plain in (".git", "git~1"):
-            return f"{segment!r} is the folder of git"
-    return None
-
-
-def _common_depth(paths: Sequence[str]) -> int:
+def _common_depth(files: Sequence[str]) -> int:
     """Cuántas carpetas comparten todas las rutas desde la raíz."""
-    folders = [path.split("/")[:-1] for path in paths]
+    folders = [path.split("/")[:-1] for path in files]
     depth = 0
     while all(len(folder) > depth for folder in folders) and len({folder[depth] for folder in folders}) == 1:
         depth += 1
@@ -203,12 +162,34 @@ def _into(into: str, cwd: str | os.PathLike, top: Path) -> Path:
         raise GvsdError("usage", f"cannot use --into {into!r}: {exc}") from exc
     except ValueError:
         raise GvsdError("usage", f"--into {into!r} is outside the checkout {top}") from None
-    found = git.run("rev-parse", "--absolute-git-dir", "--git-common-dir", cwd=top).stdout.splitlines()
-    folders = [(top / line).resolve() for line in found]
-    if any(part.casefold() == ".git" for part in inside.parts) or \
-            any(base == folder or folder in base.parents for folder in folders):
+    if any(part.casefold() == ".git" for part in inside.parts) or _in_git(base, _git_folders(top)):
         raise GvsdError("usage", f"--into {into!r} is inside the git folder of the checkout")
     return base
+
+
+def _git_folders(top: Path) -> List[Tuple[str, ...]]:
+    """Las carpetas de git del checkout, en la forma que compara `_in_git`: pueden estar dentro y no llamarse `.git`."""
+    found = git.run("rev-parse", "--absolute-git-dir", "--git-common-dir", cwd=top).stdout.splitlines()
+    return [_comparable((top / line).resolve()) for line in found]
+
+
+def _in_git(path: Path, folders: Sequence[Tuple[str, ...]]) -> bool:
+    parts = _comparable(path)
+    return any(parts[:len(folder)] == folder for folder in folders)
+
+
+def _comparable(path: Path) -> Tuple[str, ...]:
+    # Sin mayúsculas ni forma Unicode: donde no cuentan, `META/config` es `meta/config`.
+    return tuple(paths.folded(part) for part in path.parts)
+
+
+def _outside_git(items: Sequence[_Item], top: Path) -> None:
+    """`unsafe_path` si un archivo caería en la carpeta de git, aunque `--into` esté fuera de ella."""
+    folders = _git_folders(top)
+    for item in items:
+        if _in_git(item.target, folders):
+            raise GvsdError("unsafe_path", f"the delivered path {item.path!r} goes to {_shown(item.target, top)}, "
+                                           f"inside the git folder of the checkout")
 
 
 def _shown(path: Path, top: Path) -> str:
@@ -315,12 +296,14 @@ def _bring(remote: str, repo: str, sha: str, items: Sequence[_Item], work: Path)
     blobs.mkdir()
     # Ni plantilla ni `core.hooksPath` de la máquina: ningún gancho corre aquí.
     config = (f"core.hooksPath={hooks}", "protocol.version=2", *git.NO_MAINTENANCE)
-    git.run("init", "--quiet", "--bare", "--template=", f"--object-format={'sha256' if len(sha) == 64 else 'sha1'}",
-            str(bare), config=config)
+    # `--object-format` pide git 2.29: solo con sha256. Sin ella, que no mande el formato por defecto de la máquina.
+    wide = ["--object-format=sha256"] if len(sha) == 64 else []
+    git.run("init", "--quiet", "--bare", "--template=", *wide, str(bare),
+            config=(*config, "init.defaultObjectFormat=sha1"))
     what = f"commit {sha[:7]} of {repo}"
     try:
         found = git.run("fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", remote, sha,
-                        cwd=bare, config=config, timeout=FETCH_TIMEOUT, check=False)
+                        cwd=bare, git_dir=bare, config=config, timeout=FETCH_TIMEOUT, check=False)
     except git.GitError as exc:
         if exc.timed_out:
             raise GvsdError("network", f"{exc.message}: cannot fetch the {what}") from exc
@@ -328,40 +311,52 @@ def _bring(remote: str, repo: str, sha: str, items: Sequence[_Item], work: Path)
     if found.returncode != 0:
         raise GvsdError("not_available", f"cannot fetch the {what}: the repo does not answer, you have no access to "
                                          f"it or the commit is no longer there: {found.stderr.strip()}")
-    commit = git.run("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", cwd=bare, check=False)
+    commit = git.run("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", cwd=bare, git_dir=bare,
+                     check=False)
     if commit.returncode != 0 or commit.stdout.strip() != sha:
         raise GvsdError("not_available", f"{sha[:7]} is not a commit of {repo}")
-    oids = _entries(bare, sha, repo, [item.path for item in items])
-    digests = git.blob_digests(list(oids.values()), cwd=bare, timeout=READ_TIMEOUT, into=blobs)
-    wrong = []
-    for item in items:
-        digest = digests[oids[item.path]]
-        if (digest.size, digest.sha256) != (item.file["size"], item.file["sha256"]):
-            wrong.append(item.path)
+    entries = _entries(bare, sha, repo, [item.path for item in items])
+    # El tamaño, antes de volcar nada: un blob mucho mayor de lo que dice la Entrega llenaría el disco.
+    _same(what, [item.path for item in items if entries[item.path].size != item.file["size"]])
+    digests = git.blob_digests([entry.oid for entry in entries.values()], cwd=bare, git_dir=bare,
+                               timeout=READ_TIMEOUT, into=blobs)
+    _same(what, [item.path for item in items if digests[entries[item.path].oid].sha256 != item.file["sha256"]])
+    return {path: blobs / entry.oid for path, entry in entries.items()}
+
+
+def _same(what: str, wrong: Sequence[str]) -> None:
     if wrong:
         raise GvsdError("checksum", f"the size or the sha256 in the {what} is not the one of the delivery: "
                                     f"{', '.join(wrong)}. Nothing was written")
-    return {path: blobs / oid for path, oid in oids.items()}
 
 
-def _entries(bare: Path, sha: str, repo: str, paths: Sequence[str]) -> Dict[str, str]:
-    """El blob de cada ruta en el commit; `not_available` si alguna no es en él un archivo normal."""
+@dataclass(frozen=True)
+class _Entry:
+    """Un archivo del commit: su modo, su blob y lo que ocupa (`None` si no es un blob)."""
+    mode: str
+    oid: str
+    size: Optional[int]
+
+
+def _entries(bare: Path, sha: str, repo: str, wanted: Sequence[str]) -> Dict[str, _Entry]:
+    """Lo que hay en cada ruta del commit; `not_available` si alguna no es en él un archivo normal."""
     # El árbol entero y no `-- <rutas>`: mil rutas no caben en una línea de órdenes de Windows.
-    listed = git.run("ls-tree", "-r", "-z", "--full-tree", sha, cwd=bare, timeout=READ_TIMEOUT, text=False)
-    wanted = {path.encode("utf-8"): path for path in paths}
-    found: Dict[str, Tuple[str, str]] = {}
+    listed = git.run("ls-tree", "-r", "-l", "-z", "--full-tree", sha, cwd=bare, git_dir=bare, timeout=READ_TIMEOUT,
+                     text=False)
+    names = {path.encode("utf-8"): path for path in wanted}
+    found: Dict[str, _Entry] = {}
     for record in filter(None, listed.stdout.split(b"\0")):
         meta, _, raw = record.partition(b"\t")
-        if raw in wanted:
-            mode, _, oid = meta.decode("ascii").split(None, 2)
-            found[wanted[raw]] = (mode, oid)
-    names = {"120000": "is a symbolic link", "160000": "is a submodule"}
-    for path in paths:
-        mode = found[path][0] if path in found else None
+        if raw in names:
+            mode, _, oid, size = meta.decode("ascii").split()
+            found[names[raw]] = _Entry(mode, oid, int(size) if size.isdigit() else None)
+    links = {"120000": "is a symbolic link", "160000": "is a submodule"}
+    for path in wanted:
+        mode = found[path].mode if path in found else None
         if mode not in ("100644", "100755"):
-            why = "is not a file" if mode is None else names.get(mode, "is not a regular file")
+            why = "is not a file" if mode is None else links.get(mode, "is not a regular file")
             raise GvsdError("not_available", f"{path} {why} in the commit {sha[:7]} of {repo}")
-    return {path: found[path][1] for path in paths}
+    return {path: found[path] for path in wanted}
 
 
 # --- escribir: todo o nada ---
@@ -369,17 +364,19 @@ def _entries(bare: Path, sha: str, repo: str, paths: Sequence[str]) -> Dict[str,
 def _write(pending: Sequence[Tuple[_Item, Path]], top: Path) -> None:
     """Copia cada archivo a un temporal a su lado y, con todos copiados, los pone en su sitio; si algo falla, lo deshace.
 
-    Cada paso se apunta antes de darlo: un Ctrl-C en medio también se deshace.
+    Cada paso se apunta antes de darlo: un Ctrl-C en medio también se deshace. Con todos en su sitio ya no hay vuelta
+    atrás (las copias de lo sustituido se borran): desde ahí, un Ctrl-C termina la limpieza y deja todo hecho.
     """
     folders: List[Path] = []
     temps: List[Path] = []
     staged: List[Tuple[_Item, Path, Optional[Path]]] = []
     placed: List[Tuple[_Item, Path, Optional[Path]]] = []
+    done = False
     try:
         for item, blob in pending:
             _make_folders(item.target.parent, folders)
             temp = _beside(item.target, temps)
-            _copy(blob, temp)
+            _copy(blob, temp, _permissions(item.target) if item.status == "replaced" else None)
             backup = None
             if item.status == "replaced":
                 backup = _beside(item.target, temps)
@@ -391,19 +388,20 @@ def _write(pending: Sequence[Tuple[_Item, Path]], top: Path) -> None:
                 raise GvsdError("exists", f"{_shown(item.target, top)} appeared while fetching; nothing was changed")
             placed.append(step)
             os.replace(temp, item.target)
+        done = True
+        with _uninterrupted():
+            _discard(temps)
     except BaseException as exc:
         with _uninterrupted():
-            lost = _undo(placed, temps)
+            lost = [] if done else _undo(placed, temps)
             _discard(temps)
-            for folder in reversed(folders):
+            for folder in reversed([] if done else folders):
                 with contextlib.suppress(OSError):  # alguien puso algo dentro mientras tanto: se queda
                     folder.rmdir()
         if lost:
             raise GvsdError("git", f"cannot write the files of the delivery: {exc}; and could not undo it all: "
                                    f"{'; '.join(lost)}") from exc
         raise
-    with _uninterrupted():
-        _discard(temps)
 
 
 def _undo(placed: Sequence[Tuple[_Item, Path, Optional[Path]]], temps: List[Path]) -> List[str]:
@@ -448,9 +446,16 @@ def _beside(target: Path, temps: List[Path]) -> Path:
     return temp
 
 
-def _copy(source: Path, temp: Path) -> None:
-    # `open` y no `mkstemp`, que crea 0600: el archivo queda con los permisos normales de la persona.
+def _permissions(path: Path) -> int:
+    """Los del archivo que se sustituye, sin setuid ni setgid: el contenido nuevo viene de otro repo."""
+    return stat.S_IMODE(os.lstat(path).st_mode) & 0o777
+
+
+def _copy(source: Path, temp: Path, mode: Optional[int] = None) -> None:
+    # `open` y no `mkstemp`, que crea 0600: un archivo nuevo queda con los permisos normales de la persona.
     with open(source, "rb") as reader, open(temp, "xb") as writer:
+        if mode is not None:
+            os.chmod(temp, mode)  # antes del contenido: uno privado no se puede leer ni un momento
         shutil.copyfileobj(reader, writer, _CHUNK)
 
 

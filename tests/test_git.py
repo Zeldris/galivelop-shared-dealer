@@ -196,6 +196,20 @@ class BlobDigestsTest(GitTestCase):
             git.blob_digests([oids["a.txt"]], cwd=self.repo, into=self.root / "missing")
         self.assertIn("cannot read the blobs", caught.exception.message)
 
+    def test_a_bare_repo_given_by_name_where_git_does_not_take_one_it_finds(self):
+        bare, raw = self.root / "bare.git", self.root / "raw"
+        raw.write_bytes(b"x")
+        git.run("init", "-q", "--bare", str(bare))
+        oid = git.run("hash-object", "-w", str(raw), cwd=bare).stdout.strip()
+        explicit = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository", "GIT_CONFIG_VALUE_0": "explicit"}
+        with mock.patch.dict(os.environ, explicit):
+            for call in (lambda **options: git.run("cat-file", "-e", oid, cwd=bare, **options),
+                         lambda **options: git.blob_digests([oid], cwd=bare, **options)):
+                with self.assertRaises(git.GitError) as caught:
+                    call()
+                self.assertIn("safe.bareRepository", caught.exception.message)
+                call(git_dir=bare)
+
     def test_filters_are_not_applied(self):
         (self.repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n")
         git.run("config", "core.autocrlf", "true", cwd=self.repo)

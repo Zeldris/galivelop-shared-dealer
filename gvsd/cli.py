@@ -1,7 +1,8 @@
 """La CLI `gvsd`: `init` (`docs/design/h2-repo-datos.md`) y los subcomandos de H3 (`docs/design/h3-cli.md`).
 
 Todo lo que se imprime pasa por `Redactor`: un remoto puede llevar una contraseña o un token (el `origin` de una
-sesión en la nube) y no sale en ninguna salida. `config.json` y el clon guardan el remoto entero, como git.
+sesión en la nube) y no sale en ninguna salida. Solo las rutas de los archivos que `fetch` ha escrito
+(`fetch.Verbatim`) van tal cual. `config.json` y el clon guardan el remoto entero, como git.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Union
 from urllib.parse import unquote
 
 from gvsd import __version__, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
@@ -334,7 +335,7 @@ def _add_text(command: argparse.ArgumentParser, title: str, body: str, body_file
 
 
 # Lo que devuelve cada orden: el documento de `--json` y las líneas de texto para personas.
-Output = Tuple[Dict[str, Any], List[str]]
+Output = Tuple[Dict[str, Any], Sequence[Union[str, fetch.Line]]]
 
 
 class _Call:
@@ -907,12 +908,14 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         print(json.dumps(_redacted(document, redact)), file=out)
     else:
         for line in lines:
-            print(redact(line), file=out)
+            print("".join(_redacted([line] if isinstance(line, str) else list(line), redact)), file=out)
     return call.exit_code
 
 
 def _redacted(value: Any, redact: Redactor) -> Any:
-    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`."""
+    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`, salvo las `fetch.Verbatim`."""
+    if isinstance(value, fetch.Verbatim):
+        return value
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):
