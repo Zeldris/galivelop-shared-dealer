@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Mapping, Sequence
@@ -25,6 +26,7 @@ _LOCATION_VARIABLES = (
     "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_QUARANTINE_PATH",
 )
 _REAP_SECONDS = 5
+_SLICE = 0.2  # la espera del hilo principal se corta en trozos para que un Ctrl-C la interrumpa también en Windows
 # Sin mantenimiento automático: seguiría en segundo plano con el candado del clon ya suelto.
 NO_MAINTENANCE = ("gc.auto=0", "maintenance.auto=false")
 
@@ -49,11 +51,12 @@ class GitError(GvsdError):
 
 
 def environment(base: Mapping[str, str] | None = None) -> dict[str, str]:
-    """El entorno de todo git de gvsd: sin redirecciones heredadas, sin pedir credenciales y con mensajes en C."""
+    """El entorno de todo git de gvsd: sin redirecciones heredadas, sin pedir credenciales, con mensajes en C y sin
+    los `refs/replace/*` locales (lo que se lee es el objeto, no su sustituto)."""
     env = dict(os.environ if base is None else base)
     for name in _LOCATION_VARIABLES:
         env.pop(name, None)
-    env.update(GIT_TERMINAL_PROMPT="0", LC_ALL="C", LANGUAGE="C")
+    env.update(GIT_TERMINAL_PROMPT="0", LC_ALL="C", LANGUAGE="C", GIT_NO_REPLACE_OBJECTS="1")
     return env
 
 
@@ -79,11 +82,10 @@ def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None 
         raise GitError(f"cannot run git: {exc}") from exc
     try:
         stdout, stderr = process.communicate(timeout=timeout)
-        stderr = stderr if text else stderr.decode("utf-8", "replace")
+        stderr = _as_text(stderr)
     except subprocess.TimeoutExpired as exc:
-        stdout, stderr = _stop(process)
-        stderr = stderr if text else stderr.decode("utf-8", "replace")
-        stdout = stdout if text else stdout.decode("utf-8", "replace")
+        # `_stop` devuelve `str` si un hijo escapado retuvo las tuberías y bytes si pudo leerlas.
+        stdout, stderr = (_as_text(part) for part in _stop(process))
         raise GitError(f"{label}: timed out after {timeout} s", stdout=stdout, stderr=stderr,
                        timed_out=True) from exc
     except BaseException:
@@ -111,7 +113,10 @@ _ERROR_LIMIT = 1 << 16
 
 def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float = 600.0) -> Dict[str, BlobDigest]:
     """Tamaño y `sha256` de los bytes de cada blob (sin filtros: ni autocrlf ni smudge ni textconv), con un solo
-    `git cat-file --batch` y leyendo por trozos. Mismo entorno, grupo de procesos y `GitError` que `run`."""
+    `git cat-file --batch` y leyendo por trozos. Mismo entorno, grupo de procesos y `GitError` que `run`.
+
+    Vuelve como mucho `timeout` más unos segundos después de empezar, aunque un nieto de git retenga una tubería.
+    Si se leyeron todos los blobs y solo `stderr` sigue retenido, devuelve el resultado."""
     unique = list(dict.fromkeys(oids))
     if not unique:
         return {}
@@ -120,11 +125,13 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
     try:
         process = subprocess.Popen(
             [GIT, "cat-file", "--batch"], cwd=cwd, env=environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, **_group_options(sys.platform))
+            stderr=subprocess.PIPE, bufsize=0, **_group_options(sys.platform))
     except OSError as exc:
         raise GitError(f"cannot run git: {exc}") from exc
-    timed_out = threading.Event()
     errors: list[bytes] = []
+    result: Dict[str, BlobDigest] = {}
+    outcome: Dict[str, object] = {"failure": "", "error": None}
+    finished = threading.Event()
 
     def feed() -> None:
         try:
@@ -142,64 +149,96 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
                     kept += len(chunk)
         except (OSError, ValueError):
             pass
+        finally:
+            _close(process.stderr)  # lo cierra su hilo: nadie más puede, mientras siga dentro de `read`
 
-    def expire() -> None:
-        timed_out.set()
-        _kill_group(process, sys.platform)
+    def read() -> None:
+        try:
+            outcome["failure"] = _read_blobs(process.stdout, unique, result)
+        except BaseException as exc:  # llega a quien llama como `GitError`, no se pierde en el hilo
+            outcome["error"] = exc
+        finally:
+            _close(process.stdout)
+            finished.set()
 
-    timer = threading.Timer(timeout, expire)
-    threads = [threading.Thread(target=feed, daemon=True), threading.Thread(target=drain, daemon=True)]
-    result: Dict[str, BlobDigest] = {}
-    failure = ""
+    # Todo lo que bloquea (leer la salida de git) va en hilos daemon: ni un nieto que escape del grupo reteniendo
+    # una tubería puede dejar al hilo principal esperando más allá del plazo.
+    threads = [threading.Thread(target=target, daemon=True) for target in (feed, drain, read)]
+    deadline = time.monotonic() + timeout
+    timed_out = False
     try:
-        timer.start()
         for thread in threads:
             thread.start()
-        for oid in unique:
-            header = process.stdout.readline().split()
-            if len(header) != 3 or header[1] != b"blob":
-                failure = f"cannot read the blob {oid}: {b' '.join(header).decode('utf-8', 'replace') or 'no answer'}"
+        while not finished.wait(max(0.0, min(_SLICE, deadline - time.monotonic()))):
+            if time.monotonic() >= deadline:
+                timed_out = True
                 break
-            remaining, digest, head = int(header[2]), hashlib.sha256(), b""
-            size = remaining
-            while remaining:
-                chunk = process.stdout.read(min(_CHUNK, remaining))
-                if not chunk:
-                    break
-                if len(head) < _HEAD:
-                    head = (head + chunk)[:_HEAD]
-                digest.update(chunk)
-                remaining -= len(chunk)
-            if remaining or process.stdout.read(1) != b"\n":
-                failure = f"the blob {oid} ended early"
-                break
-            result[oid] = BlobDigest(size, digest.hexdigest(), head)
     except BaseException:
         # El hijo está en su propio grupo: un Ctrl-C no le llega, hay que matarlo aquí.
         _kill_group(process, sys.platform)
-        raise
-    finally:
-        timer.cancel()
-        if failure or timed_out.is_set() or len(result) != len(unique):
-            _kill_group(process, sys.platform)
         try:
             process.wait(timeout=_REAP_SECONDS)
         except subprocess.TimeoutExpired:
             pass
-        for thread in threads:
-            thread.join(timeout=_REAP_SECONDS)
-        for pipe in (process.stdin, process.stdout, process.stderr):
-            try:
-                pipe.close()
-            except (OSError, ValueError):
-                pass
-    stderr = b"".join(errors).decode("utf-8", "replace")
-    if timed_out.is_set():
+        raise
+    failure, error = str(outcome["failure"]), outcome["error"]
+    if timed_out or failure or error is not None or len(result) != len(unique):
+        _kill_group(process, sys.platform)
+    reap_end = time.monotonic() + _REAP_SECONDS
+    try:
+        process.wait(timeout=_REAP_SECONDS)
+    except subprocess.TimeoutExpired:
+        _kill_group(process, sys.platform)
+    for thread in threads:
+        thread.join(timeout=max(0.0, reap_end - time.monotonic()))
+    # Una tubería con su hilo vivo no se cierra: el cierre esperaría el cerrojo que el hilo tiene dentro de `read`.
+    for pipe, thread in ((process.stdin, threads[0]), (process.stderr, threads[1]), (process.stdout, threads[2])):
+        if not thread.is_alive():
+            _close(pipe)
+    stderr = b"".join(list(errors)).decode("utf-8", "replace")
+    if timed_out:
         raise GitError(f"git cat-file: timed out after {timeout} s", stderr=stderr, timed_out=True)
+    if error is not None:
+        raise GitError(f"git cat-file failed: cannot read the blobs: {error}", stderr=stderr) from error
     if failure:
         raise GitError(f"git cat-file failed: {failure}{': ' + stderr.strip() if stderr.strip() else ''}",
                        returncode=process.returncode, stderr=stderr)
     return result
+
+
+def _read_blobs(stream, oids: Sequence[str], result: Dict[str, BlobDigest]) -> str:
+    """Lee de `stream` (sin búfer) la respuesta de `cat-file --batch` a `oids`; devuelve el fallo o `""`."""
+    buffer = b""
+
+    def more() -> bool:
+        nonlocal buffer
+        chunk = stream.read(_CHUNK)
+        buffer += chunk
+        return bool(chunk)
+
+    for oid in oids:
+        while b"\n" not in buffer:
+            if not more():
+                break
+        line, _, buffer = buffer.partition(b"\n")
+        header = line.split()
+        if len(header) != 3 or header[1] != b"blob":
+            return f"cannot read the blob {oid}: {b' '.join(header).decode('utf-8', 'replace') or 'no answer'}"
+        remaining, digest, head = int(header[2]), hashlib.sha256(), b""
+        size = remaining
+        while remaining:
+            if not buffer and not more():
+                return f"the blob {oid} ended early"
+            part, buffer = buffer[:remaining], buffer[remaining:]
+            if len(head) < _HEAD:
+                head = (head + part)[:_HEAD]
+            digest.update(part)
+            remaining -= len(part)
+        if not buffer and not more() or buffer[:1] != b"\n":
+            return f"the blob {oid} ended early"
+        buffer = buffer[1:]
+        result[oid] = BlobDigest(size, digest.hexdigest(), head)
+    return ""
 
 
 def commit_options(cwd: str | os.PathLike, hooks_dir: str | os.PathLike) -> list[str]:
@@ -224,6 +263,17 @@ def commit_options(cwd: str | os.PathLike, hooks_dir: str | os.PathLike) -> list
     return options
 
 
+def _close(pipe) -> None:
+    try:
+        pipe.close()
+    except (OSError, ValueError):
+        pass
+
+
+def _as_text(value: str | bytes) -> str:
+    return value if isinstance(value, str) else value.decode("utf-8", "replace")
+
+
 def _text_options(text: bool) -> dict:
     return {"text": True, "encoding": "utf-8", "errors": "replace"} if text else {}
 
@@ -245,7 +295,7 @@ def _kill_group(process: subprocess.Popen, platform: str) -> None:
         process.kill()
 
 
-def _stop(process: subprocess.Popen) -> tuple[str, str]:
+def _stop(process: subprocess.Popen) -> tuple[str | bytes, str | bytes]:
     """Mata el grupo y recoge lo que hubiera escrito, sin quedarse esperando a un hijo que se haya escapado."""
     _kill_group(process, sys.platform)
     try:

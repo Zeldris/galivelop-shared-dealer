@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -149,6 +150,15 @@ class SelectionTest(unittest.TestCase):
                 delivery.parse_selection(*args, commit)
             self.assertEqual(raised.exception.code, "usage")
             self.assertIn(text, raised.exception.message)
+
+
+class MaxFilesTest(unittest.TestCase):
+    def test_the_limit_is_the_max_items_of_files_in_both_schemas(self):
+        folder = Path(delivery.__file__).parent / "schemas"
+        for name in ("gvsd.event.1.schema.json", "gvsd.message.1.schema.json"):
+            with self.subTest(schema=name):
+                schema = json.loads((folder / name).read_text(encoding="utf-8"))
+                self.assertEqual(schema["$defs"]["files"]["maxItems"], delivery.MAX_FILES)
 
 
 if __name__ == "__main__":

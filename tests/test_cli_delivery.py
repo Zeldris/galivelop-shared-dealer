@@ -357,9 +357,6 @@ class PublishedTagsTest(DeliveryTestCase):
         self.assertEqual(self.step("ack", message, self.gart)["status"], "seen")  # y sin el fallo, vale
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class DeliverFilesTest(DeliveryTestCase):
     """`deliver --files|--piece|--candidate|--without` (v0.5): todo sale del commit, nunca del disco."""
@@ -563,8 +560,14 @@ class DeliverFilesTest(DeliveryTestCase):
     def test_the_same_file_under_two_pieces_is_a_usage_error(self):
         message = self.request()
         sha = self.add({"e/a.svg": b"a"})
-        self.fails("usage", "e/a.svg is given for the piece '74' and for the piece '73'", message, sha,
-                   "--piece", "73=e/a.svg", "--piece", "74=e")
+        self.fails("usage", "e/a.svg is given for the piece '74' (--piece) and for the piece '73' (--piece)", message,
+                   sha, "--piece", "73=e/a.svg", "--piece", "74=e")
+
+    def test_the_same_file_as_piece_and_candidate_says_which_options_clash(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        self.fails("usage", "e/a.svg is given for the piece '73' (--candidate) and for the piece '73' (--piece)",
+                   message, sha, "--candidate", "73=e/a.svg", "--piece", "73=e", "--without", "74")
 
     def test_a_piece_key_the_request_does_not_have_is_bad_content_before_git(self):
         message = self.request()
@@ -623,3 +626,7 @@ class DeliverFilesTest(DeliveryTestCase):
         self.assertEqual(len(shown["returns"]), 1)
         self.step("close", message, self.grun)
         self.assertEqual(self.state(message), "closed")
+
+
+if __name__ == "__main__":
+    unittest.main()

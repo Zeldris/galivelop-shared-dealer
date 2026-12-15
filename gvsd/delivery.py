@@ -123,7 +123,7 @@ def _is_lfs_pointer(digest: git.BlobDigest) -> bool:
 def read_files(selection: Selection, sha: str, cwd: str | os.PathLike) -> List[Dict[str, object]]:
     """Los archivos de `data.files`, leídos del commit `sha` (nunca del disco), en orden de ruta."""
     wanted = list(dict.fromkeys([*selection.files, *(path for _, path, _ in selection.pieces)]))
-    listed = git.run("--literal-pathspecs", "ls-tree", "-r", "-z", "-l", "--full-tree", sha, "--", *wanted,
+    listed = git.run("--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", sha, "--", *wanted,
                      cwd=cwd, timeout=READ_TIMEOUT, text=False)
     entries: Dict[str, Tuple[str, str]] = {}  # ruta -> (modo, objeto)
     for record in filter(None, listed.stdout.split(b"\0")):
@@ -132,7 +132,7 @@ def read_files(selection: Selection, sha: str, cwd: str | os.PathLike) -> List[D
             path = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise GvsdError("usage", f"a file name under the delivered paths is not UTF-8: {raw!r}") from None
-        mode, kind, oid, _size = meta.decode("ascii").split(None, 3)
+        mode, kind, oid = meta.decode("ascii").split(None, 2)
         if mode == "120000":
             raise GvsdError("usage", f"{path} is a symbolic link: deliver real files")
         if mode == "160000" or kind == "commit":
@@ -161,9 +161,10 @@ def read_files(selection: Selection, sha: str, cwd: str | os.PathLike) -> List[D
         for path in found:
             before = chosen.get(path)
             if before is not None and before[0] is not None and before != (key, candidate):
-                other = f"the piece {before[0]!r}" + (" as a candidate" if before[1] else "")
-                raise GvsdError("usage", f"{path} is given for the piece {key!r} and for {other}: a file is "
-                                         f"for one piece")
+                def given(piece: Optional[str], candidate: bool) -> str:
+                    return f"the piece {piece!r} ({'--candidate' if candidate else '--piece'})"
+                raise GvsdError("usage", f"{path} is given for {given(key, candidate)} and for "
+                                         f"{given(before[0], before[1])}: a file is for one piece")
             chosen[path] = (key, candidate)
     if not chosen:
         raise GvsdError("usage", "no files to deliver")
