@@ -155,8 +155,8 @@ las cuatro, `deliver` escribe lo de siempre, también con una Petición con Piez
   `--candidate` lleva `candidate: true`. Más de 1000 archivos, o ninguno: `usage`.
 - Todo se lee del commit que `Checker._commit` confirmó en el remoto (`not_pushed`), nunca del disco:
   `git --literal-pathspecs ls-tree -r -z --full-tree <sha> -- <rutas>` (rutas literales, no patrones; nombres en
-  UTF-8 estricto) y un solo `git cat-file --batch` (sin `ls-tree -l`: en un clon parcial traería objetos uno a uno) para el tamaño y el `sha256` de los bytes del blob, sin filtros
-  (`git.blob_digests`, por trozos). Una ruta que no está en el commit, un enlace simbólico (120000), un submódulo
+  UTF-8 estricto; sin `-l`, que en un clon parcial traería los objetos uno a uno) y un solo `git cat-file --batch`
+  para el tamaño y el `sha256` de los bytes del blob, sin filtros (`git.blob_digests`, por trozos). Una ruta que no está en el commit, un enlace simbólico (120000), un submódulo
   (160000), un puntero de Git LFS, un nombre que no es UTF-8 o una ruta que el núcleo rechazaría
   (`core._is_relative_path`): `usage`, con la ruta, también si estaba dentro de una carpeta.
 - **Entrega completa:** si la Petición tiene Piezas, cada una necesita al menos un archivo con `--piece` o

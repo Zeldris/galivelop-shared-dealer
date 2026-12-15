@@ -18,15 +18,25 @@ Fuera: `gvsd fetch` (`ACT-2`), la app y las skills (`ACT-3`).
 
 ## Acceptance
 
-- [ ] El ciclo entero por CLI: `send` con Piezas, `accept`, `deliver` con archivos, `return`, `deliver`, `close`.
-- [ ] El `sha256` de un binario con bytes no UTF-8 y `\r\n` es el del archivo.
-- [ ] Cada error de `v0.5.md` con su código y su motivo: ruta fuera del commit, enlace, submódulo, puntero de LFS,
+- [x] El ciclo entero por CLI: `send` con Piezas, `accept`, `deliver` con archivos, `return`, `deliver`, `close`.
+- [x] El `sha256` de un binario con bytes no UTF-8 y `\r\n` es el del archivo.
+- [x] Cada error de `v0.5.md` con su código y su motivo: ruta fuera del commit, enlace, submódulo, puntero de LFS,
   `--files` sin `--commit`, Pieza sin archivo (`missing_piece`) y `--without`.
-- [ ] Un `deliver` sin opciones nuevas escribe lo mismo que en la 0.4, y un Repo de datos anterior se lee igual.
-- [ ] Con permisos activos, `return` de quien no tiene `sends` da `not_permitted`.
-- [ ] `h1-nucleo.md` y `h3-cli.md` al día; check completo en verde.
+- [x] Un `deliver` sin opciones nuevas escribe lo mismo que en la 0.4, y un Repo de datos anterior se lee igual.
+- [x] Con permisos activos, `return` de quien no tiene `sends` da `not_permitted`.
+- [x] `h1-nucleo.md` y `h3-cli.md` al día; check completo en verde.
 
 ## Files
 
 `gvsd/schemas/`, `gvsd/core.py`, `gvsd/ops.py`, `gvsd/delivery.py`, `gvsd/git.py`, `gvsd/views.py`, `gvsd/cli.py`,
 `tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`
+
+## Change log
+
+- 2026-12-15: creada con el diseño de la v0.5 ([`v0.5.md`](../design/v0.5.md)).
+- 2026-12-15: `docs/design/ddd.md` se añade a «Files»: el ciclo de la Petición también está ahí y le faltaba la
+  Devolución (lo vio la revisión).
+- 2026-12-15: hecha en tres trozos (núcleo y esquemas; `send --pieces-file` y `return`; `deliver` con archivos), cada
+  uno revisado. Decidido al implementar: `--piece` y `--candidate` aceptan carpetas; un archivo que llega por `--files`
+  y por `--piece` va una vez, con su Pieza; los de `--files` sin más no son de ninguna Pieza; el mismo archivo como
+  `--piece` y `--candidate` es `usage`.
