@@ -299,6 +299,14 @@ def _add_delivery_commands(commands: Any) -> None:
     what.add_argument("--commit", metavar="SHA", help="a commit that is on a remote branch")
     what.add_argument("--version", metavar="VERSION", help="a version, like 0.4 (not checked)")
     what.add_argument("--file", metavar="PATH", help="a file of the default branch of origin, from the repo root")
+    deliver.add_argument("--files", metavar="PATH", action="append", default=[],
+                         help="a file or folder of the commit, from the repo root (repeatable; needs --commit)")
+    deliver.add_argument("--piece", metavar="KEY=PATH", action="append", default=[],
+                         help="a file or folder that is the piece KEY (repeatable; needs --commit)")
+    deliver.add_argument("--candidate", metavar="KEY=PATH", action="append", default=[],
+                         help="a file or folder that is a candidate for the piece KEY (repeatable; needs --commit)")
+    deliver.add_argument("--without", metavar="KEY", action="append", default=[],
+                         help="deliver without the piece KEY, knowingly (repeatable; needs a file option)")
     deliver.set_defaults(run=_run_deliver)
     announce = commands.add_parser("announce", parents=[_common(read=False)], help="announce a version",
                                    description="Announce a version of the acting repo to its subscribers.")
@@ -701,13 +709,17 @@ def _run_transition(call: _Call) -> Output:
 def _run_deliver(call: _Call) -> Output:
     options = call.options
     given = delivery.parse(options.commit, options.version, options.file)
+    selection = delivery.parse_selection(options.files, options.piece, options.candidate, options.without,
+                                         "commit" in given)
     acting = context.acting_reference(options.repo, call.cwd)
-    checker = delivery.Checker(given, call.cwd, call.warn)
+    checker = delivery.Checker(given, call.cwd, call.warn, selection)
     found = _versions(call)
+    extra = {"piece_keys": selection.piece_keys(), "without": selection.without,
+             "files": lambda: checker.files or []} if selection.given else {}
     try:
         return _write_event(call, lambda outcome: ops.transition(
             acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
-            versions=found), _prefetch(found, checker))
+            versions=found, **extra), _prefetch(found, checker))
     except GvsdError as exc:
         if exc.message != context.NO_ORIGIN:  # con el Repo que actúa ya dado, solo lo lanza la prueba de la Entrega
             raise

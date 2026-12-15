@@ -209,5 +209,35 @@ class BadContentTest(OpsTestCase):
         self.assertEqual(ops._explain_bad_content(self.event(), message), "the content of the event is not valid")
 
 
+class CheckPiecesTest(unittest.TestCase):
+    MESSAGE = type("M", (), {"pieces": [{"key": "73"}, {"key": "74"}]})()
+
+    def check(self, keys, without=()):
+        ops._check_pieces(self.MESSAGE, "P-x", keys, without)
+
+    def raised(self, keys, without=()):
+        with self.assertRaises(GvsdError) as caught:
+            self.check(keys, without)
+        return caught.exception
+
+    def test_complete_deliveries_pass(self):
+        self.check({"73": "a", "74": "b"})
+        self.check({"73": "a"}, ["74"])
+
+    def test_a_missing_piece_lists_the_keys(self):
+        error = self.raised({"74": "b"})
+        self.assertEqual(error.code, "missing_piece")
+        self.assertIn("no file for the pieces 73: give them", error.message)
+
+    def test_unknown_keys_and_a_without_that_has_a_file(self):
+        error = self.raised({"73": "a", "74": "b", "9": "e/x"})
+        self.assertEqual((error.code, error.reason), ("not_allowed", "bad_content"))
+        self.assertIn("'e/x' is for the piece '9'", error.message)
+        error = self.raised({"73": "a", "74": "b"}, ["9"])
+        self.assertEqual(error.code, "usage")
+        self.assertIn("no piece with that key", error.message)
+        self.assertEqual(self.raised({"73": "a", "74": "b"}, ["73"]).code, "usage")
+
+
 if __name__ == "__main__":
     unittest.main()

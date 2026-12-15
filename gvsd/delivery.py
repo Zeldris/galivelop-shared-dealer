@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Dict, Optional
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from gvsd import context, core, git, home as homes
 from gvsd.datarepo import Snapshot
 from gvsd.errors import GvsdError
 
+MAX_FILES = 1000
+READ_TIMEOUT = 600.0  # leer los blobs de la Entrega
+_LFS_VERSION = "version https://git-lfs.github.com/spec/v1"
 REMOTE_TIMEOUT = 60.0  # `git fetch` y `git remote set-head`
 _SHA = re.compile(r"[0-9A-Fa-f]{4,64}")
 _VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
@@ -38,6 +42,46 @@ def parse(commit: Optional[str], version: Optional[str], file: Optional[str]) ->
             raise GvsdError("usage", f"not a version (digits and dots, with no v): {value!r}")
         return {"version": value}
     return {"file": _relative(value)}
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Los archivos que pide `deliver`: rutas de `--files` y `(clave, ruta, candidato)` de `--piece` y `--candidate`."""
+    files: Tuple[str, ...] = ()
+    pieces: Tuple[Tuple[str, str, bool], ...] = ()
+    without: Tuple[str, ...] = ()
+
+    @property
+    def given(self) -> bool:
+        return bool(self.files or self.pieces or self.without)
+
+    def piece_keys(self) -> Dict[str, str]:
+        """Cada clave con archivos y la primera ruta con que se dio."""
+        keys: Dict[str, str] = {}
+        for key, path, _ in self.pieces:
+            keys.setdefault(key, path)
+        return keys
+
+
+def _key_path(option: str, text: str) -> Tuple[str, str]:
+    key, equals, path = text.partition("=")
+    if not equals or not key:
+        raise GvsdError("usage", f"{option} takes <key>=<path>, and this has no key before an `=`: {text!r}")
+    return key, _relative(path)
+
+
+def parse_selection(files: Sequence[str], pieces: Sequence[str], candidates: Sequence[str],
+                    without: Sequence[str], commit: bool) -> Selection:
+    """Las opciones de archivos de `deliver`, sin git; `usage` si faltan `--commit` o hay solo `--without`."""
+    if not (files or pieces or candidates or without):
+        return Selection()
+    if not commit:
+        raise GvsdError("usage", "--files, --piece, --candidate and --without need --commit")
+    if not (files or pieces or candidates):
+        raise GvsdError("usage", "--without needs at least one of --files, --piece and --candidate")
+    pairs = [(*_key_path("--piece", text), False) for text in pieces] + \
+            [(*_key_path("--candidate", text), True) for text in candidates]
+    return Selection(tuple(_relative(path) for path in files), tuple(pairs), tuple(without))
 
 
 def _relative(path: str) -> str:
@@ -64,11 +108,91 @@ def _remote(*args: str, cwd: str | os.PathLike) -> git.GitResult:
         raise
 
 
+def _is_lfs_pointer(digest: git.BlobDigest) -> bool:
+    if digest.size > 1024:
+        return False
+    try:
+        text = digest.head.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    lines = text.split("\n")
+    return (lines[0] == _LFS_VERSION and any(re.fullmatch(r"oid sha256:[0-9a-f]{64}", line) for line in lines)
+            and any(re.fullmatch(r"size [0-9]+", line) for line in lines))
+
+
+def read_files(selection: Selection, sha: str, cwd: str | os.PathLike) -> List[Dict[str, object]]:
+    """Los archivos de `data.files`, leídos del commit `sha` (nunca del disco), en orden de ruta."""
+    wanted = list(dict.fromkeys([*selection.files, *(path for _, path, _ in selection.pieces)]))
+    listed = git.run("--literal-pathspecs", "ls-tree", "-r", "-z", "-l", "--full-tree", sha, "--", *wanted,
+                     cwd=cwd, timeout=READ_TIMEOUT, text=False)
+    entries: Dict[str, Tuple[str, str]] = {}  # ruta -> (modo, objeto)
+    for record in filter(None, listed.stdout.split(b"\0")):
+        meta, _, raw = record.partition(b"\t")
+        try:
+            path = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise GvsdError("usage", f"a file name under the delivered paths is not UTF-8: {raw!r}") from None
+        mode, kind, oid, _size = meta.decode("ascii").split(None, 3)
+        if mode == "120000":
+            raise GvsdError("usage", f"{path} is a symbolic link: deliver real files")
+        if mode == "160000" or kind == "commit":
+            raise GvsdError("usage", f"{path} is a submodule: deliver real files")
+        if kind != "blob" or mode not in ("100644", "100755"):
+            raise GvsdError("usage", f"{path} is not a regular file of the commit")
+        if not core._is_relative_path(path):
+            raise GvsdError("usage", f"{path} is not a path a delivery can carry (it must be relative, with / and "
+                                     f"no empty, . or .. segments)")
+        entries[path] = (mode, oid)
+
+    def under(spec: str) -> List[str]:
+        return [path for path in entries if path == spec or path.startswith(spec + "/")]
+
+    chosen: Dict[str, Tuple[Optional[str], bool]] = {}  # ruta -> (pieza, candidato)
+    for spec in selection.files:
+        found = under(spec)
+        if not found:
+            raise GvsdError("usage", f"{spec} is not in the commit {sha[:7]}: commit and push it first")
+        for path in found:
+            chosen.setdefault(path, (None, False))
+    for key, spec, candidate in selection.pieces:
+        found = under(spec)
+        if not found:
+            raise GvsdError("usage", f"{spec} is not in the commit {sha[:7]}: commit and push it first")
+        for path in found:
+            before = chosen.get(path)
+            if before is not None and before[0] is not None and before != (key, candidate):
+                other = f"the piece {before[0]!r}" + (" as a candidate" if before[1] else "")
+                raise GvsdError("usage", f"{path} is given for the piece {key!r} and for {other}: a file is "
+                                         f"for one piece")
+            chosen[path] = (key, candidate)
+    if not chosen:
+        raise GvsdError("usage", "no files to deliver")
+    if len(chosen) > MAX_FILES:
+        raise GvsdError("usage", f"{len(chosen)} files: a delivery carries at most {MAX_FILES}")
+    digests = git.blob_digests([entries[path][1] for path in chosen], cwd=cwd, timeout=READ_TIMEOUT)
+    files: List[Dict[str, object]] = []
+    for path in sorted(chosen):
+        digest = digests[entries[path][1]]
+        if _is_lfs_pointer(digest):
+            raise GvsdError("usage", f"{path} is a Git LFS pointer, not the file: deliver the real file")
+        item: Dict[str, object] = {"path": path, "size": digest.size, "sha256": digest.sha256}
+        piece, candidate = chosen[path]
+        if piece is not None:
+            item["piece"] = piece
+            if candidate:
+                item["candidate"] = True
+        files.append(item)
+    return files
+
+
 class Checker:
     """`ops.Confirm` de una Entrega: comprueba una vez (un reintento de la escritura no repite git ni el aviso)."""
 
-    def __init__(self, delivery: Dict[str, str], cwd: str | os.PathLike, warn: Callable[[str], None]) -> None:
+    def __init__(self, delivery: Dict[str, str], cwd: str | os.PathLike, warn: Callable[[str], None],
+                 selection: Optional[Selection] = None) -> None:
         self.delivery, self.cwd, self.warn = delivery, cwd, warn
+        self.selection = selection if selection is not None and selection.given else None
+        self.files: Optional[List[Dict[str, object]]] = None  # los de `selection`, leídos del commit de la Entrega
         self._done: Optional[Dict[str, str]] = None
         self.failed: Optional[GvsdError] = None
 
@@ -92,7 +216,12 @@ class Checker:
         if here != repo:
             raise GvsdError("not_in_repo", f"the delivery is checked in a checkout of {repo}, and this folder is a "
                                            f"checkout of {here}: run it from {repo}")
-        return {"commit": self._commit()} if "commit" in self.delivery else {"file": self._file()}
+        if "commit" not in self.delivery:
+            return {"file": self._file()}
+        sha = self._commit()
+        if self.selection is not None:
+            self.files = read_files(self.selection, sha, self.cwd)
+        return {"commit": sha}
 
     def _fetch(self) -> None:
         result = _remote("fetch", "--prune", "origin", cwd=self.cwd)

@@ -582,10 +582,30 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
     return op
 
 
+def _check_pieces(found: core.Message, short: str, piece_keys: Mapping[str, str], without: Sequence[str]) -> None:
+    """Las Piezas de una Entrega con archivos, sin git: claves que la Petición no tiene y Piezas sin archivo."""
+    keys = [piece["key"] for piece in found.pieces]
+    for key, path in piece_keys.items():
+        if key not in keys:
+            raise NotAllowed(f"deliver on {short} is not allowed ({core.BAD_CONTENT}): the file {path!r} is for the "
+                             f"piece {key!r}, which the request does not have", core.BAD_CONTENT)
+    for key in without:
+        if key not in keys:
+            raise GvsdError("usage", f"--without {key}: the request {short} has no piece with that key")
+        if key in piece_keys:
+            raise GvsdError("usage", f"--without {key}: the piece {key} also has a file in this delivery")
+    missing = [key for key in keys if key not in piece_keys and key not in without]
+    if missing:
+        raise GvsdError("missing_piece", f"the delivery has no file for the pieces {', '.join(missing)}: give them "
+                                         f"with --piece or --candidate, or deliver without them with --without <key>")
+
+
 def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outcome: Dict[str, Any], *,
                reason: Optional[str] = None, text: Optional[str] = None, wait: Optional[str] = None,
                delivery: Optional[Mapping[str, str]] = None, confirm: Optional[Confirm] = None,
-               versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
+               versions: Versions = no_versions, now: Clock = ids.now_instant,
+               piece_keys: Optional[Mapping[str, str]] = None, without: Sequence[str] = (),
+               files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None) -> Op:
     """`ack`, `accept`, `reject`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero, corto o sufijo).
 
     El Repo que actúa tiene que estar dado de alta. No hay tabla de transiciones aquí: el evento se aplica con el
@@ -594,6 +614,11 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
     `deliver` lleva `delivery` (`{"commit"|"version"|"file": ...}`). Si hay `confirm(repo, snapshot)`, se llama solo
     cuando el núcleo ya aceptó la transición (así una Entrega que no vale no toca git) y devuelve la Entrega que se
     escribe, ya comprobada; con `commit`, el valor de `delivery` es solo provisional.
+
+    Con `files` (los archivos de la Entrega, ya leídos del commit que `confirm` comprueba), `piece_keys` (clave de
+    cada Pieza con archivos, con la ruta con que se dio) y `without` (Piezas que se entregan sin archivo): tras el
+    núcleo, y antes de git, se comprueban las Piezas (`not_allowed`, `usage`, `missing_piece`); al final, el núcleo
+    valida el evento con sus archivos antes de escribir.
     """
     event_id = ids.new_ulid()
 
@@ -613,8 +638,13 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         event = _event(event_id, found.id, kind, now(), repo, actor, data)
         authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         result = _check(snapshot, event, versions, found, short)
+        if kind == "deliver" and files is not None:
+            _check_pieces(found, short, piece_keys or {}, without)
         if kind == "deliver" and confirm is not None:
             data["delivery"] = dict(confirm(repo, snapshot))
+        if kind == "deliver" and files is not None:
+            data["files"] = [dict(item) for item in files()]
+            result = _check(snapshot, event, versions, found, short)
         outcome.update(message=found.id, short=short, event=kind, event_id=event_id, channel=found.channel,
                        to=found.to, status=result.messages[found.id].effective_status)
         detail = f" for {data['wait']['repo']}@{data['wait']['version']}" if kind == "wait" else ""

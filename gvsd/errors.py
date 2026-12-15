@@ -12,6 +12,8 @@ CODES = frozenset({
     "conflict",
     # H3 / v0.4 (`docs/design/v0.4.md`): Equipos. `not_admin` es solo un código de `check`.
     "not_permitted", "no_email", "unknown_member",
+    # v0.5 (`docs/design/v0.5.md`): una Entrega sin archivo para alguna Pieza de la Petición.
+    "missing_piece",
 })
 
 

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -150,6 +151,63 @@ class CommitOptionsTest(GitTestCase):
         (folder / "pre-commit").write_text("")
         with self.assertRaisesRegex(GvsdError, "must be empty"):
             git.commit_options(self.repo, folder)
+
+
+class BlobDigestsTest(GitTestCase):
+    def commit_blobs(self, files):
+        for name, data in files.items():
+            (self.repo / name).write_bytes(data)
+        git.run("add", "-A", cwd=self.repo)
+        return {name: git.run("rev-parse", f":{name}", cwd=self.repo).stdout.strip() for name in files}
+
+    def test_size_and_hash_of_the_raw_bytes_in_chunks_and_a_head(self):
+        big = os.urandom(1 << 17) * 3 + b"\r\n"
+        files = {"empty": b"", "bin": b"\xff\xfe\x00\r\n", "big": big}
+        oids = self.commit_blobs(files)
+        got = git.blob_digests([oids["big"], oids["empty"], oids["bin"], oids["bin"]], cwd=self.repo)
+        self.assertEqual(set(got), set(oids.values()))
+        for name, data in files.items():
+            self.assertEqual((got[oids[name]].size, got[oids[name]].sha256, got[oids[name]].head),
+                             (len(data), hashlib.sha256(data).hexdigest(), data[:1024]))
+
+    def test_filters_are_not_applied(self):
+        (self.repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n")
+        git.run("config", "core.autocrlf", "true", cwd=self.repo)
+        oids = self.commit_blobs({"t.txt": b"a\nb\n"})
+        digest = git.blob_digests([oids["t.txt"]], cwd=self.repo)[oids["t.txt"]]
+        self.assertEqual((digest.size, digest.sha256), (4, hashlib.sha256(b"a\nb\n").hexdigest()))
+
+    def test_a_missing_object_is_a_git_error(self):
+        with self.assertRaises(git.GitError) as caught:
+            git.blob_digests(["0" * 40], cwd=self.repo)
+        self.assertEqual(caught.exception.code, "git")
+        self.assertIn("cannot read the blob", caught.exception.message)
+
+    def test_no_objects_start_no_process_and_a_missing_folder_is_a_git_error(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            self.assertEqual(git.blob_digests([], cwd=self.repo), {})
+        with self.assertRaises(git.GitError) as caught:
+            git.blob_digests(["a" * 40], cwd=self.root / "nowhere")
+        self.assertIn("no such directory", caught.exception.message)
+
+    def test_the_timeout_kills_the_process(self):
+        slow = self.root / "slow"
+        slow.write_text("#!/bin/sh\nsleep 30\n")
+        slow.chmod(0o755)
+        with mock.patch.object(git, "GIT", str(slow)), self.assertRaises(git.GitError) as caught:
+            git.blob_digests(["a" * 40], cwd=self.repo, timeout=0.5)
+        self.assertEqual((caught.exception.timed_out, "timed out" in caught.exception.message), (True, True))
+
+    def test_run_can_return_the_bytes_of_a_name_that_is_not_utf8(self):
+        name = os.path.join(os.fsencode(self.repo), b"n\xff")
+        with open(name, "wb") as handle:
+            handle.write(b"x")
+        git.run("add", "-A", cwd=self.repo)
+        raw = git.run("ls-tree", "-z", "--name-only", "-r", "--full-tree", "HEAD", cwd=self.repo, check=False,
+                      text=False)
+        self.assertIsInstance(raw.stdout, bytes)
+        listed = git.run("ls-files", "-z", cwd=self.repo, text=False).stdout
+        self.assertEqual(listed, b"n\xff\0")
 
 
 if __name__ == "__main__":

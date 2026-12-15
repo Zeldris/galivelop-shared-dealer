@@ -126,5 +126,30 @@ class CheckerTest(base.DataRepoTestCase):
         self.assertTrue(any("fetch" in command for command in launched))
 
 
+class SelectionTest(unittest.TestCase):
+    def parse(self, *args, commit=True):
+        return delivery.parse_selection(*args, commit)
+
+    def test_nothing_given_is_an_empty_selection(self):
+        self.assertFalse(self.parse([], [], [], [], commit=False).given)
+
+    def test_paths_keys_and_the_first_equals(self):
+        selection = self.parse(["./e\\a/"], ["73=e/a=b.svg"], ["74=e/"], ["75"])
+        self.assertEqual(selection.files, ("e/a",))
+        self.assertEqual(selection.pieces, (("73", "e/a=b.svg", False), ("74", "e", True)))
+        self.assertEqual(selection.piece_keys(), {"73": "e/a=b.svg", "74": "e"})
+
+    def test_usage_errors(self):
+        cases = [(([], ["73=e"], [], []), False, "need --commit"), ((["e"], [], [], ["73"]), False, "need --commit"),
+                 (([], [], [], ["73"]), True, "--without needs"), (([], ["e"], [], []), True, "no key before"),
+                 (([], [], ["=e"], []), True, "no key before"), (([], ["73="], [], []), True, "relative"),
+                 ((["../e"], [], [], []), True, "relative")]
+        for args, commit, text in cases:
+            with self.subTest(args=args), self.assertRaises(GvsdError) as raised:
+                delivery.parse_selection(*args, commit)
+            self.assertEqual(raised.exception.code, "usage")
+            self.assertIn(text, raised.exception.message)
+
+
 if __name__ == "__main__":
     unittest.main()
