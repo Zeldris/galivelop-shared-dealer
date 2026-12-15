@@ -85,3 +85,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - LEV-1 (observación): la guarda del push no ve un `Host` de `~/.ssh/config` ni una redirección HTTP; `privacy.resolve_alias` resuelve en la carpeta del proceso y `_resolved_target` en el clon.
 - LEV-2 (leve): con un admin válido, `members list` en texto no avisa de un documento de Miembro ilegible; solo `check` lo dice.
 - LEV-2 (observación): un `members/.gitkeep` o `members/README.md` puesto a mano (gvsd no los crea) cuenta como ilegible y cierra los permisos si no hay ningún Miembro válido; se arregla borrándolo con git.
+- ACT-1 (observación): `reason: " "` en un `return` vale en el esquema (la CLI sí lo rechaza), y los textos de una Pieza se aceptan sin recortar y con NUL.
+- ACT-1 (observación): `ops.py` y `delivery.py` usan ayudantes privados de `core.py` (`_is_relative_path`).
+- ACT-1 sin probar en Windows: `git.blob_digests` (hilos y `taskkill`); lo comprueba la persona con un `deliver --files` real.
+- ACT-3: mirar que el cliente Rust acepte enteros escritos como `1.0` en `size`, `width` y `height` (el esquema los deja pasar).
+- `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).

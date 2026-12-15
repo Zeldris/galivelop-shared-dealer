@@ -49,6 +49,7 @@ La coordinación de la máquina (candado, turno de Ollama) no es un Canal: es de
 ```text
 abierta ──acuse──▶ vista ──aceptación──▶ aceptada ──entrega──▶ entregada ──cierre──▶ cerrada
                        └──rechazo──▶ rechazada (final)
+entregada ──devolución (Origen)──▶ aceptada   (la Entrega devuelta deja de ser la vigente)
 abierta ⇄ en espera   (mientras una Espera de versión no se cumple)
 cualquiera no final ──retirada (solo el Origen)──▶ retirada (final)
 ```
@@ -59,6 +60,7 @@ cualquiera no final ──retirada (solo el Origen)──▶ retirada (final)
 | Acuse | agente del Destino, al empezar su sesión (Q-5) | `gvsd ack`, o solo con leer el Buzón en el gancho de inicio |
 | Aceptación / Rechazo | la persona (Q-4) | la app, o un agente que apunta lo que la persona respondió a una pregunta numerada |
 | Entrega | agente del Destino | `gvsd deliver` con commit, versión o archivo |
+| Devolución | Origen, cualquier actor, con un motivo | `gvsd return` |
 | cierre | agente del Origen, tras comprobar la Entrega | `gvsd close` |
 | retirada | Origen | `gvsd withdraw` |
 | mensaje del Hilo | cualquiera de los dos | `gvsd reply` |

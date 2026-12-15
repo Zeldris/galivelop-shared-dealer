@@ -1,5 +1,7 @@
+import hashlib
 import io
 import json
+import os
 import subprocess
 import unittest
 from unittest import mock
@@ -353,6 +355,277 @@ class PublishedTagsTest(DeliveryTestCase):
         self.assertRegex(err, r"gvsd: warning: cannot read the tags of acme/gart: timed out after 10 s; ")
         self.assert_no_commit()
         self.assertEqual(self.step("ack", message, self.gart)["status"], "seen")  # y sin el fallo, vale
+
+
+
+class DeliverFilesTest(DeliveryTestCase):
+    """`deliver --files|--piece|--candidate|--without` (v0.5): todo sale del commit, nunca del disco."""
+
+    PIECES = [{"key": "73", "description": "icono"}, {"key": "74", "description": "fondo"}]
+
+    def setUp(self):
+        super().setUp()
+        self.assets = {}
+
+    def sha256(self, data):
+        return hashlib.sha256(data).hexdigest()
+
+    def add(self, files, message="assets", links=None):
+        """Escribe `files` ({ruta: bytes}) y enlaces, hace commit y lo sube; devuelve el sha."""
+        for name, data in files.items():
+            path = self.code / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        for name, target in (links or {}).items():
+            (self.code / name).parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(target, self.code / name)
+        git.run("add", "-A", cwd=self.code)
+        git.run("commit", "-q", "-m", message, cwd=self.code)
+        git.run("push", "-q", "origin", "main", cwd=self.code)
+        return git.run("rev-parse", "HEAD", cwd=self.code).stdout.strip()
+
+    def request(self, pieces=None):
+        """Una Petición `activo` aceptada; con `pieces=[]`, sin Piezas."""
+        if pieces is None:
+            pieces = self.PIECES
+        extra = []
+        if pieces:
+            (self.grun / "piezas.json").write_text(json.dumps(pieces))
+            extra = ["--pieces-file", "piezas.json"]
+        message = self.send(*extra, type="activo")["message"]
+        self.step("ack", message, self.gart)
+        self.step("accept", message, self.gart, "--person")
+        return message
+
+    def deliver(self, message, sha, *extra, cwd=None):
+        document = self.succeeds(*self.deliver_args(message, "--commit", sha, *extra), cwd=cwd or self.code)
+        self.assert_one_commit()
+        return [e for e in self.events() if e["id"] == document["event_id"]][0]
+
+    def fails(self, code, text, message, sha, *extra, cwd=None):
+        out = self.error(code, *self.deliver_args(message, "--commit", sha, *extra), cwd=cwd or self.code)
+        self.assertIn(text, out)
+        self.assert_no_commit()
+        self.assertEqual(self.state(message), "accepted")
+        return out
+
+    def file(self, path, data, **extra):
+        return {"path": path, "size": len(data), "sha256": self.sha256(data), **extra}
+
+    # --- lo que se escribe ---
+
+    def test_files_pieces_and_candidates_with_sizes_and_hashes_in_path_order(self):
+        message = self.request()
+        icon, fond, other = b"<svg/>", b"\x89PNG\r\n\x1a\n\xff\xfe\x00", b"zz"
+        sha = self.add({"e/b-icon.svg": icon, "e/a-fond.png": fond, "e/c/other.bin": other})
+        event = self.deliver(message, sha, "--piece", "73=e/b-icon.svg", "--candidate", "74=e/a-fond.png",
+                             "--files", "e/c")
+        self.assertEqual(schemas.validate(event), [])
+        self.assertEqual(event["data"]["delivery"], {"commit": sha})
+        self.assertEqual(event["data"]["files"], [
+            self.file("e/a-fond.png", fond, piece="74", candidate=True), self.file("e/b-icon.svg", icon, piece="73"),
+            self.file("e/c/other.bin", other)])
+        self.assertEqual(self.state(message), "delivered")
+        self.assertEqual(self.result().messages[message].files, event["data"]["files"])
+
+    def test_a_file_reached_by_files_and_by_piece_appears_once_with_its_piece(self):
+        message = self.request([{"key": "73", "description": "x"}])
+        sha = self.add({"e/a.svg": b"a", "e/b.svg": b"b"})
+        event = self.deliver(message, sha, "--files", "e", "--piece", "73=e/a.svg")
+        self.assertEqual(event["data"]["files"], [self.file("e/a.svg", b"a", piece="73"), self.file("e/b.svg", b"b")])
+
+    def test_the_hash_is_that_of_the_blob_bytes_not_of_the_checkout(self):
+        message = self.request([{"key": "73", "description": "x"}])
+        raw = b"a\r\nb\r\n\xff\xfe"
+        git.run("config", "core.autocrlf", "false", cwd=self.code)
+        self.add({"e/t.txt": raw})
+        (self.code / ".gitattributes").write_bytes(b"*.txt text eol=lf\n")
+        git.run("add", ".gitattributes", cwd=self.code)
+        git.run("commit", "-q", "-m", "attributes", cwd=self.code)
+        git.run("push", "-q", "origin", "main", cwd=self.code)
+        sha = git.run("rev-parse", "HEAD", cwd=self.code).stdout.strip()
+        git.run("config", "core.autocrlf", "true", cwd=self.code)
+        (self.code / "e" / "t.txt").write_bytes(b"changed on disk\n")  # ni el disco ni los filtros cuentan
+        event = self.deliver(message, sha, "--piece", "73=e/t.txt")
+        self.assertEqual(event["data"]["files"], [self.file("e/t.txt", raw, piece="73")])
+
+    def test_an_empty_file_and_a_file_of_several_megabytes(self):
+        message = self.request([{"key": "73", "description": "x"}])
+        big = os.urandom(1 << 20) * 5 + b"tail"
+        sha = self.add({"e/empty": b"", "e/big.bin": big})
+        event = self.deliver(message, sha, "--piece", "73=e/big.bin", "--files", "e/empty")
+        self.assertEqual(event["data"]["files"], [self.file("e/big.bin", big, piece="73"), self.file("e/empty", b"")])
+
+    def test_names_with_spaces_accents_and_glob_characters_are_literal(self):
+        message = self.request([])
+        names = ["w/a b.txt", "w/ñandú.txt", "w/st*r.txt", "w/br[a].txt", "w/-lead.txt", "w/:colon.txt", "-top.txt",
+                 ":top.txt"]
+        data = {name: name.encode() for name in names}
+        data.update({"w/stXr.txt": b"no", "w/bra.txt": b"no", "w/other.txt": b"no"})
+        sha = self.add(data)
+        for name in names:
+            with self.subTest(name=name):
+                code, out, err = self.run_cli(*self.deliver_args(message, "--commit", sha, f"--files={name}", "--json"),
+                                              cwd=self.code)
+                self.assertEqual((code, err), (0, ""), out)
+                self.pushed += 1
+                event = [e for e in self.events() if e["id"] == json.loads(out)["event_id"]][0]
+                self.assertEqual([f["path"] for f in event["data"]["files"]], [name])
+                self.close_and_reopen(message)
+
+    def close_and_reopen(self, message):
+        self.succeeds("return", message, "--reason", "again", cwd=self.grun)
+        self.pushed += 1
+
+    def test_it_runs_from_a_subfolder_with_paths_from_the_root(self):
+        message = self.request([])
+        sha = self.add({"e/a.txt": b"a", "sub/x": b"x"})
+        event = self.deliver(message, sha, "--files", "e", cwd=self.code / "sub")
+        self.assertEqual([f["path"] for f in event["data"]["files"]], ["e/a.txt"])
+
+    # --- sin opciones de archivos ---
+
+    def test_without_file_options_the_event_is_the_same_even_with_pieces(self):
+        message = self.request()
+        event = self.deliver(message, self.pushed_sha)
+        self.assertEqual(event["data"], {"delivery": {"commit": self.pushed_sha}})
+
+    # --- lo que se rechaza ---
+
+    def test_file_options_need_commit_and_without_needs_a_file_option(self):
+        message = self.request()
+        for args, text in [(("--version", "0.4", "--files", "e"), "need --commit"),
+                           (("--file", "a.txt", "--piece", "73=e"), "need --commit"),
+                           (("--version", "0.4", "--without", "73"), "need --commit")]:
+            with self.subTest(args=args):
+                self.assertIn(text, self.error("usage", *self.deliver_args(message, *args), cwd=self.code))
+                self.assert_no_commit()
+        self.assertIn("--without needs", self.error(
+            "usage", *self.deliver_args(message, "--commit", self.pushed_sha, "--without", "73"), cwd=self.code))
+        self.assert_no_commit()
+
+    def test_a_key_without_equals_and_a_bad_path(self):
+        message = self.request()
+        for option, value, text in [("--piece", "73", "no key before"), ("--candidate", "=e/a", "no key before"),
+                                    ("--piece", "73=../x", "relative"), ("--files", "/etc", "relative")]:
+            with self.subTest(value=value):
+                self.fails("usage", text, message, self.pushed_sha, option, value)
+
+    def test_paths_that_are_not_in_the_commit_or_not_pushed(self):
+        message = self.request([])
+        sha = self.add({"e/a.txt": b"a"})
+        self.fails("usage", "e/missing.txt is not in the commit", message, sha, "--files", "e/missing.txt")
+        self.fails("usage", "e/a is not in the commit", message, sha, "--files", "e/a")  # no es prefijo de nombre
+        (self.code / "e" / "local-only.txt").write_text("l")
+        self.fails("usage", "e/local-only.txt is not in the commit", message, sha, "--files", "e/local-only.txt")
+        local = self.commit("l.txt")
+        self.not_pushed("not on any branch of origin", *self.deliver_args(message, "--commit", local, "--files", "l.txt"))
+
+    def test_a_symlink_also_inside_a_folder_a_submodule_and_an_lfs_pointer(self):
+        message = self.request([])
+        pointer = (b"version https://git-lfs.github.com/spec/v1\noid sha256:" + b"a" * 64 + b"\nsize 12345\n")
+        sha = self.add({"e/real.txt": b"r", "lfs/pointer.png": pointer,
+                        "lfs/notes.md": b"We use Git LFS, version https://git-lfs.github.com/spec/v1 here\n"},
+                       links={"e/link.txt": "real.txt", "top-link": "e"})
+        git.run("update-index", "--add", "--cacheinfo", f"160000,{sha},mod/sub", cwd=self.code)
+        git.run("commit", "-q", "-m", "submodule", cwd=self.code)
+        git.run("push", "-q", "origin", "main", cwd=self.code)
+        sha = git.run("rev-parse", "HEAD", cwd=self.code).stdout.strip()
+        self.fails("usage", "e/link.txt is a symbolic link", message, sha, "--files", "e")
+        self.fails("usage", "top-link is a symbolic link", message, sha, "--files", "top-link")
+        self.fails("usage", "mod/sub is a submodule", message, sha, "--files", "mod")
+        self.fails("usage", "lfs/pointer.png is a Git LFS pointer", message, sha, "--files", "lfs")
+        event = self.deliver(message, sha, "--files", "lfs/notes.md")  # solo menciona LFS: es un texto normal
+        self.assertEqual([f["path"] for f in event["data"]["files"]], ["lfs/notes.md"])
+
+    def test_a_name_that_is_not_utf8(self):
+        message = self.request([])
+        try:
+            os.mkdir(self.code / "d")
+            with open(os.path.join(os.fsencode(self.code), b"d/e\xff.txt"), "wb") as handle:
+                handle.write(b"x")
+        except OSError:
+            self.skipTest("this file system does not take a name that is not UTF-8")
+        git.run("add", "-A", cwd=self.code)
+        git.run("commit", "-q", "-m", "latin", cwd=self.code)
+        git.run("push", "-q", "origin", "main", cwd=self.code)
+        sha = git.run("rev-parse", "HEAD", cwd=self.code).stdout.strip()
+        self.fails("usage", "not UTF-8", message, sha, "--files", "d")
+
+    def test_more_than_a_thousand_files(self):
+        message = self.request([])
+        sha = self.add({f"many/{n:04}.txt": b"x" for n in range(1001)})
+        self.fails("usage", "1001 files: a delivery carries at most 1000", message, sha, "--files", "many")
+
+    def test_the_same_file_under_two_pieces_is_a_usage_error(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        self.fails("usage", "e/a.svg is given for the piece '74' (--piece) and for the piece '73' (--piece)", message,
+                   sha, "--piece", "73=e/a.svg", "--piece", "74=e")
+
+    def test_the_same_file_as_piece_and_candidate_says_which_options_clash(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        self.fails("usage", "e/a.svg is given for the piece '73' (--candidate) and for the piece '73' (--piece)",
+                   message, sha, "--candidate", "73=e/a.svg", "--piece", "73=e", "--without", "74")
+
+    def test_a_piece_key_the_request_does_not_have_is_bad_content_before_git(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        with mock.patch.object(delivery.Checker, "_fetch", side_effect=AssertionError("git was used")):
+            out = self.refused("bad_content", *self.deliver_args(message, "--commit", sha, "--piece", "99=e/a.svg"),
+                               cwd=self.code)
+        self.assertIn("the piece '99', which the request does not have", out)
+
+    def test_pieces_without_a_file_are_missing_pieces_before_git(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        with mock.patch.object(delivery.Checker, "_fetch", side_effect=AssertionError("git was used")):
+            out = self.fails("missing_piece", "no file for the pieces 74", message, sha, "--piece", "73=e/a.svg")
+        self.assertNotIn("73:", out)
+        self.fails("missing_piece", "pieces 73, 74", message, sha, "--files", "e")  # --files solo no es de ninguna Pieza
+
+    def test_without_knowingly_leaves_a_piece_out(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        event = self.deliver(message, sha, "--piece", "73=e/a.svg", "--without", "74")
+        self.assertEqual(event["data"]["files"], [self.file("e/a.svg", b"a", piece="73")])
+
+    def test_without_with_an_unknown_key_or_one_that_has_a_file(self):
+        message = self.request()
+        sha = self.add({"e/a.svg": b"a"})
+        self.fails("usage", "no piece with that key", message, sha, "--piece", "73=e/a.svg", "--without", "74",
+                   "--without", "x")
+        self.fails("usage", "also has a file", message, sha, "--piece", "73=e/a.svg", "--without", "73")
+
+    def test_a_request_without_pieces_takes_files_and_refuses_without(self):
+        message = self.request([])
+        sha = self.add({"e/a.svg": b"a"})
+        self.fails("usage", "no piece with that key", message, sha, "--files", "e", "--without", "73")
+        event = self.deliver(message, sha, "--files", "e")
+        self.assertEqual(len(event["data"]["files"]), 1)
+
+    # --- el ciclo entero ---
+
+    def test_the_whole_cycle_with_return_and_a_second_delivery(self):
+        message = self.request()
+        first = self.add({"e/73.svg": b"v1", "e/74-a.png": b"p1"})
+        self.deliver(message, first, "--piece", "73=e/73.svg", "--candidate", "74=e/74-a.png")
+        shown = self.succeeds("show", message, cwd=self.grun)
+        self.assertEqual(shown["message"]["status"] if "message" in shown else shown["status"], "delivered")
+        self.assertEqual(schemas.validate(shown), [])
+        self.succeeds("return", message, "--reason", "73: no se lee", cwd=self.grun)
+        self.pushed += 1
+        self.assertEqual(self.state(message), "accepted")
+        second = self.add({"e/73.svg": b"v2"}, message="v2")
+        event = self.deliver(message, second, "--piece", "73=e/73.svg", "--without", "74")
+        self.assertEqual(event["data"]["files"], [self.file("e/73.svg", b"v2", piece="73")])
+        shown = self.succeeds("show", message, cwd=self.grun)
+        self.assertEqual(schemas.validate(shown), [])
+        self.assertEqual([f["path"] for f in shown["files"]], ["e/73.svg"])
+        self.assertEqual(len(shown["returns"]), 1)
+        self.step("close", message, self.grun)
+        self.assertEqual(self.state(message), "closed")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,11 @@
+import hashlib
 import json
 import os
+import signal
 import subprocess
+import sys
+import textwrap
+import threading
 import tempfile
 import time
 import unittest
@@ -53,7 +58,7 @@ class RunTest(GitTestCase):
         env = git.environment(dict(GIT_DIR="a", GIT_COMMON_DIR="b", GIT_OBJECT_DIRECTORY="c", PATH="p",
                                    GIT_CONFIG_COUNT="0", GIT_TERMINAL_PROMPT="1", LC_ALL="es_ES.UTF-8"))
         self.assertEqual(env, dict(PATH="p", GIT_CONFIG_COUNT="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C",
-                                   LANGUAGE="C"))
+                                   LANGUAGE="C", GIT_NO_REPLACE_OBJECTS="1"))
 
     def test_child_sees_no_prompt_and_c_locale(self):
         with mock.patch.dict(os.environ, dict(LANG="es_ES.UTF-8", LANGUAGE="es")):
@@ -150,6 +155,173 @@ class CommitOptionsTest(GitTestCase):
         (folder / "pre-commit").write_text("")
         with self.assertRaisesRegex(GvsdError, "must be empty"):
             git.commit_options(self.repo, folder)
+
+
+class BlobDigestsTest(GitTestCase):
+    def commit_blobs(self, files):
+        for name, data in files.items():
+            (self.repo / name).write_bytes(data)
+        git.run("add", "-A", cwd=self.repo)
+        return {name: git.run("rev-parse", f":{name}", cwd=self.repo).stdout.strip() for name in files}
+
+    def test_size_and_hash_of_the_raw_bytes_in_chunks_and_a_head(self):
+        big = os.urandom(1 << 17) * 3 + b"\r\n"
+        files = {"empty": b"", "bin": b"\xff\xfe\x00\r\n", "big": big}
+        oids = self.commit_blobs(files)
+        got = git.blob_digests([oids["big"], oids["empty"], oids["bin"], oids["bin"]], cwd=self.repo)
+        self.assertEqual(set(got), set(oids.values()))
+        for name, data in files.items():
+            self.assertEqual((got[oids[name]].size, got[oids[name]].sha256, got[oids[name]].head),
+                             (len(data), hashlib.sha256(data).hexdigest(), data[:1024]))
+
+    def test_filters_are_not_applied(self):
+        (self.repo / ".gitattributes").write_bytes(b"*.txt text eol=crlf\n")
+        git.run("config", "core.autocrlf", "true", cwd=self.repo)
+        oids = self.commit_blobs({"t.txt": b"a\nb\n"})
+        digest = git.blob_digests([oids["t.txt"]], cwd=self.repo)[oids["t.txt"]]
+        self.assertEqual((digest.size, digest.sha256), (4, hashlib.sha256(b"a\nb\n").hexdigest()))
+
+    def test_a_missing_object_is_a_git_error(self):
+        with self.assertRaises(git.GitError) as caught:
+            git.blob_digests(["0" * 40], cwd=self.repo)
+        self.assertEqual(caught.exception.code, "git")
+        self.assertIn("cannot read the blob", caught.exception.message)
+
+    def test_no_objects_start_no_process_and_a_missing_folder_is_a_git_error(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            self.assertEqual(git.blob_digests([], cwd=self.repo), {})
+        with self.assertRaises(git.GitError) as caught:
+            git.blob_digests(["a" * 40], cwd=self.root / "nowhere")
+        self.assertIn("no such directory", caught.exception.message)
+
+    def test_the_timeout_kills_the_process(self):
+        slow = self.root / "slow"
+        slow.write_text("#!/bin/sh\nsleep 30\n")
+        slow.chmod(0o755)
+        with mock.patch.object(git, "GIT", str(slow)), self.assertRaises(git.GitError) as caught:
+            git.blob_digests(["a" * 40], cwd=self.repo, timeout=0.5)
+        self.assertEqual((caught.exception.timed_out, "timed out" in caught.exception.message), (True, True))
+
+    def test_the_replace_refs_of_the_clone_do_not_change_the_blob(self):
+        oids = self.commit_blobs({"a.txt": b"original", "b.txt": b"other bytes"})
+        git.run("replace", "-f", oids["a.txt"], oids["b.txt"], cwd=self.repo)
+        digest = git.blob_digests([oids["a.txt"]], cwd=self.repo)[oids["a.txt"]]
+        self.assertEqual((digest.size, digest.sha256), (8, hashlib.sha256(b"original").hexdigest()))
+
+    def test_run_can_return_the_bytes_of_a_name_that_is_not_utf8(self):
+        name = os.path.join(os.fsencode(self.repo), b"n\xff")
+        with open(name, "wb") as handle:
+            handle.write(b"x")
+        git.run("add", "-A", cwd=self.repo)
+        raw = git.run("ls-tree", "-z", "--name-only", "-r", "--full-tree", "HEAD", cwd=self.repo, check=False,
+                      text=False)
+        self.assertIsInstance(raw.stdout, bytes)
+        listed = git.run("ls-files", "-z", cwd=self.repo, text=False).stdout
+        self.assertEqual(listed, b"n\xff\0")
+
+
+@unittest.skipIf(sys.platform == "win32", "los scripts de git falsos y los grupos de procesos son de POSIX")
+class BlobDigestsHostileTest(GitTestCase):
+    """Un git falso (`GIT`) que muere a medias, escribe mucho por stderr o deja un nieto con una tubería abierta."""
+
+    OID = "a" * 40
+    ANSWER = "l = sys.stdin.readline()\nsys.stdout.buffer.write(l.strip().encode() + b' blob 1\\nx\\n')\n"
+    ESCAPE = ("child = subprocess.Popen(['sleep', '6'], stdin=subprocess.DEVNULL, start_new_session=True%s)\n"
+              "open(sys.argv[0] + '.pid', 'w').write(str(child.pid))\n")
+
+    def fake(self, body):
+        path = self.root / "fake-git"
+        path.write_text("#!" + sys.executable + "\nimport os, subprocess, sys, time\n" + textwrap.dedent(body))
+        path.chmod(0o755)
+        self.addCleanup(self.reap_escaped, path)
+        patcher = mock.patch.object(git, "GIT", str(path))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return path
+
+    def reap_escaped(self, path):
+        try:
+            os.kill(int(Path(str(path) + ".pid").read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+
+    def digests(self, **options):
+        started = time.monotonic()
+        try:
+            return git.blob_digests([self.OID], cwd=self.root, **options), time.monotonic() - started
+        finally:
+            self.elapsed = time.monotonic() - started
+
+    def test_a_grandchild_holding_stderr_does_not_hold_back_a_complete_result(self):
+        self.fake(self.ESCAPE % ", stdout=subprocess.DEVNULL" + self.ANSWER)
+        with mock.patch.object(git, "_REAP_SECONDS", 0.5):
+            got, elapsed = self.digests(timeout=2)
+        self.assertEqual(got[self.OID].size, 1)
+        self.assertLess(elapsed, 3)
+
+    def test_a_grandchild_holding_stdout_ends_at_the_deadline_with_a_timeout(self):
+        self.fake(self.ESCAPE % "" + "time.sleep(60)\n")
+        with mock.patch.object(git, "_REAP_SECONDS", 0.5), self.assertRaises(git.GitError) as caught:
+            self.digests(timeout=1)
+        self.assertEqual((caught.exception.timed_out, "timed out" in caught.exception.message), (True, True))
+        self.assertLess(self.elapsed, 3)
+
+    def test_run_with_bytes_reports_the_timeout_when_a_grandchild_holds_the_pipes(self):
+        self.fake(self.ESCAPE % "" + "time.sleep(60)\n")
+        started = time.monotonic()
+        with mock.patch.object(git, "_REAP_SECONDS", 0.5), self.assertRaises(git.GitError) as caught:
+            git.run("x", cwd=self.root, timeout=1, text=False)
+        self.assertTrue(caught.exception.timed_out)
+        self.assertEqual((caught.exception.stdout, caught.exception.stderr), ("", ""))
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_git_dying_in_the_middle_of_a_blob_is_a_git_error(self):
+        self.fake(f"sys.stdout.buffer.write(b'{self.OID} blob 100\\nxx')\nsys.stdout.flush()\nos._exit(3)\n")
+        with self.assertRaises(git.GitError) as caught:
+            self.digests()
+        self.assertIn("ended early", caught.exception.message)
+        self.assertFalse(caught.exception.timed_out)
+
+    def test_a_big_stderr_does_not_block_and_is_kept_only_in_part(self):
+        self.fake("sys.stderr.write('e' * 5000000)\nsys.stderr.flush()\n" + self.ANSWER)
+        got, _ = self.digests()
+        self.assertEqual(got[self.OID].size, 1)
+
+    def test_an_error_in_the_reading_thread_reaches_the_caller_as_a_git_error(self):
+        self.fake(self.ANSWER)
+        with mock.patch.object(git, "_read_blobs", side_effect=RuntimeError("boom")), \
+                self.assertRaises(git.GitError) as caught:
+            self.digests()
+        self.assertIn("boom", caught.exception.message)
+
+    def test_ctrl_c_stops_the_wait_and_kills_git(self):
+        path = self.fake("open(sys.argv[0] + '.pid', 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+        timer = threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        with self.assertRaises(KeyboardInterrupt):
+            self.digests()
+        self.assertLess(self.elapsed, 5)
+        pid = int(Path(str(path) + ".pid").read_text())
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.05)
+        with self.assertRaises(OSError):
+            os.kill(pid, 0)
+
+    def test_the_interpreter_exits_cleanly_with_a_reading_thread_still_blocked(self):
+        path = self.fake(self.ESCAPE % "" + "time.sleep(60)\n")
+        code = ("from gvsd import git\n"
+                f"git.GIT = {str(path)!r}\ngit._REAP_SECONDS = 0.5\n"
+                "try:\n    git.blob_digests(['a' * 40], cwd='.', timeout=1)\n"
+                "except git.GitError as exc:\n    print(exc.timed_out)\n")
+        root = Path(__file__).resolve().parent.parent
+        done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stdout.strip(), done.stderr), (0, "True", ""))
 
 
 if __name__ == "__main__":

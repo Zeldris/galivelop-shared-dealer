@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest import mock
 
 from gvsd import ops
 from gvsd.errors import GvsdError, Refused
@@ -178,6 +179,64 @@ class SubscribeTest(OpsTestCase):
         self.subscribe("acme/galivelop-grun", "acme/gart")
         text = base.git.run("show", "main:repos/acme__galivelop-grun.json", cwd=self.remote).stdout
         self.assertEqual(json.loads(text)["subscriptions"], ["acme/gart"])
+
+
+class BadContentTest(OpsTestCase):
+    ACTOR = {"kind": "agent", "via": "test"}
+
+    def test_explain_names_the_piece_or_the_path(self):
+        self.add("acme/a")
+        self.add("acme/b")
+        pieces = [{"key": "k1", "description": "x"}, {"key": "k1", "description": "y"}]
+        message = self.refused("not_allowed", lambda: self.repo.write(ops.create(
+            "acme/a", "request", "acme/b", "T", None, "activo", None, self.ACTOR, {}, pieces=pieces)))
+        self.assertIn("(bad_content): the piece key 'k1' is repeated", message)
+
+    def event(self, **data):
+        return {"event": "deliver", "data": data}
+
+    def test_explain_bad_content_cases(self):
+        sha = "a" * 64
+        item = lambda path, **kw: dict({"path": path, "size": 1, "sha256": sha}, **kw)
+        message = mock.Mock(pieces=[{"key": "73", "description": "x"}])
+        cases = (({"files": [item("/etc/x")]}, "the file path '/etc/x' must be relative"),
+                 ({"files": [item("a/../b")]}, "the file path 'a/../b' must be relative"),
+                 ({"files": [item("a"), item("a")]}, "the file path 'a' is repeated"),
+                 ({"files": [item("a", piece="99")]}, "the file 'a' is for the piece '99', which the request does not have"),
+                 ({"pieces": [{"key": "k"}, {"key": "k"}]}, "the piece key 'k' is repeated"))
+        for data, text in cases:
+            self.assertTrue(ops._explain_bad_content(self.event(**data), message).startswith(text), text)
+        self.assertEqual(ops._explain_bad_content(self.event(), message), "the content of the event is not valid")
+
+
+class CheckPiecesTest(unittest.TestCase):
+    MESSAGE = type("M", (), {"pieces": [{"key": "73"}, {"key": "74"}]})()
+
+    def check(self, keys, without=()):
+        ops._check_pieces(self.MESSAGE, "P-x", keys, without)
+
+    def raised(self, keys, without=()):
+        with self.assertRaises(GvsdError) as caught:
+            self.check(keys, without)
+        return caught.exception
+
+    def test_complete_deliveries_pass(self):
+        self.check({"73": "a", "74": "b"})
+        self.check({"73": "a"}, ["74"])
+
+    def test_a_missing_piece_lists_the_keys(self):
+        error = self.raised({"74": "b"})
+        self.assertEqual(error.code, "missing_piece")
+        self.assertIn("no file for the pieces 73: give them", error.message)
+
+    def test_unknown_keys_and_a_without_that_has_a_file(self):
+        error = self.raised({"73": "a", "74": "b", "9": "e/x"})
+        self.assertEqual((error.code, error.reason), ("not_allowed", "bad_content"))
+        self.assertIn("'e/x' is for the piece '9'", error.message)
+        error = self.raised({"73": "a", "74": "b"}, ["9"])
+        self.assertEqual(error.code, "usage")
+        self.assertIn("no piece with that key", error.message)
+        self.assertEqual(self.raised({"73": "a", "74": "b"}, ["73"]).code, "usage")
 
 
 if __name__ == "__main__":
