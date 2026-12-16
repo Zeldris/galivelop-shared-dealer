@@ -104,3 +104,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Cierre v0.5 (observación): `fetch.py`, un segundo Ctrl-C en los microsegundos entre un fallo y `_uninterrupted` se salta el deshacer.
 - Cierre v0.5 (observación): `paths.check_paths` no mira la longitud: `deliver` acepta un nombre de más de 255 bytes en UTF-8, que Linux no admite.
 - Cierre v0.5 (nota al `--filter=blob:none` de ACT-2): `ls-tree -r -l` pide el tamaño de todos los blobs, así que el filtro solo no ahorra nada.
+- Cierre v0.5 (por comprobar, la persona): la primera Petición de activos nacida de una necesidad real del Portal. La v0.5 se cerró con una prueba declarada (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas). Si la prueba ya no hace falta, borrar `src/img/prueba-gvsd/` del Portal.
