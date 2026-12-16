@@ -13,9 +13,10 @@ en `.claude/skills/` y su configuración en `.claude/gw.json` (solo la lee `.cla
    `origin/<rama>`, y el último commit tiene que coincidir con lo que dice la bitácora.
 3. Comprueba que el check está en verde antes de tocar nada: `python3 -B -m unittest discover -s tests -t .`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`, `python3 .claude/gw/scripts/md-links.py`, `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/handoff.py preflight`.
 4. Sigue por el **siguiente paso** de la bitácora, salvo que la persona pida otra cosa.
-5. Al empezar cada tarea, trae la rama protegida con `python3 .claude/gw/scripts/merge-main.py` (fetch, commit del ledger de
-   métricas, se niega con más cambios sin commit y `git merge origin/main`; merge, nunca rebase: ramas subidas).
-   Si el conflicto toca la misma lógica por los dos lados, se para y se consulta a la persona.
+5. Al empezar cada tarea, fíjala con `python3 .claude/gw/scripts/task.py current <id>` y trae la rama protegida con `python3
+   .claude/gw/scripts/merge-main.py` (fetch, commit del ledger de métricas, se niega con más cambios sin commit y `git merge
+   origin/main`; merge, nunca rebase: ramas subidas). Si el conflicto toca la misma lógica por los dos lados, se para y se
+   consulta a la persona.
 6. **La sesión se abre con el repo como carpeta de trabajo.** Abierta en otra (una que contiene varios repos, la carpeta
    personal), no carga `.claude/settings.json`: ni el tope de compactación, ni el gancho de inicio, ni el que vigila la subida a
    la rama protegida. Si pasa, dilo a la persona para que la reabra desde el repo; mientras tanto,
@@ -117,8 +118,9 @@ Nunca sobre trabajo ya fusionado.
    `.claude/gw.json` con «no informes de lo que ya está aquí»; los arreglos de la revisión van a un subagente `sonnet`, salvo
    ganchos, guardas, seguridad y los scripts que llaman (`opus`, como en `gw-orchestrate-dealer`). **En una rama larga, esta
    fase se adelanta a cada bloque cerrado:** revisión solo del diff desde la última revisión de bloque (el último commit con el
-   trailer `Findings:`; el `commit-msg` avisa cuando el bloque pasa de `changeSize.block` líneas), para que una sola revisión de
-   muchos commits no deje módulos sin mirar; antes de `main`, solo lo que quede desde entonces.
+   trailer `Findings:`, incluido él mismo (`<commit>^`) si sus arreglos pasan de `reviewTrivialLines` líneas de código; el
+   `commit-msg` avisa cuando el bloque pasa de `changeSize.block` líneas), para que una sola revisión de muchos commits no deje
+   módulos sin mirar; antes de `main`, solo lo que quede desde entonces.
 2. **Entorno:** la skill `gw-opt-tokens` y luego `retro` (más `/gw-opt-ai` si hubo medidas con un modelo de IA local: la lanza
    la persona, el agente se lo pide). Sus propuestas se **presentan a la persona**; lo que confirme se aplica en la rama. Una
    retro escrita sin presentarla no vale. Si la persona pidió ir a `main` y no está para decidir la retro, se
