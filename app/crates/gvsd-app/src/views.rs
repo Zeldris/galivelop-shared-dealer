@@ -2,7 +2,7 @@
 use std::time::Instant;
 
 use freya::prelude::*;
-use gvsd_client::contract::{Channel, EventEntry, Status};
+use gvsd_client::contract::{Channel, DeliveredFile, EventEntry, Piece, Status};
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
 use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
@@ -644,6 +644,39 @@ fn section(title: &'static str) -> Label {
     line(title, TEXT_TITLE, palette().acento)
 }
 
+/// A Pieza asked for: its key and description, and under them, small, what it has of format, measures and path.
+fn piece_block(piece: &Piece) -> Rect {
+    rect()
+        .width(Size::fill())
+        .child(para(
+            strings::piece(&piece.key, &piece.description),
+            TEXT,
+            palette().tinta,
+        ))
+        .maybe_child(
+            strings::piece_details(
+                piece.format.as_deref(),
+                piece.width,
+                piece.height,
+                piece.path.as_deref(),
+            )
+            .map(|details| para(details, TEXT_SMALL, palette().tinta_2)),
+        )
+}
+
+/// A file of the Entrega: its path, which wraps, and under it, small, its size, its Pieza and whether it is a
+/// Candidata.
+fn file_block(file: &DeliveredFile) -> Rect {
+    rect()
+        .width(Size::fill())
+        .child(para(file.path.clone(), TEXT, palette().tinta))
+        .child(para(
+            strings::file_details(file.size, file.piece.as_deref(), file.candidate),
+            TEXT_SMALL,
+            palette().tinta_2,
+        ))
+}
+
 fn event_line(event: &EventEntry) -> Rect {
     let mut words: Vec<String> = Vec::new();
     if let Some(name) = &event.event {
@@ -743,16 +776,54 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
             ),
             tokens::FUENTE_TEXTO,
         ));
-    if let Some(delivery) = &message.delivery {
-        content = content.child(section(strings::DELIVERY)).child(line(
-            strings::delivery(
-                delivery.commit.as_deref(),
-                delivery.version.as_deref(),
-                delivery.file.as_deref(),
-            ),
-            TEXT,
-            palette().tinta,
-        ));
+    if !message.pieces.is_empty() {
+        content = content.child(section(strings::PIECES));
+        for piece in &message.pieces {
+            content = content.child(piece_block(piece));
+        }
+    }
+    if message.delivery.is_some() || !message.files.is_empty() {
+        content = content.child(section(strings::DELIVERY));
+        if let Some(delivery) = &message.delivery {
+            content = content.child(line(
+                strings::delivery(
+                    delivery.commit.as_deref(),
+                    delivery.version.as_deref(),
+                    delivery.file.as_deref(),
+                ),
+                TEXT,
+                palette().tinta,
+            ));
+        }
+        if !message.files.is_empty() {
+            content = content.child(line(
+                strings::files_count(message.files.len()),
+                TEXT_SMALL,
+                palette().tinta_2,
+            ));
+            for file in &message.files {
+                content = content.child(file_block(file));
+            }
+        }
+    }
+    if !message.returns.is_empty() {
+        content = content.child(section(strings::RETURNS));
+        for given_back in &message.returns {
+            content = content.child(
+                rect()
+                    .width(Size::fill())
+                    .child(line(
+                        strings::giving_back(
+                            &given_back.repo,
+                            given_back.actor.as_str(),
+                            &given_back.at,
+                        ),
+                        TEXT_SMALL,
+                        palette().tinta_2,
+                    ))
+                    .child(para(given_back.reason.clone(), TEXT, palette().tinta)),
+            );
+        }
     }
     if let Some(wait) = &message.wait {
         content = content.child(section(strings::WAIT)).child(line(
