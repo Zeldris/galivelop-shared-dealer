@@ -313,6 +313,35 @@ class CheckoutTest(FetchTestCase):
         self.assertEqual(self.fetch(message, cwd=tree)["files"][0]["to"], "in/a")
         self.refuses("usage", "outside the checkout", message, cwd=tree, into=str(self.top / ".git"))
 
+    def worktree_of_a_bare(self, bare, tree):
+        git.run("init", "-q", "--bare", str(bare), cwd=self.root)
+        git.run("remote", "add", "origin", "https://github.com/acme/galivelop-grun.git", cwd=bare)
+        commit_files(bare, {"a": b"old"})
+        git.run("worktree", "add", "-q", str(tree), "side", cwd=bare)
+
+    def test_a_worktree_inside_its_bare_repo_is_a_checkout_like_any_other(self):
+        bare = self.root / "proj.git"
+        self.worktree_of_a_bare(bare, bare / "main")
+        message = self.delivered({"b": b"x"})
+        for into, to in (("in", "in/b"), (".", "b")):
+            with self.subTest(into=into):
+                self.assertEqual(self.statuses(self.fetch(message, cwd=bare / "main", into=into)), {to: "written"})
+        self.refuses("usage", "outside the checkout", message, cwd=bare / "main", into="../hooks")
+
+    def test_a_git_folder_that_only_differs_in_case_is_another_folder(self):
+        (self.root / "Proj").mkdir()
+        if (self.root / "proj").exists():
+            self.skipTest("este disco no distingue mayúsculas")
+        self.worktree_of_a_bare(self.root / "Proj", self.root / "proj")
+        self.assertEqual(self.statuses(self.fetch(self.delivered({"b": b"x"}), cwd=self.root / "proj")),
+                         {"in/b": "written"})
+
+    @LINKS
+    def test_the_git_folder_is_found_also_when_the_checkout_goes_by_another_name(self):
+        top = self.root / "separate"
+        git.run("init", "-q", "--separate-git-dir", str(top / "meta"), str(top))
+        os.symlink(top, self.root / "alias", target_is_directory=True)
+        self.assertEqual(set(fetch._git_folders(self.root / "alias")), {("meta",)})
 
     def test_no_file_goes_to_a_git_folder_with_another_name(self):
         top = self.root / "separate"
