@@ -15,10 +15,10 @@ nuevas. Diseño: [`v0.5.md`](../design/v0.5.md). Va después de `ACT-1` y `ACT-2
 
 ## Acceptance
 
-- [ ] El Detalle se ve bien sin archivos, con 2 y con 93 (desplazamiento), en claro y oscuro.
-- [ ] Un documento de la 0.4, sin los campos nuevos, se lee igual.
-- [ ] Textos según `docs/marca.md`; skills con las órdenes tal como son en `--help`.
-- [ ] `h5-app.md` y `h4-skills.md` al día; check completo en verde.
+- [x] El Detalle se ve bien sin archivos, con 2 y con 93 (desplazamiento), en claro y oscuro.
+- [x] Un documento de la 0.4, sin los campos nuevos, se lee igual.
+- [x] Textos según `docs/marca.md`; skills con las órdenes tal como son en `--help`.
+- [x] `h5-app.md` y `h4-skills.md` al día; check completo en verde.
 
 ## Files
 

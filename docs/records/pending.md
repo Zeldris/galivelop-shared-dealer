@@ -93,5 +93,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - ACT-2 (observación): con `GIT_DEFAULT_HASH=sha256` en el entorno, `fetch` de un commit sha1 fallaría (por lectura).
 - ACT-2 (observación): `show` y otras lecturas tapan con `***` una ruta que contenga el usuario del remoto (8 letras o más); solo `fetch` enseña las suyas tal cual. `fetch.py` usa la privada `delivery._raw_origin`.
 - ACT-2 sin probar en Windows ni macOS (junctions, borrado de los objetos de git de solo lectura, Ctrl-C) ni contra GitHub real: lo comprueba la persona con un `gvsd fetch` de verdad.
-- ACT-3: mirar que el cliente Rust acepte enteros escritos como `1.0` en `size`, `width` y `height` (el esquema los deja pasar).
+- ACT-3 (leve): el cliente Rust lee enteros que el esquema rechaza: `size` por encima de 2^53−1 escrito como entero, y `width` o `height` a 0 (`contract.rs`, `visit_u64`). Solo con un documento que no pasó por el esquema.
+- ACT-3 (leve): `at_the_minimum_width_a_long_path_wraps_and_does_not_overflow` (`tests/views.rs`) pone la ruta larga también en la Pieza y solo comprueba la del archivo.
+- ACT-3 (observación): ningún test del Detalle con una Petición devuelta y sin Entrega vigente (`accepted`, con `returns` y sin `delivery`); por lectura se ve bien.
+- ACT-3 (observación): el Detalle no está virtualizado y cada tecla de la respuesta lo rehace entero: 2-3 ms con 93 archivos y 93 Piezas, 21-26 ms con 1000 y 1000 (`opt-level=2`, sin ventana, 2026-12-16). Si molesta, separar el contenido del borrador.
+- ACT-3: al poner la versión 0.5.0, repetir `gvsd skills install` en este repo: las copias de `.claude/skills/` llevan la marca `version=0.4.0`.
 - `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).
