@@ -2,7 +2,7 @@
 name: gvsd-send
 description: Cuándo y cómo crear una Petición o un Aviso para otro Repo con gvsd (send, notify), apuntarlo en la bitácora y cerrarlo tras comprobar la Entrega. Úsala cuando el trabajo necesita algo de otro repo, o cuando otro repo tiene que saber algo de este; en lugar de escribir peticion-*.md, pedido-*.md o aviso-*.md, o de preguntar si se abre un issue.
 ---
-<!-- gvsd-skill: version=0.4.0 -->
+<!-- gvsd-skill: version=0.5.0 -->
 
 # gvsd-send
 
