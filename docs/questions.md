@@ -883,3 +883,48 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: barrido de leves; es trabajo útil sin depender de gart y engorda la v0.5, que hoy solo lleva EQP-4 y GART-1
 - Answer: a
 - Answered: 2026-12-14
+
+## Q-99
+- Refs:
+- Status: answered
+- Asked: 2026-12-15
+- Question: v0.5, dónde viven los archivos de una Entrega de activos: a) en el Repo Destino, en el commit entregado, y el Repo de datos guarda solo ruta, tamaño y sha256; b) copiados dentro del Repo de datos; c) en una release de GitHub del Destino
+- Recommendation: a: hoy ya están ahí; el Repo de datos lo clona todo el mundo entero y git no olvida los binarios
+- Answer: a
+- Answered: 2026-12-15
+
+## Q-100
+- Refs:
+- Status: answered
+- Asked: 2026-12-15
+- Question: v0.5, Canal o tipo: a) seguir con la Petición de tipo activo y ampliarla; b) un Canal nuevo con su propio ciclo
+- Recommendation: a: ya se usa así en Peticiones reales; un Canal nuevo repetiría el mismo ciclo
+- Answer: a
+- Answered: 2026-12-15
+
+## Q-101
+- Refs:
+- Status: answered
+- Asked: 2026-12-15
+- Question: v0.5, piezas: a) la Petición puede llevar una lista opcional de piezas (clave, descripción, formato, medidas, ruta final) y cada archivo entregado dice de qué pieza es y si es candidata; b) solo la Entrega lleva lista de archivos y la Petición sigue siendo texto libre
+- Recommendation: a: la lista es opcional y permite comprobar que no falta ninguna pieza; el texto libre sigue valiendo
+- Answer: a
+- Answered: 2026-12-15
+
+## Q-102
+- Refs:
+- Status: answered
+- Asked: 2026-12-15
+- Question: v0.5, parciales y repeticiones: a) una sola Entrega completa, el avance se cuenta en el Hilo, y el Origen puede devolverla con un motivo (vuelve a aceptada); b) lo mismo y además Entregas parciales por pieza; c) sin devolución, se abre otra Petición
+- Recommendation: a: cubre las repeticiones, que hoy no tienen salida, sin complicar los estados con entregas a medias
+- Answer: a
+- Answered: 2026-12-15
+
+## Q-103
+- Refs:
+- Status: answered
+- Asked: 2026-12-15
+- Question: v0.5, recibir los archivos: a) orden gvsd fetch, que los trae al checkout del Origen y comprueba el sha256, y la app solo enseña la lista; b) además un botón de descarga en la app; c) solo la lista, y se copian a mano
+- Recommendation: a: basta una orden para que el agente del Origen reciba los archivos comprobados; el botón puede venir después
+- Answer: a
+- Answered: 2026-12-15

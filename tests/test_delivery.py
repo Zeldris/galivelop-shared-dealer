@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -124,6 +125,40 @@ class CheckerTest(base.DataRepoTestCase):
         with hanging("fetch") as launched:
             self.assertIn("timed out", self.refuses("network", commit=self.pushed))
         self.assertTrue(any("fetch" in command for command in launched))
+
+
+class SelectionTest(unittest.TestCase):
+    def parse(self, *args, commit=True):
+        return delivery.parse_selection(*args, commit)
+
+    def test_nothing_given_is_an_empty_selection(self):
+        self.assertFalse(self.parse([], [], [], [], commit=False).given)
+
+    def test_paths_keys_and_the_first_equals(self):
+        selection = self.parse(["./e\\a/"], ["73=e/a=b.svg"], ["74=e/"], ["75"])
+        self.assertEqual(selection.files, ("e/a",))
+        self.assertEqual(selection.pieces, (("73", "e/a=b.svg", False), ("74", "e", True)))
+        self.assertEqual(selection.piece_keys(), {"73": "e/a=b.svg", "74": "e"})
+
+    def test_usage_errors(self):
+        cases = [(([], ["73=e"], [], []), False, "need --commit"), ((["e"], [], [], ["73"]), False, "need --commit"),
+                 (([], [], [], ["73"]), True, "--without needs"), (([], ["e"], [], []), True, "no key before"),
+                 (([], [], ["=e"], []), True, "no key before"), (([], ["73="], [], []), True, "relative"),
+                 ((["../e"], [], [], []), True, "relative")]
+        for args, commit, text in cases:
+            with self.subTest(args=args), self.assertRaises(GvsdError) as raised:
+                delivery.parse_selection(*args, commit)
+            self.assertEqual(raised.exception.code, "usage")
+            self.assertIn(text, raised.exception.message)
+
+
+class MaxFilesTest(unittest.TestCase):
+    def test_the_limit_is_the_max_items_of_files_in_both_schemas(self):
+        folder = Path(delivery.__file__).parent / "schemas"
+        for name in ("gvsd.event.1.schema.json", "gvsd.message.1.schema.json"):
+            with self.subTest(schema=name):
+                schema = json.loads((folder / name).read_text(encoding="utf-8"))
+                self.assertEqual(schema["$defs"]["files"]["maxItems"], delivery.MAX_FILES)
 
 
 if __name__ == "__main__":

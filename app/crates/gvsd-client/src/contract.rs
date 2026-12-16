@@ -114,6 +114,7 @@ wire_enum!(
         Withdraw => "withdraw",
         Reply => "reply",
         Wait => "wait",
+        Return => "return",
     }
 );
 
@@ -245,6 +246,15 @@ pub struct Message {
     #[serde(default)]
     pub delivery: Option<Delivery>,
     pub replies: Vec<Reply>,
+    /// The Piezas asked for (v0.5); empty when the document does not carry the field.
+    #[serde(default)]
+    pub pieces: Vec<Piece>,
+    /// The files of the current Entrega (v0.5); empty when there are none.
+    #[serde(default)]
+    pub files: Vec<DeliveredFile>,
+    /// The Devoluciones of the message (v0.5), oldest first.
+    #[serde(default)]
+    pub returns: Vec<Return>,
     /// Every event of the message by `at`, applied or ignored.
     pub events: Vec<EventEntry>,
     /// Only in `show`.
@@ -280,6 +290,92 @@ pub struct Reply {
     pub actor: ActorKind,
     pub at: String,
     pub text: String,
+}
+
+/// A whole number of the schemas (`"type": "integer"`), which also accepts `1.0` and `1e3`: serde_json reads those
+/// as floats, so a plain `u64` would refuse them. Negatives, fractions and anything that is not a number fail.
+fn integer<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    use serde::de::{Error, Unexpected, Visitor};
+
+    /// The largest integer the schemas allow (`2^53 - 1`): the one a float holds exactly.
+    const MAX: f64 = 9_007_199_254_740_991.0;
+
+    struct Whole;
+    impl Visitor<'_> for Whole {
+        type Value = u64;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a whole number that is not negative")
+        }
+
+        fn visit_u64<E: Error>(self, value: u64) -> Result<u64, E> {
+            Ok(value)
+        }
+
+        fn visit_i64<E: Error>(self, value: i64) -> Result<u64, E> {
+            u64::try_from(value).map_err(|_| E::invalid_value(Unexpected::Signed(value), &self))
+        }
+
+        fn visit_f64<E: Error>(self, value: f64) -> Result<u64, E> {
+            if value.fract() == 0.0 && (0.0..=MAX).contains(&value) {
+                Ok(value as u64)
+            } else {
+                Err(E::invalid_value(Unexpected::Float(value), &self))
+            }
+        }
+    }
+    deserializer.deserialize_any(Whole)
+}
+
+/// Like [`integer`], for an optional field (absent or `null` is `None`).
+fn optional_integer<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    #[derive(Deserialize)]
+    struct Wrapped(#[serde(deserialize_with = "integer")] u64);
+    Option::<Wrapped>::deserialize(deserializer).map(|value| value.map(|Wrapped(n)| n))
+}
+
+/// A Pieza asked for by a request `activo`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Piece {
+    pub key: String,
+    pub description: String,
+    #[serde(default)]
+    pub format: Option<String>,
+    #[serde(default, deserialize_with = "optional_integer")]
+    pub width: Option<u64>,
+    #[serde(default, deserialize_with = "optional_integer")]
+    pub height: Option<u64>,
+    /// Where it will end up in the Origen; only informative.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// A file of the current Entrega.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DeliveredFile {
+    /// Relative to the root of the Destino.
+    pub path: String,
+    /// In bytes.
+    #[serde(deserialize_with = "integer")]
+    pub size: u64,
+    pub sha256: String,
+    /// The `key` of the Pieza it belongs to.
+    #[serde(default)]
+    pub piece: Option<String>,
+    /// A Candidata of its Pieza (the schema only writes it when true).
+    #[serde(default)]
+    pub candidate: bool,
+}
+
+/// A Devolución: the Origen sent a delivered request back.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Return {
+    pub repo: String,
+    pub actor: ActorKind,
+    pub at: String,
+    pub reason: String,
 }
 
 /// An event of the message. An invalid event only has `id`, `applied` and `reason`.
@@ -390,5 +486,101 @@ mod tests {
         )
         .expect("an inbox item");
         assert_eq!(item.last_by, None);
+    }
+
+    fn message(extra: &str) -> String {
+        format!(
+            r#"{{"kind":"gvsd.message/1","id":"m","short":"P-000001","channel":"request","status":"open",
+                "from":"acme/a","to":"acme/b","title":"t","created":"c","updated":"u","replies":[],
+                "events":[]{extra}}}"#
+        )
+    }
+
+    fn file_size(size: &str) -> Result<u64, serde_json::Error> {
+        let text = format!(r#"{{"path":"a","size":{size},"sha256":"s"}}"#);
+        serde_json::from_str::<DeliveredFile>(&text).map(|file| file.size)
+    }
+
+    #[test]
+    fn a_message_of_the_0_4_reads_with_empty_lists() {
+        let parsed: Message = serde_json::from_str(&message("")).expect("a 0.4 message");
+        assert_eq!(
+            (parsed.pieces, parsed.files, parsed.returns),
+            (vec![], vec![], vec![])
+        );
+    }
+
+    #[test]
+    fn the_pieces_files_and_returns_of_the_0_5_read() {
+        let extra = r#","pieces":[{"key":"73","description":"d","format":"png","width":512,"height":1.0,"path":"p"},
+                                   {"key":"74","description":"e"}],
+            "files":[{"path":"a","size":6,"sha256":"s","piece":"73"},
+                     {"path":"b","size":0,"sha256":"s","piece":"74","candidate":true}],
+            "returns":[{"repo":"acme/a","actor":"person","at":"t","reason":"why"}]"#;
+        let parsed: Message = serde_json::from_str(&message(extra)).expect("a 0.5 message");
+        let [first, second] = parsed.pieces.as_slice() else {
+            panic!("two pieces")
+        };
+        assert_eq!(
+            (first.format.as_deref(), first.width, first.height),
+            (Some("png"), Some(512), Some(1))
+        );
+        assert_eq!(
+            (second.width, second.height, &second.path),
+            (None, None, &None)
+        );
+        assert_eq!(
+            parsed.files.iter().map(|f| f.candidate).collect::<Vec<_>>(),
+            [false, true]
+        );
+        assert_eq!(parsed.returns[0].reason, "why");
+        assert_eq!(parsed.returns[0].actor, ActorKind::Person);
+    }
+
+    #[test]
+    fn the_return_event_is_known() {
+        let name: EventName = serde_json::from_str(r#""return""#).expect("an event");
+        assert_eq!(name, EventName::Return);
+    }
+
+    #[test]
+    fn a_whole_float_reads_as_the_integer_the_schema_accepts() {
+        assert_eq!(file_size("1").expect("1"), 1);
+        assert_eq!(file_size("1.0").expect("1.0"), 1);
+        assert_eq!(file_size("2048.0").expect("2048.0"), 2048);
+        assert_eq!(file_size("1e3").expect("1e3"), 1000);
+        assert_eq!(file_size("0").expect("0"), 0);
+        assert_eq!(
+            file_size("9007199254740991").expect("max"),
+            9_007_199_254_740_991
+        );
+    }
+
+    #[test]
+    fn a_fraction_a_negative_or_text_is_refused_with_its_reason() {
+        for (size, reason) in [
+            ("1.5", "invalid value: floating point `1.5`"),
+            ("-1", "invalid value: integer `-1`"),
+            ("-1.0", "invalid value: floating point `-1.0`"),
+            ("1e300", "invalid value: floating point"),
+            ("\"12\"", "invalid type: string \"12\""),
+            ("null", "invalid type: null"),
+        ] {
+            let failed = file_size(size).expect_err(size);
+            assert!(failed.to_string().contains(reason), "{size}: {failed}");
+        }
+    }
+
+    #[test]
+    fn a_piece_measure_follows_the_same_rule() {
+        let piece = |width: &str| {
+            serde_json::from_str::<Piece>(&format!(
+                r#"{{"key":"k","description":"d","width":{width}}}"#
+            ))
+        };
+        assert_eq!(piece("3.0").expect("3.0").width, Some(3));
+        assert_eq!(piece("null").expect("null").width, None);
+        let failed = piece("0.5").expect_err("a fraction");
+        assert!(failed.to_string().contains("whole number"), "{failed}");
     }
 }

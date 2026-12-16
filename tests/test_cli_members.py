@@ -102,6 +102,18 @@ class AccessTest(MembersTestCase):
         self.assertIn("no puede enviar de acme/galivelop-grun a acme/gart", message)
         self.as_(self.grun, ALICE)
 
+    def test_return_needs_sends_for_the_channel(self):
+        sent = self.succeeds("send", "gart", "--type", "otro", "--title", "t", cwd=self.grun)
+        self.pushed += 1
+        self.succeeds("ack", sent["message"], cwd=self.gart)
+        self.succeeds("accept", sent["message"], "--person", cwd=self.gart)
+        self.hand(sent["message"], "deliver", "acme/gart", {"delivery": {"version": "0.4"}})
+        self.pushed += 2
+        message = self.refusal("not_permitted", "return", sent["message"], "--reason", "x", cwd=self.as_(self.grun, BOB))
+        self.assertIn("no puede enviar de acme/galivelop-grun a acme/gart", message)
+        self.as_(self.grun, ALICE)
+        self.assertEqual(self.succeeds("return", sent["message"], "--reason", "x", cwd=self.grun)["status"], "accepted")
+
     def test_a_stranger_is_not_a_member(self):
         self.as_(self.grun, "eve@example.org")
         message = self.refusal("not_permitted", "notify", "gart", "--title", "t", cwd=self.grun)

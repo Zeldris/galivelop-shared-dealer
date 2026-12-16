@@ -66,6 +66,11 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
   y los guarda en `app/crates/gvsd-client/tests/fixtures/*.json`, validados contra los esquemas; los tests de Rust los
   deserializan. Un test de Python falla si las fixtures no coinciden con lo que da la CLI: un cambio de contrato
   rompe primero en Python.
+- **Piezas, archivos y Devoluciones (v0.5):** `gvsd.message/1` puede llevar `pieces`, `files` (los de la Entrega
+  vigente) y `returns`, y los eventos el nombre `return`. El cliente los lee como listas con valor por defecto vacío:
+  un documento de la 0.4, sin ellos, se lee igual. `size`, `width` y `height` son enteros del esquema, que acepta
+  `1.0`: se leen también así y se rechazan `1.5`, los negativos y el texto. La fixture `show-files.json` sale de la CLI
+  real (`send --pieces-file`, `deliver --commit --piece/--candidate`, `return`).
 - `stale: true` se enseña como «sin actualizar» en la cabecera de la vista, sin bloquear nada.
 
 ## Vistas
@@ -74,7 +79,15 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
   recuerda en el archivo de configuración de la app (`dirs::config_dir()/gvsd-app/state.json`).
 - **Buzón** del Repo elegido: un item por línea (corto, Canal, Origen, título, estado, acción pendiente).
 - **Mensajes:** `list` con filtros por Canal, estado y Repo, y «ver también los cerrados» (`--all`).
-- **Detalle:** cabecera, cuerpo, Entrega, Espera, Hilo y eventos (aplicados e ignorados con su motivo).
+- **Detalle:** cabecera, cuerpo, Piezas, Entrega, Devoluciones, Espera, Hilo y eventos (aplicados e ignorados con su
+  motivo). Una sección sin nada que enseñar no aparece: un mensaje sin los campos de la 0.5 se ve como antes. Solo
+  lectura (devolver, traer o elegir archivos no se hace desde la app).
+  - *Piezas:* clave y descripción; debajo, en pequeño, formato, medidas (`ancho × alto px`; con una sola, «ancho» o
+    «alto») y ruta, lo que tenga.
+  - *Entrega:* la línea de la vigente y «N archivos»; cada archivo con su ruta y, debajo, tamaño en KB/MB/GB, su Pieza
+    y «Candidata». Las rutas largas se parten en líneas; con muchos archivos el Detalle se desplaza.
+  - *Devoluciones:* quién y cuándo, como una respuesta del Hilo, y su motivo. El evento `return` sale en la lista de
+    eventos como los demás (sin el motivo, que no va en el evento).
 - **Acciones de la persona**, en el detalle, solo las que tienen sentido por estado y papel (Destino: Acuse,
   Aceptación, Rechazo con motivo; Origen: cierre, retirada; los dos: respuesta). La CLI tiene la última palabra.
 - Recargar a mano y tras cada acción; sin sondeo en segundo plano en la v0.1.

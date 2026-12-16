@@ -85,3 +85,17 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - LEV-1 (observación): la guarda del push no ve un `Host` de `~/.ssh/config` ni una redirección HTTP; `privacy.resolve_alias` resuelve en la carpeta del proceso y `_resolved_target` en el clon.
 - LEV-2 (leve): con un admin válido, `members list` en texto no avisa de un documento de Miembro ilegible; solo `check` lo dice.
 - LEV-2 (observación): un `members/.gitkeep` o `members/README.md` puesto a mano (gvsd no los crea) cuenta como ilegible y cierra los permisos si no hay ningún Miembro válido; se arregla borrándolo con git.
+- ACT-1 (observación): `reason: " "` en un `return` vale en el esquema (la CLI sí lo rechaza), y los textos de una Pieza se aceptan sin recortar y con NUL.
+- ACT-1 (observación): `ops.py` y `delivery.py` usan ayudantes privados de `core.py` (`_is_relative_path`).
+- ACT-1 sin probar en Windows: `git.blob_digests` (hilos y `taskkill`); lo comprueba la persona con un `deliver --files` real.
+- ACT-2 (leve): el esquema del evento admite un `delivery.commit` de 7 a 64 hexadecimales junto a `files`, y `fetch` pide el sha entero (40 o 64). `deliver` siempre escribe el entero; solo pasaría con un evento hecho a mano. Exigirlo en el núcleo cuando hay `files`.
+- ACT-2 (leve): `fetch` baja el árbol entero del commit entregado, no solo los archivos de la Entrega; con un Destino grande se notará (mirar `--filter=blob:none`).
+- ACT-2 (observación): con `GIT_DEFAULT_HASH=sha256` en el entorno, `fetch` de un commit sha1 fallaría (por lectura).
+- ACT-2 (observación): `show` y otras lecturas tapan con `***` una ruta que contenga el usuario del remoto (8 letras o más); solo `fetch` enseña las suyas tal cual. `fetch.py` usa la privada `delivery._raw_origin`.
+- ACT-2 sin probar en Windows ni macOS (junctions, borrado de los objetos de git de solo lectura, Ctrl-C) ni contra GitHub real: lo comprueba la persona con un `gvsd fetch` de verdad.
+- ACT-3 (leve): el cliente Rust lee enteros que el esquema rechaza: `size` por encima de 2^53−1 escrito como entero, y `width` o `height` a 0 (`contract.rs`, `visit_u64`). Solo con un documento que no pasó por el esquema.
+- ACT-3 (leve): `at_the_minimum_width_a_long_path_wraps_and_does_not_overflow` (`tests/views.rs`) pone la ruta larga también en la Pieza y solo comprueba la del archivo.
+- ACT-3 (observación): ningún test del Detalle con una Petición devuelta y sin Entrega vigente (`accepted`, con `returns` y sin `delivery`); por lectura se ve bien.
+- ACT-3 (observación): el Detalle no está virtualizado y cada tecla de la respuesta lo rehace entero: 2-3 ms con 93 archivos y 93 Piezas, 21-26 ms con 1000 y 1000 (`opt-level=2`, sin ventana, 2026-12-16). Si molesta, separar el contenido del borrador.
+- ACT-3: al poner la versión 0.5.0, repetir `gvsd skills install` en este repo: las copias de `.claude/skills/` llevan la marca `version=0.4.0`.
+- `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).

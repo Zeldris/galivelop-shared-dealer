@@ -16,9 +16,11 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 - La CLI decide **qué** evento escribir y lo comprueba contra el estado que calcula el núcleo; `DataRepo.write` lo
   escribe con su reintento. Toda operación de escritura es una `op(snapshot)` que vuelve a calcular el estado en cada
   intento: si el remoto avanzó y la transición ya no vale, se rechaza con `Refused`, sin escribir.
-- La CLI solo toca, fuera del Repo de datos, el repo de la carpeta donde se ejecuta (para saber qué Repo actúa y para
-  comprobar una Entrega) y, en modo lectura, las etiquetas de los Repos esperados.
-- Todo lo que se imprime pasa por el `Redactor` de `init`.
+- La CLI solo toca, fuera del Repo de datos, el repo de la carpeta donde se ejecuta (para saber qué Repo actúa, para
+  comprobar una Entrega y, con `fetch`, para escribir en el checkout los archivos que trae) y, en modo lectura, las
+  etiquetas de los Repos esperados y el commit entregado del Destino, que `fetch` trae a una carpeta temporal.
+- Todo lo que se imprime pasa por el `Redactor` de `init`, menos `path`, `to` e `into` en el resultado de un `fetch` que
+  fue bien: tapar ahí un usuario del `origin` que también es una carpeta daría la ruta de otro archivo.
 
 ## Convenciones comunes
 
@@ -48,6 +50,11 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   cambiar Miembros; el mensaje dice quién y por qué), `no_email` (permisos activos y git sin `user.email`; el mensaje
   dice `git config --global user.email …` y de dónde lo lee gvsd), `unknown_member` (`members set|remove` de quien no es Miembro). `not_admin` es solo
   un código de `check`.
+- Códigos de la v0.5 (`docs/design/v0.5.md`): `missing_piece` (una Entrega con archivos a la que le falta un archivo
+  para alguna Pieza de la Petición; el mensaje lista las claves que faltan) y los de `fetch` (§Recibir):
+  `not_available` (la Petición no tiene archivos que traer, o el commit, el repo o un archivo no se pueden traer),
+  `checksum` (tamaño o `sha256` distinto del de la Entrega), `exists` (en su sitio hay otra cosa) y `unsafe_path` (una
+  ruta entregada que no se puede escribir sin peligro en cualquier plataforma).
 
 ### El Repo que actúa (por defecto)
 
@@ -91,13 +98,18 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 | Orden | Qué escribe |
 |---|---|
-| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>]` | `created` de una Petición |
+| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>] [--pieces-file <ruta o ->]` | `created` de una Petición |
 | `notify <destino> --title <texto> [--body …]` | `created` de un Aviso |
 | `announce <versión> [--title <texto>] [--body …]` | `created` de un Anuncio de versión; título por defecto `<corto> <versión>` |
 
 - `<destino>` tiene que estar dado de alta, como el Origen (Q-34); si falta uno, `unknown_repo` con la orden
   `gvsd repo add` que lo da de alta. Destino = Origen: `not_allowed`.
 - `--type` es un Tipo de petición de h1; `--wait grun@0.4` es una Espera de versión sobre un Repo dado de alta.
+- `--pieces-file` (v0.5) es un arreglo JSON de Piezas (`key`, `description`, y `format`, `width`, `height`, `path`
+  opcionales: `docs/design/v0.5.md`), solo con `--type activo`; se lee como `--body-file` (UTF-8, `-` la entrada
+  estándar; pedir la entrada estándar también el cuerpo es `usage`). Archivo ilegible, JSON mal formado (claves
+  repetidas, `NaN`, anidado sin fin), no un arreglo, Pieza inválida o clave repetida: `usage`, con la posición y la
+  clave de la Pieza, y nada escrito. Sin la opción, el evento es el de siempre.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
@@ -108,8 +120,9 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 |---|---|---|
 | `ack <id>` | `ack` | |
 | `accept <id> --person` / `reject <id> --person [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
-| `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>)` | `deliver` | §Entrega |
+| `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>) [--files <ruta>]... [--piece <clave>=<ruta>]... [--candidate <clave>=<ruta>]... [--without <clave>]...` | `deliver` | §Entrega |
 | `close <id> [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
+| `return <id> --reason <texto>` | `return` | Devolución (v0.5): del Origen, de `delivered` a `accepted`; el motivo es obligatorio y no puede estar en blanco (`usage`). Con permisos activos exige `sends` del canal, como las demás acciones del Origen (`not_permitted`); desde el Destino o fuera de estado, `not_allowed` con su motivo |
 | `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | |
 | `wait <id> <repo>@<versión>` | `wait` | |
 
@@ -135,6 +148,69 @@ si no, `not_in_repo`, que dice que se ejecute desde un checkout del Destino):
 - `--file <ruta>`: la ruta, relativa a la raíz del repo, existe en la rama por defecto remota (`git cat-file -e
   origin/HEAD:<ruta>` tras el fetch); si no, `not_pushed`.
 - `--version <v>`: sin comprobación; si el Destino aún no la ha anunciado, un aviso lo recuerda.
+
+**Archivos de la Entrega (v0.5).** `--files <ruta>`, `--piece <clave>=<ruta>` y `--candidate <clave>=<ruta>`
+(repetibles; la clave es lo anterior al primer `=`) llevan `data.files` en el evento; `--without <clave>` entrega sin
+una Pieza a sabiendas. Piden `--commit` (y `--without`, además, alguna de las tres): si no, `usage`. Sin ninguna de
+las cuatro, `deliver` escribe lo de siempre, también con una Petición con Piezas.
+
+- Las rutas son relativas a la raíz del repo, se corra donde se corra, y valen para un archivo o una carpeta (todos los
+  archivos de debajo, recursivo). Se ordenan por ruta. Un archivo que sale por `--files` y por `--piece` o `--candidate`
+  va una vez, con su Pieza; el mismo archivo en dos Piezas, o a la vez como `--piece` y `--candidate`, es `usage`. Solo
+  `--candidate` lleva `candidate: true`. Más de 1000 archivos, o ninguno: `usage`.
+- Todo se lee del commit que `Checker._commit` confirmó en el remoto (`not_pushed`), nunca del disco:
+  `git --literal-pathspecs ls-tree -r -z --full-tree <sha> -- <rutas>` (rutas literales, no patrones; nombres en
+  UTF-8 estricto; sin `-l`, que en un clon parcial traería los objetos uno a uno) y un solo `git cat-file --batch`
+  para el tamaño y el `sha256` de los bytes del blob, sin filtros (`git.blob_digests`, por trozos). Una ruta que no está en el commit, un enlace simbólico (120000), un submódulo
+  (160000), un puntero de Git LFS, un nombre que no es UTF-8 o una ruta que el núcleo rechazaría
+  (`core._is_relative_path`): `usage`, con la ruta, también si estaba dentro de una carpeta.
+- Lo que se entrega pasa además por la comprobación de rutas de `fetch` («Recibir», `paths.check_paths`): un nombre que
+  no vale en todas las plataformas, o dos que chocan, es `usage` antes de escribir el evento.
+- **Entrega completa:** si la Petición tiene Piezas, cada una necesita al menos un archivo con `--piece` o
+  `--candidate`, o su `--without`; si no, `missing_piece`. Los de `--files` sin más no son de ninguna Pieza. Un
+  `--without` de una clave que la Petición no tiene o que también lleva archivo es `usage`; una clave de `--piece` o
+  `--candidate` que la Petición no tiene, `not_allowed` con `bad_content`.
+- **Orden:** el núcleo valida la transición; luego lo que no necesita git (claves y Piezas); luego `confirm` hace su
+  git una vez, fuera del candado; y el núcleo valida otra vez el evento ya con sus archivos. Nada se escribe si falla.
+
+### Recibir (v0.5)
+
+`gvsd fetch <id> --into <carpeta> [--piece <clave>]... [--force]` deja en el Origen los archivos de la Entrega vigente,
+comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de datos como `show` (`--no-refresh` incluido).
+
+- **Dónde se corre:** en un checkout del Origen de la Petición (su `origin`, sin alias `insteadOf`); si no, `not_in_repo`,
+  también con `--repo`, que no lo sustituye: si nombra otro Repo, también es `not_in_repo`.
+- **Qué vale:** una Petición `delivered` o `closed` cuya Entrega lleva archivos; si no, `not_available`. `--piece` trae
+  solo esas Piezas y sus candidatas; una clave sin archivos en la Entrega, `usage`.
+- **De dónde:** del `origin` del checkout con el dueño y el nombre del Destino (`home.complete_short`), con el git de la
+  máquina y sus credenciales. Se trae solo el commit entregado (`fetch --depth=1 --no-tags`, por su sha entero) a un repo
+  `--bare` temporal, sin plantilla ni ganchos de la máquina y nombrado con `--git-dir` (vale con
+  `safe.bareRepository=explicit`). Cualquier fallo es `not_available`; sin respuesta en 600 s,
+  `network`. La configuración de git propia del checkout (`.git/config`) no llega a ese repo temporal: un alias o unas
+  credenciales tienen que estar en la global.
+- **Dónde caen:** en `--into` (relativa a la carpeta actual; se crea), sin la carpeta común de **todas** las rutas de la
+  Entrega, también con `--piece`: un archivo cae siempre en el mismo sitio. `--into` fuera del checkout o dentro de su
+  carpeta de git, siguiendo enlaces, es `usage`.
+- **Rutas (`unsafe_path`), igual en todas las plataformas y para toda la Entrega, también con `--piece`:** absolutas, con
+  `..`, `\`, `<>:"|?*` o caracteres de control, nombres reservados de Windows (también con extensión), un segmento
+  acabado en punto o espacio, un segmento `.git` (o `git~1`), y dos rutas que son la misma, o una el archivo y otra la
+  carpeta, al ignorar mayúsculas y forma Unicode. También si en su sitio, o en una carpeta de camino, hay un enlace
+  simbólico o una junction, o si el archivo caería en la carpeta de git del checkout, se llame como se llame
+  (`--separate-git-dir`). `deliver` ya rechaza las rutas malas; `fetch` las mira otra vez porque el evento puede venir
+  de otro cliente.
+- **Contenido:** cada ruta tiene que ser en el commit un archivo normal (`not_available`, con la ruta) con el tamaño y el
+  `sha256` de la Entrega (`checksum`, con la ruta); el tamaño se mira antes de copiar un solo byte. Se escriben los bytes
+  del blob, sin filtros; el permiso ejecutable del commit no se conserva, y un archivo sustituido con `--force` mantiene
+  los permisos que tenía.
+- **Lo que ya está:** con los mismos bytes, se salta; distinto, `exists` con la lista, salvo con `--force`. Una carpeta
+  donde va un archivo, o al revés, es `exists` también con `--force`.
+- **Todo o nada:** primero se comprueba todo; luego cada archivo se copia a un temporal a su lado y, con todos copiados,
+  se ponen en su sitio. Un fallo o un Ctrl-C a mitad lo deshace: se borra lo nuevo y lo sustituido recupera su contenido.
+  Un Ctrl-C con todos ya en su sitio los deja y termina la limpieza; en ningún caso quedan temporales.
+  Si algo no se puede deshacer, el error dice dónde quedó la copia. Un fallo del disco es `git`, como en las demás órdenes.
+- **`--json`:** `{"id", "commit", "into", "files": [{"path", "to", "status", "piece"?, "candidate"?}]}`; `status` es
+  `written`, `replaced` o `same`; `into` y `to`, relativas a la raíz del checkout, con `/`. Con `stale` y `synced` como las
+  demás lecturas.
 
 ### Leer
 
@@ -214,6 +290,8 @@ Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(p
 | `gvsd/context.py` | el Repo que actúa, nombrar Repos y mensajes, `actor` |
 | `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta y Suscripción; comprobación con el núcleo |
 | `gvsd/delivery.py` | comprobar una Entrega en el repo de la carpeta actual |
+| `gvsd/paths.py` | qué rutas puede llevar una Entrega en cualquier plataforma; la usan `deliver` y `fetch` |
+| `gvsd/fetch.py` | `fetch`: traer los archivos de una Entrega, comprobarlos y escribirlos, todo o nada |
 | `gvsd/versions.py` | versiones publicadas por las etiquetas del remoto (consulta inyectable) |
 | `gvsd/views.py` | documentos de `list`, `show`, `repo list`, `check` y sus textos |
 | `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1` |
@@ -230,6 +308,9 @@ inyectados).
 - Carrera: dos `accept` a la vez desde dos clones: uno entra, el otro acaba en `not_allowed` tras el reintento.
 - Ids: entero, corto, sufijo, mayúsculas, ambiguo, desconocido.
 - Entrega: commit subido, commit solo local (`not_pushed`), archivo en la rama remota y fuera de ella.
+- Rutas de una Entrega (`tests/test_paths.py`): cada nombre inseguro y cada choque, con su motivo.
+- `fetch` (`tests/test_fetch.py`): bytes exactos, cada motivo de rechazo sin nada escrito, un fallo en cada paso de la
+  escritura y un Ctrl-C en cada una de sus líneas.
 - Espera: `send --wait` deja la Petición en `waiting` y fuera del Buzón; un `announce` o una etiqueta inyectada la
   devuelve a `open`.
 - `inbox --ack` da el Acuse a todo en un solo commit; `check` informa un evento ignorado y sale con 1.

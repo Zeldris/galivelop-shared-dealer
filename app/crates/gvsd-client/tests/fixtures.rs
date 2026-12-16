@@ -39,6 +39,7 @@ fn every_fixture_has_a_test_here() {
             "init.json",
             "list.json",
             "repos.json",
+            "show-files.json",
             "show.json",
             "write-ack.json",
             "write-reply.json",
@@ -171,4 +172,55 @@ fn the_actor_email_is_optional() {
     assert_eq!(with.email.as_deref(), Some("ana@example.org"));
     let without: Actor = serde_json::from_str(r#"{"kind":"agent","via":"gvsd-app"}"#).unwrap();
     assert_eq!(without.email, None);
+}
+
+#[test]
+fn a_message_without_the_v0_5_fields_reads_with_empty_lists() {
+    let message: gvsd_client::Message = read("show.json");
+    assert!(message.pieces.is_empty() && message.files.is_empty() && message.returns.is_empty());
+}
+
+#[test]
+fn a_delivered_request_reads_its_pieces_files_and_return() {
+    let message: gvsd_client::Message = read("show-files.json");
+    let keys: Vec<&str> = message.pieces.iter().map(|p| p.key.as_str()).collect();
+    assert_eq!(keys, ["73", "74", "75"]);
+    let logo = &message.pieces[0];
+    assert_eq!(
+        (logo.format.as_deref(), logo.width, logo.height),
+        (Some("png"), Some(512), Some(512))
+    );
+    assert_eq!(logo.path.as_deref(), Some("assets/logo.png"));
+    let hero = &message.pieces[1];
+    assert_eq!(
+        (hero.width, hero.height, &hero.format),
+        (Some(1920), None, &None)
+    );
+    let files: Vec<(&str, u64, bool)> = message
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.size, f.candidate))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("e/73.png", 6, false),
+            ("e/74/a.txt", 9, true),
+            ("e/74/b.txt", 2048, true),
+            ("e/75.svg", 6, false)
+        ]
+    );
+    assert_eq!(message.files[1].piece.as_deref(), Some("74"));
+    let [giving_back] = message.returns.as_slice() else {
+        panic!("one return: {:?}", message.returns);
+    };
+    assert_eq!(giving_back.reason, "The logo has the wrong colours");
+    assert_eq!(giving_back.actor, ActorKind::Agent);
+    let returns: Vec<_> = message
+        .events
+        .iter()
+        .filter(|e| e.event == Some(EventName::Return))
+        .collect();
+    assert_eq!(returns.len(), 1);
+    assert_eq!(returns[0].text, None);
 }
