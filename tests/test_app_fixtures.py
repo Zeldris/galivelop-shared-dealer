@@ -14,6 +14,7 @@ from pathlib import Path
 
 from gvsd import ids, schemas
 from tests.test_cli_messages import MessagesTestCase
+from tests.test_fetch import commit_files
 
 FIXTURES = Path(__file__).resolve().parents[1] / "app" / "crates" / "gvsd-client" / "tests" / "fixtures"
 WRITE = "GVSD_WRITE_FIXTURES"
@@ -63,8 +64,8 @@ class AppFixturesTest(MessagesTestCase):
         self.produced = {}
         self.normalize = Normalizer(self.root)
 
-    def write(self, *args):
-        return self.succeeds(*args, *VIA)
+    def write(self, *args, **kwargs):
+        return self.succeeds(*args, *VIA, **kwargs)
 
     def fixture(self, name, document, kind=None):
         """Guarda el documento normalizado con su nombre; si tiene `kind`, primero lo valida contra su esquema."""
@@ -104,6 +105,30 @@ class AppFixturesTest(MessagesTestCase):
         self.assertEqual(error["error"]["code"], "not_allowed", out)
         self.assertTrue(error["error"].get("reason"), out)
         self.fixture("error-not-allowed", error)
+        self.files_scenario()
+
+    def files_scenario(self):
+        """Una Petición `activo` con tres Piezas, entregada, devuelta y entregada otra vez con archivos y una Candidata.
+
+        Va al final: sus ULIDs reciben los últimos marcadores y las fixtures de arriba no cambian.
+        """
+        pieces = [{"key": "73", "description": "Logo of the app", "format": "png", "width": 512, "height": 512,
+                   "path": "assets/logo.png"},
+                  {"key": "74", "description": "Hero image", "width": 1920},
+                  {"key": "75", "description": "Icon set"}]
+        (self.grun / "pieces.json").write_text(json.dumps(pieces), encoding="utf-8")
+        sent = self.write("send", "gart", "--type", "activo", "--title", "Brand assets", "--body", "The assets.",
+                          "--pieces-file", "pieces.json", "--repo", "grun", cwd=self.grun)
+        sha = commit_files(self.gart_tags, {"e/73.png": b"\x89PNG\r\n", "e/74/a.txt": b"uno\r\ndos\n",
+                                            "e/74/b.txt": b"x" * 2048, "e/75.svg": b"<svg/>"})
+        self.write("ack", sent["message"], "--repo", "gart")
+        self.write("accept", sent["message"], "--person", "--repo", "gart")
+        code = self.work("gart-code", "https://github.com/acme/gart")
+        deliver = ("deliver", sent["message"], "--repo", "gart", "--commit", sha)
+        self.write(*deliver, "--piece", "73=e/73.png", "--without", "74", "--without", "75", cwd=code)
+        self.write("return", sent["message"], "--reason", "The logo has the wrong colours", "--repo", "grun")
+        self.write(*deliver, "--piece", "73=e/73.png", "--candidate", "74=e/74", "--piece", "75=e/75.svg", cwd=code)
+        self.fixture("show-files", self.succeeds("show", sent["short"], *VIA), "gvsd.message/1")
 
     def test_fixtures_match_what_the_cli_gives(self):
         self.scenario()
