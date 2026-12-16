@@ -928,3 +928,31 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: basta una orden para que el agente del Origen reciba los archivos comprobados; el botón puede venir después
 - Answer: a
 - Answered: 2026-12-15
+
+## Q-104
+- Refs:
+- Status: open
+- Asked: 2026-12-16
+- Question: v0.6, forma: a) un Canal nuevo, un solo mensaje del dueño del contrato a todos sus consumidores, con un estado por consumidor; b) una Petición por consumidor, creadas de golpe y enlazadas entre sí; c) ampliar el Anuncio, sin respuesta de nadie
+- Recommendation: a: es un solo mensaje con una sola discusión, y se ve de un vistazo quién falta; con b hay que repetir el texto y reunir las respuestas a mano
+
+## Q-105
+- Refs:
+- Status: open
+- Asked: 2026-12-16
+- Question: v0.6, quién consume: a) cada Repo declara en el Repo de datos los contratos que consume, y una orden los busca en su checkout y propone la lista para confirmarla; b) solo la búsqueda automática, sin declarar nada; c) el dueño escribe los destinatarios a mano en cada Propuesta
+- Recommendation: a: es lo único que cubre las constantes en el código y las lecturas de --json; la búsqueda evita depender de la memoria
+
+## Q-106
+- Refs:
+- Status: open
+- Asked: 2026-12-16
+- Question: v0.6, qué se espera de cada consumidor: a) dos respuestas: antes del cambio, conforme u objeción con motivo, y después de publicarlo, adaptado; b) solo la de antes; c) solo la de después
+- Recommendation: a: son los dos fallos vistos: avisar tarde y copias que se quedan atrás sin que nadie lo note
+
+## Q-107
+- Refs:
+- Status: open
+- Asked: 2026-12-16
+- Question: v0.6, qué contratos: a) solo los que tienen identificador de gart (grun.lock/1, gvsd.inbox/1), y lo demás sigue como Petición de tipo contrato; b) también contratos con nombre libre (una variable de entorno, una orden de la CLI)
+- Recommendation: a: un identificador exacto permite saber quién es el dueño y quién consume; lo demás ya funciona como Petición
