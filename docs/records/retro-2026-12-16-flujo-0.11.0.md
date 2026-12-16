@@ -1,6 +1,6 @@
 # Retro 2026-12-16: flujo 0.10.2 → 0.11.0 (`371c88f`..`claude/flujo-0.11.0`)
 
-**Estado:** pendiente de la persona.
+**Estado:** P1 y P2 aprobadas por la persona el 2026-12-16 y aplicadas en esta rama.
 
 Tramo: la actualización del flujo (P4 de la [`retro de la v0.5`](retro-2026-12-16-v0.5-activos.md)), commit `65ab75f`.
 Revisión de código en la sesión, por diff trivial (3 líneas de código fuera de las copias del flujo): 0 hallazgos. Check
