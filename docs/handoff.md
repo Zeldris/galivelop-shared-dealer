@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.4-equipos` (desde `main` fusionada, 2026-12-13); diseño de la v0.4 Equipos; irá por PR a `version/0.4.0` |
-| **Fase / tarea** | **v0.4, Equipos**: diseño cerrado el 2026-12-13 (Q-89 a Q-95, según la recomendación) en [`docs/design/v0.4.md`](design/v0.4.md), ADR 0006 y glosario (Miembro, Permiso). Tareas en orden: `MARCA-3` → `VIG-2` → `EQP-1` → `EQP-2` → `EQP-3` (registros en `docs/tasks/`); `MARCA-3` hecha y subida (CI verde); `EQP-1` hecha (núcleo de Equipos, `gvsd/members.py`); `EQP-2` hecha (CLI de Equipos); `EQP-3` hecha en código (la app muestra `actor.email` en cada evento; filtrado y Vigía ya salen de la CLI), falta la prueba a mano con dos personas; `VIG-2` hecha (los diez leves, commits `f58273c`..`18c3764`; sin probar en máquina real: SIGTERM en la Deck y reintento en Windows) |
-| **Último punto estable** | `main` en `57887d0` (PR #19 y #20): **v0.3.0 publicada** el 2026-12-13, etiqueta `v0.3.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`); `P-wffbca` entregada (`gvsd deliver`, commit `9da506a`) |
-| **Siguiente paso** | **PR #21 fusionado en `version/0.4.0`** (`f113cb7`, CI verde, 2026-12-13). Queda cerrar la v0.4: rama `claude/v0.4-release` desde `version/0.4.0` con la versión 0.4.0 y notas (como en la v0.3), PR a `version/0.4.0` y luego PR a `main` con las tres fases. La prueba a mano de EQP-3 (dos personas, una de fuera) la hace la persona. Pendientes de la persona: pruebas a mano en Windows (NSIS, registro, foco) y las de la v0.2 |
+| **Rama** | `claude/v0.5-cierre`, fusionada en `version/0.5.0` por el PR #29 (`628d0f4`, CI verde) el 2026-12-16 |
+| **Fase / tarea** | **v0.5, Petición de activos con archivos**: diseño cerrado el 2026-12-15 (Q-99 a Q-103, según la recomendación) en [`docs/design/v0.5.md`](design/v0.5.md), ADR 0007 y glosario (Devolución, Pieza, Candidata). Tareas en orden: `ACT-1`, `ACT-2` y `ACT-3`, **hechas** y en `version/0.5.0` (registros en `docs/tasks/`). Ya en `version/0.5.0`: `EQP-4`, `GART-1`, `LEV-1` y `LEV-2`. De la v0.4 falta probar a mano `EQP-3` con dos personas y `VIG-2` en máquina real |
+| **Último punto estable** | `main` en `f2d79bb` (PR #24): **v0.4.0 publicada** el 2026-12-13, etiqueta `v0.4.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`) |
+| **Siguiente paso** | Cerrar la v0.5. **Hecho:** versión 0.5.0, notas en [`v0.5.0.md`](releases/v0.5.0.md), revisión y retro decidida (P1 a P4, [`retro`](records/retro-2026-12-16-v0.5-activos.md)), PR #29 fusionado y prueba declarada entre el Portal y el generador con la 0.5 instalada (`P-gtkgb4`), correcta: la persona cierra la v0.5 con ella. **Falta, en orden:** PR de esta rama a `version/0.5.0` con la marca de revisión; PR a `main` con la confirmación de la persona; etiqueta `v0.5.0` y Release. Después: flujo a la 0.11.0 en su rama (P4) y la v0.6, con [`LEV-3`](tasks/LEV-3.md). Presupuesto de compactaciones: 1. `P-r0td7b` sigue bloqueada (`P-1xkevx` sin entregar). |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Para la próxima publicación
@@ -20,11 +20,11 @@ v0.3 (la v0.2.0 ya está publicada). Flujo de ramas: rama de trabajo → PR → 
 
 ## Hecho (5 últimas)
 
-1. 2026-12-11 — **v0.2.0 publicada**: PR #14 y #16 (`README.md` en beta 0.2) a `main`, etiqueta `v0.2.0` y Release verde.
-2. 2026-12-11 — **v0.2 en `version/0.2.0`**: versión 0.2.0, revisión de bloque (los instaladores llevan las licencias OFL) y PR #12 fusionado (`4cede60`).
-3. 2026-12-10 — **Barridos CLI-1, SKL-1 y APP-2** cerrados, revisados y fusionados en `claude/v0.2-pulido`; `skills install` guarda `SKILL.md.bak` de una skill editada a mano (por defecto) y no pisa la de un gvsd posterior. APP-2 sin probar en Windows.
-4. 2026-12-10 — **v0.1.0 publicada**: PR #10 (cierre: versión 0.1.0, notas, plan hasta la 1.0.0) a `version/0.1.0` y PR #11 a `main` (`e5f0797`), etiqueta `v0.1.0` y Release verde con los tres instaladores. Abiertas `version/0.2.0` y `claude/v0.2-pulido`.
-5. 2026-12-10 — Etiqueta `v0.1.0-a2` (`1fa78ca`) publicada como prerelease con notas en inglés. Antes: la AppImage daba Python por ausente (el `PYTHONHOME` de `AppRun` llegaba a los hijos), arreglado en `gvsd-app` y probado por la persona en la Deck con la AppImage del CI.
+1. 2026-12-16 — 2026-12-16, prueba de la v0.5 con repos reales (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas): Piezas, Entrega incompleta rechazada, Entrega, Devolución, segunda Entrega, `fetch` (SHA-256 iguales; repetido, con conflicto y con `--force`) y cierre.
+2. 2026-12-16 — **ACT-3**: el Detalle de la app enseña Piezas, archivos y Devoluciones, solo lectura, y las skills `gvsd-send` y `gvsd-inbox` usan `--pieces-file`, `fetch`, `return` y `deliver` con Piezas. Revisada: 2 hallazgos leves, en `pending.md`. `P-xva4sd` comprobada y cerrada.
+3. 2026-12-15 — **ACT-2**: `gvsd fetch` trae al checkout del Origen los archivos de una Entrega, comprobados y todo o nada; `deliver` rechaza ya las rutas que no se podrían recibir (`gvsd/paths.py`). Revisada: 9 hallazgos, 8 arreglados y 1 en `pending.md`.
+4. 2026-12-15 — **ACT-1**: Piezas, archivos de la Entrega y Devolución por la CLI (`send --pieces-file`, `deliver --files/--piece/--candidate/--without`, `return`), en tres trozos revisados.
+5. 2026-12-11 — **v0.2.0 publicada**: PR #14 y #16 (`README.md` en beta 0.2) a `main`, etiqueta `v0.2.0` y Release verde.
 
 ## Pendiente
 

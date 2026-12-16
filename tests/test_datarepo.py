@@ -527,6 +527,21 @@ class NetworkAndCloneTest(DataRepoTestCase):
         with mock.patch.object(Path, "write_text", side_effect=PermissionError("denied")):
             self.assertIn("denied", self.fails("git", repo._mark_synced))
 
+    def test_a_lock_that_vanishes_before_its_removal_is_not_an_error(self):
+        repo = self.ready()
+        lock_file = repo.clone / ".git" / "index.lock"
+        lock_file.write_text("")
+        unlink = Path.unlink
+
+        def vanished(path, missing_ok=False):
+            if path == lock_file:
+                os.remove(path)  # otro proceso lo borra entre el glob y el borrado
+            return unlink(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", autospec=True, side_effect=vanished):
+            self.assertEqual(repo.read(refresh=False).problems, [])
+        self.assertFalse(lock_file.exists())
+
     def test_sync_mark_failing_after_the_push_only_warns(self):
         warnings = []
         self.ready()
@@ -690,6 +705,31 @@ class ReadTest(DataRepoTestCase):
             "members/ana__at__example.org.json": "invalid", "members/otro.json": "misplaced",
             "members/x/y.json": "unknown_file"})
 
+    def test_member_with_an_instant_that_does_not_exist_is_invalid(self):
+        # El esquema impone la forma `...SS.mmmZ` de `at` (lo que asumen `ops._last_at`/`_after`); un mes 13 la cumple.
+        entry = {"by": "ana@example.org", "admin": True, "receives": [], "sends": []}
+        good = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": [dict(entry, at=AT)]}
+        self.seed({"members/ana__at__example.org.json": dict(good, history=[dict(entry, at=AT),
+                                                                         dict(entry, at="2026-13-05T15:32:07.123Z")]),
+                   "members/bea__at__example.org.json": dict(good, email="bea@example.org", history=[
+                       dict(entry, at="2026-12-05 15:32:07Z")])})
+        snapshot = self.open().read()
+        self.assertEqual(snapshot.members, {})
+        self.assertEqual(dict(snapshot.problems), {"members/ana__at__example.org.json": "invalid",
+                                                   "members/bea__at__example.org.json": "invalid"})
+
+    def test_a_member_that_cannot_be_read_is_not_rewritten(self):
+        # Reescribirlo perdería su historial: `members add` lo haría con lo poco que entiende.
+        path = "members/ana__at__example.org.json"
+        broken = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": [
+            {"by": "ana@example.org", "admin": True, "receives": [], "sends": [], "at": "2026-13-05T15:32:07.123Z"}]}
+        self.seed({path: broken})
+        repo, head = self.open(), self.remote_head()
+        fixed = dict(broken, history=[dict(broken["history"][0], at=AT)])
+        message = self.fails("bad_write", repo.write, lambda snapshot: Write({path: fixed}, "reescribe"))
+        self.assertIn(f"{path} is invalid", message)
+        self.assertEqual(self.remote_head(), head)
+
     def test_paths_differing_only_in_case_are_not_read(self):
         doc = event()
         lower = path_of(doc)
@@ -800,6 +840,175 @@ class PrivacyTest(DataRepoTestCase):
     def test_init_checks_even_with_a_clone(self):
         self.assertTrue(self.github(404).init().private)
         self.fails("public_repo", self.github(200).init)
+
+
+class PushTargetTest(DataRepoTestCase):
+    """El push solo va al Repo de datos comprobado: ni `pushInsteadOf` ni `pushurl` lo mandan a otro sitio."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.ready()
+        self.other = self.bare("other.git")
+
+    def global_config(self, text):
+        with open(self.root / ".gitconfig", "a") as stream:
+            stream.write(text)
+
+    def refused(self):
+        before = self.remote_head()
+        message = self.fails("privacy_unknown", self.repo.write, adds(event()))
+        self.assertIn("pushInsteadOf", message)
+        self.assertEqual(git.run("for-each-ref", cwd=self.other).stdout, "")
+        self.assertEqual(self.remote_head(), before)
+        self.assert_clone_equals_remote(self.repo)
+
+    def test_push_instead_of_to_another_repo(self):
+        self.global_config(f'[url "{self.other}"]\n pushInsteadOf = {self.remote}\n')
+        self.refused()
+
+    def test_explicit_pushurl_in_the_clone(self):
+        git.run("config", "remote.origin.pushurl", self.other, cwd=self.repo.clone)
+        self.refused()
+
+    def test_pushurl_in_the_global_config(self):
+        self.global_config(f'[remote "origin"]\n pushurl = {self.other}\n')
+        self.refused()
+
+    def test_several_push_urls_with_one_elsewhere(self):
+        git.run("config", "--add", "remote.origin.pushurl", self.remote, cwd=self.repo.clone)
+        git.run("config", "--add", "remote.origin.pushurl", self.other, cwd=self.repo.clone)
+        self.refused()
+
+    def test_pushurl_to_the_same_repo_is_used(self):
+        git.run("config", "--add", "remote.origin.pushurl", self.remote, cwd=self.repo.clone)
+        git.run("config", "--add", "remote.origin.pushurl", self.remote, cwd=self.repo.clone)
+        result = self.repo.write(adds(event()))
+        self.assertEqual(result.commit, self.remote_head())
+
+    def test_no_origin(self):
+        git.run("remote", "remove", "origin", cwd=self.repo.clone)
+        self.assertIn("no origin", self.fails("git", self.repo._check_push_target))
+
+    # Lo que mueve el destino: `pushInsteadOf` y `pushurl` (arriba, solo el push); un `remote.origin.url` global, que
+    # va delante del del clon; un `insteadOf` añadido después de comprobar la privacidad (global o en `GIT_CONFIG_*`),
+    # que mueve fetch y push juntos. Un `Host` de `~/.ssh/config` o una redirección HTTP no los ve git: no se miran.
+
+    def mirror(self):
+        """Otro Repo de datos con lo mismo: el fetch desde él funciona y solo el push dice adónde va la escritura."""
+        path = self.root / "mirror.git"
+        git.run("clone", "-q", "--bare", self.remote, str(path))
+        return str(path), git.run("rev-parse", "main", cwd=path).stdout.strip()
+
+    def test_global_url_and_pushurl_of_origin(self):
+        mirror, before = self.mirror()
+        self.global_config(f'[remote "origin"]\n url = {mirror}\n pushurl = {mirror}\n')
+        head = self.remote_head()
+        self.assertIn("remote.origin.url", self.fails("privacy_unknown", self.repo.write, adds(event())))
+        self.assertEqual((self.remote_head(), git.run("rev-parse", "main", cwd=mirror).stdout.strip()), (head, before))
+
+    def test_global_url_of_origin(self):
+        mirror, before = self.mirror()
+        self.global_config(f'[remote "origin"]\n url = {mirror}\n')
+        self.assertIn("remote.origin.url", self.fails("privacy_unknown", self.repo.write, adds(event())))
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def moved(self, mirror, private):
+        """La privacidad de lo que resuelve git: pública para `mirror` si no es `private`; el resto no es de GitHub."""
+        checked = []
+
+        def check(remote, query):
+            resolved = datarepo.privacy.resolve_alias(remote)
+            checked.append(resolved)
+            return None if resolved != mirror else datarepo.privacy.PRIVATE if private else datarepo.privacy.PUBLIC
+        patcher = mock.patch.object(datarepo.privacy, "check", side_effect=check)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return checked
+
+    def checked_target(self):
+        result = git.run("config", "--local", "--get", datarepo._CHECKED_KEY, cwd=self.repo.clone, check=False)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def moved_away(self, mirror, before, checked, target):
+        """Un destino movido a otro repositorio tras la comprobación: `privacy_unknown`, sin consultar ni apuntarlo."""
+        message = self.fails("privacy_unknown", self.repo.write, adds(event()))
+        self.assertIn("another repository than the one whose privacy was checked", message)
+        self.assertIn("gvsd init --data", message)
+        self.assertEqual(checked, [])
+        self.assertEqual(self.checked_target(), target)
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def test_an_instead_of_added_after_the_check_is_refused(self):
+        mirror, before = self.mirror()
+        target = self.checked_target()
+        checked = self.moved(mirror, private=False)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        self.moved_away(mirror, before, checked, target)
+
+    def test_an_instead_of_in_the_environment_is_refused(self):
+        mirror, before = self.mirror()
+        target = self.checked_target()
+        checked = self.moved(mirror, private=False)
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{mirror}.insteadOf",
+                                          "GIT_CONFIG_VALUE_0": self.remote}):
+            self.moved_away(mirror, before, checked, target)
+
+    def test_a_moved_target_is_refused_even_if_private(self):
+        mirror, before = self.mirror()
+        target = self.checked_target()
+        checked = self.moved(mirror, private=True)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        self.moved_away(mirror, before, checked, target)
+        self.moved_away(mirror, before, checked, target)  # tampoco la segunda vez: no se apuntó
+
+    def test_an_instead_of_to_the_same_repo_by_another_way_is_used_without_a_query(self):
+        checked = self.moved(self.other, private=False)
+        self.global_config(f'[url "file://{self.remote}/"]\n insteadOf = {self.remote}\n')
+        result = self.repo.write(adds(event()))
+        self.assertEqual((result.commit, checked), (self.remote_head(), []))
+        self.assertEqual(self.checked_target(), f"file://{self.remote}/")
+
+    def forget_target(self):
+        """Un clon de antes de `gvsd.checkedTarget`."""
+        git.run("config", "--local", "--unset", datarepo._CHECKED_KEY, cwd=self.repo.clone)
+
+    def test_a_clone_without_the_target_records_the_configured_remote_without_a_query(self):
+        self.forget_target()
+        queries = []
+        patcher = mock.patch.object(datarepo.privacy, "check",
+                                    side_effect=lambda remote, query: queries.append(remote) or datarepo.privacy.UNKNOWN)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        result = self.repo.write(adds(event()))
+        self.assertEqual((result.commit, queries), (self.remote_head(), []))
+        self.assertEqual(self.checked_target(), self.remote)
+
+    def test_a_clone_without_the_target_checks_a_moved_one_strictly(self):
+        mirror, before = self.mirror()
+        self.forget_target()
+        checked = self.moved(mirror, private=False)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        self.fails("public_repo", self.repo.write, adds(event()))
+        self.assertEqual((checked, self.checked_target()), ([mirror], None))
+        self.assertEqual(git.run("rev-parse", "main", cwd=mirror).stdout.strip(), before)
+
+    def test_a_clone_without_the_target_uses_a_moved_private_one_and_checks_it_once(self):
+        mirror, _ = self.mirror()
+        self.forget_target()
+        checked = self.moved(mirror, private=True)
+        self.global_config(f'[url "{mirror}"]\n insteadOf = {self.remote}\n')
+        first = self.repo.write(adds(event()))
+        self.repo.write(adds(event()))
+        self.assertEqual((checked, self.checked_target()), ([mirror], mirror))
+        git.run("merge-base", "--is-ancestor", first.commit, "main", cwd=mirror)  # falla si no llegó
+
+    def test_a_push_instead_of_to_the_same_repo_by_another_way_is_used(self):
+        # `file://` y la barra final nombran el mismo `--bare`: no es otro destino.
+        self.global_config(f'[url "file://{self.remote}/"]\n pushInsteadOf = {self.remote}\n')
+        self.assertIn(f"file://{self.remote}/",
+                      git.run("remote", "get-url", "--push", "origin", cwd=self.repo.clone).stdout)
+        result = self.repo.write(adds(event()))
+        self.assertEqual(result.commit, self.remote_head())
 
 
 class PathTest(DataRepoTestCase):

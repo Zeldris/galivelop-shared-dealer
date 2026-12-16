@@ -1,0 +1,141 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000009",
+  "short": "P-000009",
+  "channel": "request",
+  "status": "delivered",
+  "from": "acme/galivelop-grun",
+  "title": "Brand assets",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [],
+  "request_type": "activo",
+  "to": "acme/gart",
+  "body": "The assets.",
+  "delivery": {
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "pieces": [
+    {
+      "key": "73",
+      "description": "Logo of the app",
+      "format": "png",
+      "width": 512,
+      "height": 512,
+      "path": "assets/logo.png"
+    },
+    {
+      "key": "74",
+      "description": "Hero image",
+      "width": 1920
+    },
+    {
+      "key": "75",
+      "description": "Icon set"
+    }
+  ],
+  "files": [
+    {
+      "path": "e/73.png",
+      "size": 6,
+      "sha256": "823ceb99fcef5252333ede1b2202341c3b287b6d47571963e6b0ddf393a24f82",
+      "piece": "73"
+    },
+    {
+      "path": "e/74/a.txt",
+      "size": 9,
+      "sha256": "3d6c50f4cbddb9b4cb5e4857acfe3ee58b624e7533ad84bb7ce33f34ac190fe5",
+      "piece": "74",
+      "candidate": true
+    },
+    {
+      "path": "e/74/b.txt",
+      "size": 2048,
+      "sha256": "1d1801f753ccd9fa57966c46f360585caf83337a394a5f238d4e4e7d6005788d",
+      "piece": "74",
+      "candidate": true
+    },
+    {
+      "path": "e/75.svg",
+      "size": 6,
+      "sha256": "d4dc56669143034f31aa309635d4113d9ad76a02b1739da22c965ed2049be9e6",
+      "piece": "75"
+    }
+  ],
+  "returns": [
+    {
+      "repo": "acme/galivelop-grun",
+      "actor": "agent",
+      "at": "2000-01-01T00:00:00.000Z",
+      "reason": "The logo has the wrong colours"
+    }
+  ],
+  "events": [
+    {
+      "id": "00000000000000000000000010",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-grun",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000011",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000012",
+      "applied": true,
+      "event": "accept",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000013",
+      "applied": true,
+      "event": "deliver",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000014",
+      "applied": true,
+      "event": "return",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-grun",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000015",
+      "applied": true,
+      "event": "deliver",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 """La CLI `gvsd`: `init` (`docs/design/h2-repo-datos.md`) y los subcomandos de H3 (`docs/design/h3-cli.md`).
 
 Todo lo que se imprime pasa por `Redactor`: un remoto puede llevar una contraseña o un token (el `origin` de una
-sesión en la nube) y no sale en ninguna salida. `config.json` y el clon guardan el remoto entero, como git.
+sesión en la nube) y no sale en ninguna salida. Solo las rutas de los archivos que `fetch` ha escrito
+(`fetch.Verbatim`) van tal cual. `config.json` y el clon guardan el remoto entero, como git.
 """
 
 from __future__ import annotations
@@ -14,10 +15,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Union
 from urllib.parse import unquote
 
-from gvsd import __version__, context, core, delivery, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -190,7 +191,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _add_read_commands(commands: Any) -> None:
-    """`inbox`, `list`, `show` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
+    """`inbox`, `list`, `show`, `fetch` y `check` (`docs/design/h3-cli.md`, «Leer»)."""
     box = commands.add_parser("inbox", parents=[_common(read=True)], help="what the acting repo has pending",
                               description="The inbox of the acting repo.")
     box.add_argument("--ack", action="store_true", help="acknowledge everything that waits for an ack, in one commit")
@@ -208,6 +209,16 @@ def _add_read_commands(commands: Any) -> None:
                                description="Show a message, its thread, delivery, wait and events.")
     show.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     show.set_defaults(run=_run_show)
+    bring = commands.add_parser("fetch", parents=[_common(read=True)], help="bring the files of a delivery, checked",
+                                description="Write the files of a delivery, checked, in a folder of the origin's "
+                                            "checkout. All or nothing; it writes no event.")
+    bring.add_argument("message", metavar="id", help="the request: full id, P-xxxxxx or its 6 characters")
+    bring.add_argument("--into", metavar="FOLDER", required=True,
+                       help="where to write them, inside the checkout (created if missing)")
+    bring.add_argument("--piece", metavar="KEY", action="append", default=[],
+                       help="only the files of the piece KEY (repeatable)")
+    bring.add_argument("--force", action="store_true", help="replace the files that are already there and differ")
+    bring.set_defaults(run=_run_fetch)
     check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
                                 description="Report problems of the data repo; exit 1 if there are any.")
     check.set_defaults(run=_run_check)
@@ -252,6 +263,8 @@ def _add_message_commands(commands: Any) -> None:
     send.add_argument("--wait", metavar="REPO@VERSION",
                       help="the destination cannot ack it until that repo publishes that version")
     _add_text(send, "--title", "--body", "--body-file")
+    send.add_argument("--pieces-file", metavar="PATH",
+                      help="a JSON array of the pieces asked for, with --type activo (- for stdin)")
     send.set_defaults(run=_run_send)
     notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
                                  description="Send a notice (a message that asks for nothing but to be seen).")
@@ -263,6 +276,7 @@ def _add_message_commands(commands: Any) -> None:
                             ("accept", "accept a request (the person's decision)"),
                             ("reject", "reject a request (the person's decision)"),
                             ("close", "close a delivered request (the origin)"),
+                            ("return", "return a delivery that does not do (the origin)"),
                             ("withdraw", "withdraw a message (the origin)")):
         command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
         command.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
@@ -271,6 +285,8 @@ def _add_message_commands(commands: Any) -> None:
                                  help="the person decided it (only the person accepts or rejects)")
         if name in ("reject", "close", "withdraw"):
             command.add_argument("--reason", metavar="TEXT", help="why")
+        if name == "return":
+            command.add_argument("--reason", metavar="TEXT", required=True, help="why the delivery does not do")
         command.set_defaults(run=_run_transition, event=name)
     reply = commands.add_parser("reply", parents=[_common(read=False)], help="reply in the thread of a message",
                                 description="Add a reply to the thread of a request.")
@@ -294,6 +310,14 @@ def _add_delivery_commands(commands: Any) -> None:
     what.add_argument("--commit", metavar="SHA", help="a commit that is on a remote branch")
     what.add_argument("--version", metavar="VERSION", help="a version, like 0.4 (not checked)")
     what.add_argument("--file", metavar="PATH", help="a file of the default branch of origin, from the repo root")
+    deliver.add_argument("--files", metavar="PATH", action="append", default=[],
+                         help="a file or folder of the commit, from the repo root (repeatable; needs --commit)")
+    deliver.add_argument("--piece", metavar="KEY=PATH", action="append", default=[],
+                         help="a file or folder that is the piece KEY (repeatable; needs --commit)")
+    deliver.add_argument("--candidate", metavar="KEY=PATH", action="append", default=[],
+                         help="a file or folder that is a candidate for the piece KEY (repeatable; needs --commit)")
+    deliver.add_argument("--without", metavar="KEY", action="append", default=[],
+                         help="deliver without the piece KEY, knowingly (repeatable; needs a file option)")
     deliver.set_defaults(run=_run_deliver)
     announce = commands.add_parser("announce", parents=[_common(read=False)], help="announce a version",
                                    description="Announce a version of the acting repo to its subscribers.")
@@ -311,7 +335,7 @@ def _add_text(command: argparse.ArgumentParser, title: str, body: str, body_file
 
 
 # Lo que devuelve cada orden: el documento de `--json` y las líneas de texto para personas.
-Output = Tuple[Dict[str, Any], List[str]]
+Output = Tuple[Dict[str, Any], Sequence[Union[str, fetch.Line]]]
 
 
 class _Call:
@@ -321,6 +345,7 @@ class _Call:
                  cwd: str | os.PathLike, warn: Callable[[str], None], gh: Gh, stdin: TextIO) -> None:
         self.options, self.repo, self.env, self.cwd, self.warn, self.gh = options, repo, env, cwd, warn, gh
         self.stdin = stdin
+        self.learn: Callable[[str], None] = lambda text: None  # enseña a `Redactor` un remoto que puede llevar secretos
         self.email: Optional[str] = None
         self.email_read = False  # `_git_email` lee git una sola vez por orden
         self.exit_code = 0  # `check` sale con 1 si hay problemas, con su documento en stdout
@@ -432,20 +457,100 @@ def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> 
     if value is not None and path is not None:
         raise GvsdError("usage", f"give the {what} as an argument or from a file, not both")
     if path is not None:
-        try:
-            if path == "-":
-                value = call.stdin.read()
-            else:
-                with open(os.path.join(call.cwd, path), encoding="utf-8") as stream:
-                    value = stream.read()
-        except (OSError, UnicodeDecodeError) as exc:
-            raise GvsdError("usage", f"cannot read the {what} from {path}: {exc}") from exc
+        value = _read_file(path, what, call)
     if value is None:
         return None
     value = value.strip()
     if not value:
         raise GvsdError("usage", f"the {what} is empty")
     return value
+
+
+def _read_file(path: str, what: str, call: _Call) -> str:
+    """El texto de un archivo (UTF-8) o, con `-`, de la entrada estándar; `usage` si no se puede leer."""
+    try:
+        if path == "-":
+            return call.stdin.read()
+        with open(os.path.join(call.cwd, path), encoding="utf-8") as stream:
+            return stream.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GvsdError("usage", f"cannot read the {what} from {path}: {exc}") from exc
+
+
+def _no_duplicates(pairs: list) -> Dict[str, Any]:
+    found: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in found:
+            raise ValueError(f"the key {key!r} is repeated in an object")
+        found[key] = value
+    return found
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not valid JSON")
+
+
+_MAX_INT = 9007199254740991  # el tope de los esquemas: un cliente de enteros de 64 bits no desborda
+_MAX_PIECES = 1000
+_PIECE_KEY = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
+_PIECE_TEXTS = ("description", "format", "path")
+_PIECE_NUMBERS = ("width", "height")
+
+
+def _piece(index: int, item: Any) -> Dict[str, Any]:
+    """Una Pieza de `--pieces-file`, validada (`usage` con su posición y su clave)."""
+    where = f"piece {index}"
+    if not isinstance(item, dict):
+        raise GvsdError("usage", f"{where} is not an object")
+    key = item.get("key")
+    if not isinstance(key, str) or not _PIECE_KEY.match(key):
+        raise GvsdError("usage", f"{where} has no valid key: 1 to 64 characters of a-z, 0-9, . _ - and not starting "
+                                 f"with a symbol")
+    where = f"piece {index} ({key})"
+    unknown = sorted(set(item) - {"key", *_PIECE_TEXTS, *_PIECE_NUMBERS})
+    if unknown:
+        raise GvsdError("usage", f"{where} has an unknown property {unknown[0]!r}")
+    if "description" not in item:
+        raise GvsdError("usage", f"{where} needs a description")
+    for name in _PIECE_TEXTS:
+        if name in item and (not isinstance(item[name], str) or not item[name].strip()):
+            raise GvsdError("usage", f"{where}: {name} must be a text that is not blank")
+        try:
+            item.get(name, "").encode("utf-8")
+        except UnicodeEncodeError as exc:  # un sustituto suelto (`"\ud800"`): JSON válido que no se puede escribir
+            raise GvsdError("usage", f"{where}: {name} cannot be written as UTF-8") from exc
+    for name in _PIECE_NUMBERS:
+        value = item.get(name, 1)
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= _MAX_INT:
+            raise GvsdError("usage", f"{where}: {name} must be a whole number from 1 to {_MAX_INT}")
+    return dict(item)
+
+
+def _pieces(options: argparse.Namespace, call: _Call) -> Optional[list]:
+    """Las Piezas de `send --pieces-file`; `None` sin la opción. Cualquier fallo es `usage`, antes de escribir nada."""
+    path = options.pieces_file
+    if path is None:
+        return None
+    if options.type != "activo":
+        raise GvsdError("usage", f"--pieces-file goes with --type activo, not {options.type}")
+    if path == "-" and options.body_file == "-":
+        raise GvsdError("usage", "the body and the pieces cannot both be read from stdin")
+    text = _read_file(path, "pieces", call).removeprefix("\ufeff")
+    try:
+        items = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+    except (ValueError, RecursionError) as exc:
+        raise GvsdError("usage", f"the pieces in {path} are not valid JSON: {exc}") from exc
+    if not isinstance(items, list):
+        raise GvsdError("usage", f"the pieces in {path} must be a JSON array")
+    if not 1 <= len(items) <= _MAX_PIECES:
+        raise GvsdError("usage", f"the pieces in {path} must be from 1 to {_MAX_PIECES}, not {len(items)}")
+    pieces = [_piece(index, item) for index, item in enumerate(items)]
+    seen: Dict[str, int] = {}
+    for index, piece in enumerate(pieces):
+        if piece["key"] in seen:
+            raise GvsdError("usage", f"the key {piece['key']!r} is repeated: pieces {seen[piece['key']]} and {index}")
+        seen[piece["key"]] = index
+    return pieces
 
 
 def _write_event(call: _Call, make: Callable[[Dict[str, Any]], ops.Op],
@@ -537,7 +642,12 @@ def _run_members_list(call: _Call) -> Output:
         if perms is not None:
             rows.append({"email": email, "admin": perms.admin, "receives": list(perms.receives),
                          "sends": [{"from": a, "to": b} for a, b in perms.sends]})
-    document = views.with_stale({"active": timeline.active, "members": rows}, snapshot.stale, snapshot.synced)
+    closed = ops.closed_reason(snapshot, timeline)
+    # `active`: los permisos cuentan; un Miembro ilegible o sin entrada válida los deja cerrados, no apagados (LEV-2).
+    document = views.with_stale({"active": timeline.active or bool(closed), "members": rows}, snapshot.stale,
+                                snapshot.synced)
+    if closed:
+        return document, [f"gvsd: no valid members: {closed} (nobody writes or sees anything)"]
     if not timeline.active:
         return document, ["gvsd: no members: permissions are off (run gvsd members add to turn them on)"]
     return document, [f"{row['email']}{' (admin)' if row['admin'] else ''}  receives: "
@@ -566,6 +676,7 @@ def _prefetch(found: ops.Versions, checker: Optional[delivery.Checker] = None) -
 def _run_send(call: _Call) -> Output:
     options = call.options
     title = _text(options.title, None, "title", call)
+    pieces = _pieces(options, call)
     body = _text(options.body, options.body_file, "body", call)
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
@@ -573,7 +684,7 @@ def _run_send(call: _Call) -> Output:
     found = _versions(call, [options.wait] if options.wait else ())
     return _write_event(call, lambda outcome: ops.create(
         acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
-        versions=found), _prefetch(found))
+        versions=found, pieces=pieces), _prefetch(found))
 
 
 def _run_notify(call: _Call) -> Output:
@@ -610,13 +721,17 @@ def _run_transition(call: _Call) -> Output:
 def _run_deliver(call: _Call) -> Output:
     options = call.options
     given = delivery.parse(options.commit, options.version, options.file)
+    selection = delivery.parse_selection(options.files, options.piece, options.candidate, options.without,
+                                         "commit" in given)
     acting = context.acting_reference(options.repo, call.cwd)
-    checker = delivery.Checker(given, call.cwd, call.warn)
+    checker = delivery.Checker(given, call.cwd, call.warn, selection)
     found = _versions(call)
+    extra = {"piece_keys": selection.piece_keys(), "without": selection.without,
+             "files": lambda: checker.files or []} if selection.given else {}
     try:
         return _write_event(call, lambda outcome: ops.transition(
             acting, options.message, "deliver", _actor(call), outcome, delivery=given, confirm=checker,
-            versions=found), _prefetch(found, checker))
+            versions=found, **extra), _prefetch(found, checker))
     except GvsdError as exc:
         if exc.message != context.NO_ORIGIN:  # con el Repo que actúa ya dado, solo lo lanza la prueba de la Entrega
             raise
@@ -733,6 +848,20 @@ def _run_show(call: _Call) -> Output:
     return document, views.show_lines(document)
 
 
+def _run_fetch(call: _Call) -> Output:
+    options = call.options
+    snapshot, result, _ = _read(call)
+    message = context.resolve_message(options.message, result)
+    if options.repo is not None:
+        acting = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
+        if acting != message.origin:
+            raise GvsdError("not_in_repo", f"the files of a delivery are for the origin of the request "
+                                           f"({message.origin}), not for {acting}")
+    document = fetch.fetch(message, call.cwd, options.into, pieces=options.piece, force=options.force,
+                           learn=call.learn)
+    return views.with_stale(document, snapshot.stale, snapshot.synced), fetch.lines(message, document)
+
+
 def _run_check(call: _Call) -> Output:
     snapshot, result, _ = _read(call, filtered=False)
     document = views.check_document(snapshot, result, snapshot.stale)
@@ -769,6 +898,7 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
             redact.learn(repo.remote)
         folder = os.getcwd() if cwd is None else cwd
         call = _Call(options, repo, env, folder, warn, gh, source)
+        call.learn = redact.learn
         document, lines = options.run(call)
     except GvsdError as exc:
         return _fail(exc.code, redact(exc.message), as_json, out, err, getattr(exc, "reason", None))
@@ -778,12 +908,14 @@ def main(argv: Optional[Sequence[str]] = None, *, env: Optional[Mapping[str, str
         print(json.dumps(_redacted(document, redact)), file=out)
     else:
         for line in lines:
-            print(redact(line), file=out)
+            print("".join(_redacted([line] if isinstance(line, str) else list(line), redact)), file=out)
     return call.exit_code
 
 
 def _redacted(value: Any, redact: Redactor) -> Any:
-    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`."""
+    """El documento con todas sus cadenas, también las anidadas, por el `Redactor`, salvo las `fetch.Verbatim`."""
+    if isinstance(value, fetch.Verbatim):
+        return value
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):

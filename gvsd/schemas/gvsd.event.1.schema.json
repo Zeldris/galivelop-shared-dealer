@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.event/1",
-  "$comment": "Evento de un mensaje de GVSDealer: un archivo del Registro de eventos, inmutable, que se añade y no se edita. data depende de event. Vive aquí hasta el alta del namespace gvsd en gart.",
+  "$comment": "Evento de un mensaje de GVSDealer: un archivo del Registro de eventos, inmutable, que se añade y no se edita. data depende de event.",
   "type": "object",
   "required": [
     "kind",
@@ -32,7 +32,8 @@
         "close",
         "withdraw",
         "reply",
-        "wait"
+        "wait",
+        "return"
       ]
     },
     "at": {
@@ -150,6 +151,9 @@
                         "version"
                       ],
                       "additionalProperties": false
+                    },
+                    "pieces": {
+                      "$ref": "#/$defs/pieces"
                     }
                   },
                   "required": [
@@ -158,7 +162,26 @@
                     "to",
                     "request_type"
                   ],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "request_type": {
+                            "const": "activo"
+                          }
+                        },
+                        "required": [
+                          "request_type"
+                        ]
+                      },
+                      "else": {
+                        "properties": {
+                          "pieces": false
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               {
@@ -320,12 +343,36 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "files": {
+                "$ref": "#/$defs/files"
               }
             },
             "required": [
               "delivery"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "delivery": {
+                      "required": [
+                        "commit"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "delivery"
+                  ]
+                },
+                "else": {
+                  "properties": {
+                    "files": false
+                  }
+                }
+              }
+            ]
           }
         }
       }
@@ -398,6 +445,34 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "return"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -420,6 +495,99 @@
     "text": {
       "type": "string",
       "minLength": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "pieceKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "pieces": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/pieceKey"
+          },
+          "description": {
+            "$ref": "#/$defs/text"
+          },
+          "format": {
+            "$ref": "#/$defs/text"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "path": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "sha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/text"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "piece": {
+            "$ref": "#/$defs/pieceKey"
+          },
+          "candidate": {
+            "type": "boolean"
+          }
+        },
+        "if": {
+          "properties": {
+            "candidate": {
+              "const": true
+            }
+          },
+          "required": [
+            "candidate"
+          ]
+        },
+        "then": {
+          "required": [
+            "piece"
+          ]
+        }
+      }
     }
   }
 }

@@ -11,7 +11,7 @@ import calendar
 import dataclasses
 import re
 import time
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 from gvsd import context, core, datarepo, ids, inbox, members as team, schemas
 from gvsd.datarepo import Snapshot, Write
@@ -166,10 +166,39 @@ EMAIL_HELP = ("set it with `git config --global user.email you@example.com` (gvs
 NO_EMAIL_HELP = f"this data repo has permissions (members/) and git gives no user.email: {EMAIL_HELP}"
 
 
-def _timeline(snapshot: Snapshot, at: str) -> Optional[team.Timeline]:
-    """Los permisos del Repo de datos si están activos en `at`; `None` si no (sin `members/`, o antes de la primera)."""
+def unreadable_members(snapshot: Snapshot) -> list:
+    """Las rutas bajo `members/` que la lectura no entendió (`snapshot.problems`): cualquiera puede ser un Miembro."""
+    return sorted(path for path, _ in snapshot.problems if path.startswith("members/"))
+
+
+def closed_reason(snapshot: Snapshot, timeline: team.Timeline) -> Optional[str]:
+    """Por qué los permisos están cerrados (LEV-2); `None` si están activos o si no hay nada bajo `members/`.
+
+    Cerrados: sin ninguna entrada válida (`timeline` inactivo) y con algo bajo `members/`: un archivo que no se pudo
+    leer, o un Miembro legible cuyas entradas descarta todas `replay` (p. ej. se borró a mano el del admin). Ese Repo
+    no está «sin Miembros»: nadie escribe con permiso, nadie ve nada y nadie se hace primer admin hasta arreglarlo.
+    """
+    if timeline.active:
+        return None
+    unread = unreadable_members(snapshot)
+    if unread:
+        return (f"{unread[0]} cannot be read, so this data repo may have members and permissions stay closed: "
+                f"fix or remove it by hand")
+    if snapshot.members:
+        path = team.path(min(snapshot.members))
+        return (f"{path} has no valid entry (its admin is missing), so this data repo has members and permissions "
+                f"stay closed: fix or remove it by hand")
+    return None
+
+
+def _timeline(snapshot: Snapshot, at: str) -> Tuple[Optional[team.Timeline], Optional[str]]:
+    """Los permisos del Repo de datos si están activos en `at` (si no, `None`: sin `members/`, o antes de la primera),
+    y el motivo por el que están cerrados (`closed_reason`).
+    """
     timeline = team.replay(snapshot.members.values())
-    return timeline if timeline.active and at >= timeline.since else None
+    if timeline.active:
+        return (timeline if at >= timeline.since else None), None
+    return None, closed_reason(snapshot, timeline)
 
 
 def authorize(snapshot: Snapshot, event: Mapping[str, Any], data: Optional[Mapping[str, Any]] = None,
@@ -191,9 +220,12 @@ def authorize(snapshot: Snapshot, event: Mapping[str, Any], data: Optional[Mappi
 def _member_perms(snapshot: Snapshot, email: EmailSource, at: str) -> Optional[team.Permissions]:
     """Los permisos de quien escribe en `at`; `None` si no hay permisos activos (y entonces no se pide el correo).
 
-    Activos: sin correo, `no_email`; un correo que no es Miembro, `not_permitted`.
+    Activos: sin correo, `no_email`; un correo que no es Miembro, `not_permitted`. Cerrados por un Miembro ilegible,
+    `not_permitted` con su ruta, para cualquiera.
     """
-    timeline = _timeline(snapshot, at)
+    timeline, closed = _timeline(snapshot, at)
+    if closed:
+        raise Refused(team.NOT_PERMITTED, closed)
     if timeline is None:
         return None
     who = email()
@@ -222,12 +254,24 @@ def authorize_repo(snapshot: Snapshot, repo: str, email: EmailSource, at: str, w
                                       f"that receives or sends on {repo}")
 
 
+def _subscribers(snapshot: Snapshot) -> Dict[str, list]:
+    """Origen -> los Repos dados de alta que están suscritos a sus Anuncios; se calcula una vez por lectura."""
+    by_origin: Dict[str, list] = {}
+    for repo, document in snapshot.repos.items():
+        for origin in dict.fromkeys(document.get("subscriptions", [])):
+            by_origin.setdefault(origin, []).append(repo)
+    return by_origin
+
+
 def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     """Lo que `email` puede ver (`members.can_see`): el estado con solo los eventos de sus mensajes.
 
-    Sin permisos activos, el mismo estado; activos y sin correo, `no_email`; un correo que no es Miembro no ve nada.
+    Sin permisos activos, el mismo estado; activos y sin correo, `no_email`; un correo que no es Miembro no ve nada,
+    ni nadie con los permisos cerrados por un Miembro ilegible (`_timeline`).
     """
-    timeline = _timeline(snapshot, at)
+    timeline, closed = _timeline(snapshot, at)
+    if closed:  # como quien no es Miembro: nada
+        return dataclasses.replace(snapshot, events=[])
     if timeline is None:
         return snapshot
     if not email:
@@ -235,8 +279,9 @@ def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     perms = timeline.at(email, at)
     visible = set()
     if perms is not None:
+        subscribers = _subscribers(snapshot)
         visible = {m.id for m in core.compute(snapshot.events).messages.values()
-                   if team.can_see(perms, m.channel, m.origin, m.to)}
+                   if team.can_see(perms, m.channel, m.origin, m.to, subscribers.get(m.origin, ()))}
     return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
 
 
@@ -268,6 +313,12 @@ def _after(instant: str) -> str:
     """El instante un milisegundo después."""
     seconds = calendar.timegm(time.strptime(instant[:19], "%Y-%m-%dT%H:%M:%S"))
     return ids.format_instant(seconds * 1000 + int(instant[20:23]) + 1)
+
+
+def _last_at(document: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """El `at` más tardío del historial de un Miembro; `None` si no hay."""
+    instants = [e["at"] for e in (document or {}).get("history", []) if isinstance(e, dict) and isinstance(e.get("at"), str)]
+    return max(instants) if instants else None
 
 
 def _owners(snapshot: Snapshot) -> list:
@@ -304,6 +355,11 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             if action != "add":
                 raise Refused("unknown_member", f"{target} is not a member: this data repo has no members yet; "
                                                 f"run `gvsd members add` first")
+            closed = closed_reason(snapshot, timeline)
+            if closed:
+                # Un Miembro ilegible o sin entrada válida puede ser (o venir de) el admin: si no, cualquiera se haría
+                # admin. Así, el primer admin solo lo da un Repo de datos sin nada bajo `members/`.
+                raise Refused(team.NOT_PERMITTED, closed)
             owners = _owners(snapshot)
             first = {"at": at, "by": author, "admin": True, "receives": [f"{o}/*" for o in owners],
                      "sends": [{"from": f"{a}/*", "to": f"{b}/*"} for a in owners for b in owners]}
@@ -311,6 +367,11 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
             at = _after(at)
             outcome["activated"] = True
         else:
+            # `replay` ordena por `at`: con el reloj de otro admin adelantado, el cambio no puede quedar antes de lo suyo
+            for who in (target, author):
+                last = _last_at(snapshot.members.get(who))
+                if last is not None and at <= last:
+                    at = _after(last)
             now_perms = timeline.at(author, at)
             if now_perms is None or not now_perms.admin:
                 raise Refused(team.NOT_PERMITTED, f"{author} is not an admin: only an admin changes the members")
@@ -322,8 +383,7 @@ def members_change(action: str, by: Optional[str], email: str, outcome: Dict[str
         # `activated`: el documento del autor recién creado es el vigente si el objetivo es él mismo.
         history = list(files[team.path(target)]["history"]) if team.path(target) in files else             list(current["history"]) if current else []
         existing = timeline.at(target, at) if timeline.active else (
-            team.Permissions(True, tuple(files[team.path(author)]["history"][0]["receives"]),
-                             tuple((x["from"], x["to"]) for x in files[team.path(author)]["history"][0]["sends"]))
+            team.Permissions(True, tuple(first["receives"]), tuple((x["from"], x["to"]) for x in first["sends"]))
             if target == author else None)
         if action == "add" and existing is not None:
             if outcome["activated"]:
@@ -439,6 +499,28 @@ def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
     return code
 
 
+def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Message]) -> str:
+    """Qué pieza o archivo hace que el núcleo ignore un `created` o un `deliver` con `bad_content`."""
+    data = event["data"]
+    pieces = data.get("pieces") or ()
+    repeated = core._first_repeated(p["key"] for p in pieces)
+    if repeated is not None:
+        return f"the piece key {repeated!r} is repeated"
+    files = data.get("files") or ()
+    for item in files:
+        if not core._is_relative_path(item["path"]):
+            return (f"the file path {item['path']!r} must be relative to the root of the destination, with / and no "
+                    f"empty, . or .. segments")
+    repeated = core._first_repeated(item["path"] for item in files)
+    if repeated is not None:
+        return f"the file path {repeated!r} is repeated"
+    keys = {p["key"] for p in message.pieces} if message is not None else set()
+    for item in files:
+        if "piece" in item and item["piece"] not in keys:
+            return f"the file {item['path']!r} is for the piece {item['piece']!r}, which the request does not have"
+    return "the content of the event is not valid"
+
+
 def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before: Optional[core.Message],
            short: str) -> core.Result:
     """Aplica `event` con el núcleo sobre el estado del intento; si lo ignoraría, `not_allowed` con su motivo.
@@ -451,7 +533,10 @@ def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before
     known = {ignored.event for ignored in core.compute(snapshot.events, published).ignored}
     for ignored in after.ignored:
         if ignored.event == event["id"]:
-            reason = _explain(ignored.code, event["event"], before, event["repo"]) if before else ignored.text
+            if ignored.code == core.BAD_CONTENT:
+                reason = _explain_bad_content(event, before)
+            else:
+                reason = _explain(ignored.code, event["event"], before, event["repo"]) if before else ignored.text
             raise NotAllowed(f"{event['event']} on {short} is not allowed ({ignored.code}): {reason}", ignored.code)
         if ignored.event not in known:
             raise NotAllowed(f"{event['event']} on {short} is not allowed (clock): it would make the event "
@@ -462,7 +547,8 @@ def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before
 
 def create(acting: str, channel: str, to: str, title: str, body: Optional[str], request_type: Optional[str],
            wait: Optional[str], actor: Dict[str, str], outcome: Dict[str, Any], *,
-           versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
+           versions: Versions = no_versions, now: Clock = ids.now_instant,
+           pieces: Optional[Sequence[Mapping[str, Any]]] = None) -> Op:
     """`send` (`channel` `request`) y `notify` (`notice`): el `created` de un mensaje nuevo.
 
     El Origen (`acting`) y el Destino (`to`) tienen que estar dados de alta, y ser distintos; `wait` es `repo@versión`.
@@ -483,6 +569,8 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
             data["body"] = body
         if wait is not None:
             data["wait"] = _wait(wait, snapshot)
+        if pieces is not None:
+            data["pieces"] = [dict(piece) for piece in pieces]
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
         authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)
@@ -494,10 +582,30 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
     return op
 
 
+def _check_pieces(found: core.Message, short: str, piece_keys: Mapping[str, str], without: Sequence[str]) -> None:
+    """Las Piezas de una Entrega con archivos, sin git: claves que la Petición no tiene y Piezas sin archivo."""
+    keys = [piece["key"] for piece in found.pieces]
+    for key, path in piece_keys.items():
+        if key not in keys:
+            raise NotAllowed(f"deliver on {short} is not allowed ({core.BAD_CONTENT}): the file {path!r} is for the "
+                             f"piece {key!r}, which the request does not have", core.BAD_CONTENT)
+    for key in without:
+        if key not in keys:
+            raise GvsdError("usage", f"--without {key}: the request {short} has no piece with that key")
+        if key in piece_keys:
+            raise GvsdError("usage", f"--without {key}: the piece {key} also has a file in this delivery")
+    missing = [key for key in keys if key not in piece_keys and key not in without]
+    if missing:
+        raise GvsdError("missing_piece", f"the delivery has no file for the pieces {', '.join(missing)}: give them "
+                                         f"with --piece or --candidate, or deliver without them with --without <key>")
+
+
 def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outcome: Dict[str, Any], *,
                reason: Optional[str] = None, text: Optional[str] = None, wait: Optional[str] = None,
                delivery: Optional[Mapping[str, str]] = None, confirm: Optional[Confirm] = None,
-               versions: Versions = no_versions, now: Clock = ids.now_instant) -> Op:
+               versions: Versions = no_versions, now: Clock = ids.now_instant,
+               piece_keys: Optional[Mapping[str, str]] = None, without: Sequence[str] = (),
+               files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None) -> Op:
     """`ack`, `accept`, `reject`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero, corto o sufijo).
 
     El Repo que actúa tiene que estar dado de alta. No hay tabla de transiciones aquí: el evento se aplica con el
@@ -506,6 +614,11 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
     `deliver` lleva `delivery` (`{"commit"|"version"|"file": ...}`). Si hay `confirm(repo, snapshot)`, se llama solo
     cuando el núcleo ya aceptó la transición (así una Entrega que no vale no toca git) y devuelve la Entrega que se
     escribe, ya comprobada; con `commit`, el valor de `delivery` es solo provisional.
+
+    Con `files` (los archivos de la Entrega, ya leídos del commit que `confirm` comprueba), `piece_keys` (clave de
+    cada Pieza con archivos, con la ruta con que se dio) y `without` (Piezas que se entregan sin archivo): tras el
+    núcleo, y antes de git, se comprueban las Piezas (`not_allowed`, `usage`, `missing_piece`); al final, el núcleo
+    valida el evento con sus archivos antes de escribir.
     """
     event_id = ids.new_ulid()
 
@@ -525,8 +638,13 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         event = _event(event_id, found.id, kind, now(), repo, actor, data)
         authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         result = _check(snapshot, event, versions, found, short)
+        if kind == "deliver" and files is not None:
+            _check_pieces(found, short, piece_keys or {}, without)
         if kind == "deliver" and confirm is not None:
             data["delivery"] = dict(confirm(repo, snapshot))
+        if kind == "deliver" and files is not None:
+            data["files"] = [dict(item) for item in files()]
+            result = _check(snapshot, event, versions, found, short)
         outcome.update(message=found.id, short=short, event=kind, event_id=event_id, channel=found.channel,
                        to=found.to, status=result.messages[found.id].effective_status)
         detail = f" for {data['wait']['repo']}@{data['wait']['version']}" if kind == "wait" else ""
@@ -582,15 +700,26 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         at = now()
         snapshot, before = compute_visible(snapshot, actor.get("email"), at, published)  # solo se acusa lo que se ve
         document = inbox.build_inbox(before, repo, at)
-        pending = [item for item in document["items"] if item["action"] == "ack"]
+        events = []
+        pending = []
+        if any(item["action"] == "ack" for item in document["items"]):
+            _registered(repo, snapshot)  # antes de autorizar: el orden de errores no cambia
+        for item in document["items"]:
+            if item["action"] != "ack":
+                continue
+            event = _event(chosen.get(item["id"]) or ids.new_ulid(), item["id"], "ack", at, repo, actor, {})
+            found = before.messages[item["id"]]
+            try:
+                authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
+            except Refused as refused:
+                if refused.code != team.NOT_PERMITTED:
+                    raise
+                continue  # lo ve (p. ej. por `sends`) pero no puede acusarlo: se salta
+            chosen[item["id"]] = event["id"]
+            pending.append(item)
+            events.append(event)
         if not pending:
             raise Unchanged(f"nothing to acknowledge in the inbox of {repo}", document)
-        _registered(repo, snapshot)
-        events = [_event(chosen.setdefault(item["id"], ids.new_ulid()), item["id"], "ack", at, repo, actor, {})
-                  for item in pending]
-        for event in events:
-            found = before.messages[event["message"]]
-            authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
         after = core.compute([*snapshot.events, *events], before.published)
         known = {ignored.event for ignored in before.ignored}
         new = {event["id"] for event in events}

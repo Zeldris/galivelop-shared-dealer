@@ -4,6 +4,7 @@ from pathlib import Path
 
 from gvsd import core, ids, members, ops, schemas
 from gvsd.datarepo import Snapshot
+from gvsd.errors import Refused
 from tests.test_core import DEST, MSG, ORIGIN, OTHER, at, created, ev
 
 ADMIN = "ana@example.org"
@@ -143,6 +144,56 @@ class Audit(unittest.TestCase):
         self.assertEqual(codes(members.audit(docs, [])), [(members.NOT_ADMIN, "members/eve__at__example.com.json")])
 
 
+
+class UnreadableMembersCloseThePermissions(unittest.TestCase):
+    """LEV-2: un documento bajo `members/` que no se pudo leer no deja el Repo «sin Miembros»."""
+
+    NOW = at(5)
+
+    def snapshot(self, people, problems):
+        events = [created(1)]
+        return Snapshot(events, {ORIGIN: {}, DEST: {}}, people, problems, None, False, None)
+
+    def admin(self):
+        return {ADMIN: member(ADMIN, entry(T0, ADMIN, True, ["zeldris/*"], [("zeldris/*", "zeldris/*")]))}
+
+    def assert_closed(self, snapshot, path):
+        event = signed(created(5), ADMIN)
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, event)
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn(f"{path} cannot be read", caught.exception.message)
+        with self.assertRaises(Refused) as caught:
+            ops.authorize_repo(snapshot, ORIGIN, lambda: None, self.NOW, "register or rename")
+        self.assertIn(f"{path} cannot be read", caught.exception.message)
+        # Lectura: como quien no es Miembro, nada (y sin pedir el correo).
+        self.assertEqual(ops.restrict(snapshot, None, self.NOW).events, [])
+        self.assertEqual(ops.restrict(snapshot, ADMIN, self.NOW).events, [])
+
+    def test_only_an_unreadable_member(self):
+        path = members.path("adm@example.org")
+        self.assert_closed(self.snapshot({}, [(path, "invalid")]), path)
+
+    def test_an_unknown_file_under_members(self):
+        self.assert_closed(self.snapshot({}, [("members/notes.txt", "unknown_file")]), "members/notes.txt")
+
+    def test_without_members_nothing_is_closed(self):
+        snapshot = self.snapshot({}, [("repos/x.json", "invalid")])
+        ops.authorize(snapshot, signed(created(5), ADMIN))
+        self.assertIs(ops.restrict(snapshot, None, self.NOW), snapshot)
+
+    def test_a_readable_admin_still_works_and_the_unreadable_one_is_no_member(self):
+        other = members.path(GUEST)
+        snapshot = self.snapshot(self.admin(), [(other, "bad_json")])
+        ops.authorize(snapshot, signed(created(5), ADMIN))
+        ops.authorize_repo(snapshot, ORIGIN, lambda: ADMIN, self.NOW, "register or rename")
+        self.assertEqual(len(ops.restrict(snapshot, ADMIN, self.NOW).events), 1)
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, signed(created(5), GUEST))
+        self.assertIn(f"{GUEST} is not a member", caught.exception.message)
+        self.assertEqual(ops.restrict(snapshot, GUEST, self.NOW).events, [])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -201,3 +252,81 @@ class HiddenAnnouncement(unittest.TestCase):
         seen, result = ops.compute_visible(snapshot, "ext@example.org", at_)
         self.assertNotIn("01J00000000000000000000001", result.messages)  # el Anuncio sigue oculto
         self.assertEqual(result.messages[mid].effective_status, everyone)
+
+
+class ChangeAfterAhead(unittest.TestCase):
+    """`replay` ordena por `at`: un cambio nuevo no puede quedar antes de lo que ya hay con un reloj atrasado."""
+
+    def test_a_change_goes_after_the_last_entry_of_the_target_and_the_author(self):
+        ahead = "2026-12-20T00:00:00.000Z"
+        adm = member("adm@example.org", entry(T0, "adm@example.org", True, ["acme/*"]))
+        other = member("other@example.org", entry(T1, "adm@example.org", True, ["acme/*"]),
+                       entry(ahead, "adm@example.org", True, ["acme/*"]))
+        snapshot = Snapshot([], {}, {"adm@example.org": adm, "other@example.org": other}, [], None, False, None)
+        outcome = {}
+        write = ops.members_change("set", "adm@example.org", "other@example.org", outcome, receives=["acme/x"],
+                                   now=lambda: T2)(snapshot)
+        history = write.files[members.path("other@example.org")]["history"]
+        self.assertEqual(history[-1]["at"], "2026-12-20T00:00:00.001Z", "the new entry must come 1 ms after the last")
+        self.assertEqual(members.replay([adm, write.files[members.path("other@example.org")]])
+                         .at("other@example.org", "2026-12-20T00:00:00.001Z").receives, ("acme/x",))
+
+
+class AnnouncementsFollowTheSubscriber(unittest.TestCase):
+    """Un Anuncio lo ve quien recibe en un Repo suscrito al Origen, no quien recibe en el Origen."""
+
+    def setUp(self):
+        act = {"kind": "agent", "via": "cli", "email": "adm@example.org"}
+        self.events = [ops._event(ids.new_ulid(), "01J00000000000000000000001", "created", "2026-12-13T10:00:00.000Z",
+                                  "acme/c", act, {"channel": "announcement", "title": "v1", "version": "1.0"})]
+        self.adm = member("adm@example.org", entry("2026-12-13T09:00:00.000Z", "adm@example.org", True, ["acme/*"]))
+
+    def seen_by(self, receives, subscriptions):
+        ext = member("ext@example.org", entry("2026-12-13T09:00:01.000Z", "adm@example.org", False, receives))
+        repos = {"acme/gart": {"kind": "gvsd.repo/1", "repo": "acme/gart", "subscriptions": subscriptions}}
+        snapshot = Snapshot(self.events, repos, {"adm@example.org": self.adm, "ext@example.org": ext}, [], None,
+                            False, None)
+        return bool(ops.restrict(snapshot, "ext@example.org", "2026-12-13T11:00:00.000Z").events)
+
+    def test_a_member_receiving_in_a_subscribed_repo_sees_it(self):
+        self.assertTrue(self.seen_by(["acme/gart"], ["acme/c"]), "gart is subscribed to acme/c")
+
+    def test_receiving_in_the_origin_or_in_an_unsubscribed_repo_does_not(self):
+        self.assertFalse(self.seen_by(["acme/c"], []), "receiving in the origin is not subscribing")
+        self.assertFalse(self.seen_by(["acme/gart"], []), "gart is not subscribed")
+
+
+class FirstAddWithAMemberWithoutValidEntries(unittest.TestCase):
+    """LEV-2: un Miembro legible cuyas entradas descarta todas `replay` (se borró a mano el archivo del admin) no deja
+    el Repo «sin Miembros»: ni él ni nadie se hace primer admin, ni escribe, ni ve nada."""
+
+    def snapshot(self):
+        orphan = entry(T0, ADMIN, False, ["zeldris/*"])  # la dio un admin cuyo archivo ya no está
+        return Snapshot([created(1)], {ORIGIN: {}, DEST: {}}, {GUEST: member(GUEST, orphan)}, [], None, False, None)
+
+    def test_nobody_becomes_the_first_admin(self):
+        for author in (GUEST, "eve@example.org"):
+            with self.assertRaises(Refused) as caught:
+                ops.members_change("add", author, "eve@example.org", {},
+                                   now=lambda: "2026-12-13T10:00:00.000Z")(self.snapshot())
+            self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+            self.assertIn(f"{members.path(GUEST)} has no valid entry", caught.exception.message)
+
+    def test_writes_are_refused_and_reads_show_nothing(self):
+        snapshot = self.snapshot()
+        with self.assertRaises(Refused) as caught:
+            ops.authorize(snapshot, signed(created(5), "eve@example.org"))
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn(f"{members.path(GUEST)} has no valid entry", caught.exception.message)
+        self.assertEqual(ops.restrict(snapshot, None, at(5)).events, [])
+
+
+class FirstAddWithAnUnreadableMember(unittest.TestCase):
+    def test_an_unreadable_member_is_not_taken_for_no_members(self):
+        # El único admin, con una fecha que no existe, sale de `snapshot.members`: el Repo no está «sin Miembros».
+        snapshot = Snapshot([], {"acme/x": {}}, {}, [(members.path("adm@example.org"), "invalid")], None, False, None)
+        with self.assertRaises(Refused) as caught:
+            ops.members_change("add", "eve@example.org", "eve@example.org", {},
+                               now=lambda: "2026-12-13T10:00:00.000Z")(snapshot)
+        self.assertEqual(caught.exception.code, members.NOT_PERMITTED)
+        self.assertIn("cannot be read", caught.exception.message)

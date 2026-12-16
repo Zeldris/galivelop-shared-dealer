@@ -73,8 +73,22 @@ La decisión de la persona de que el Destino hará lo pedido. Su contraria es el
 _Avoid_: aprobación, conformidad
 
 **Entrega**:
-Lo que el Destino da para satisfacer una Petición: un commit, una versión o un archivo.
+Lo que el Destino da para satisfacer una Petición: un commit, con o sin la lista de sus archivos, una versión o un
+archivo.
 _Avoid_: respuesta, resolución, fix
+
+**Devolución**:
+La decisión del Origen de que una Entrega no vale, con su motivo; la Petición vuelve a estar aceptada. No es el
+**Rechazo**, que es del Destino y antes de aceptar.
+_Avoid_: reapertura, rechazo de la Entrega
+
+**Pieza**:
+Cada una de las cosas que pide una Petición de activos: una imagen, un icono, una voz.
+_Avoid_: asset, elemento, fila
+
+**Candidata**:
+Archivo entregado que es una de varias opciones para la misma Pieza; elige el Origen.
+_Avoid_: variante, alternativa, propuesta
 
 **Espera de versión**:
 Condición de una Petición que se cumple cuando un Repo publica una versión igual o superior a la indicada.

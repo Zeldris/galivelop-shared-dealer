@@ -83,7 +83,9 @@ pub const HIDE_CLOSED: &str = "Ocultar los cerrados";
 // The detail.
 pub const BODY: &str = "Cuerpo";
 pub const NO_BODY: &str = "Sin cuerpo";
+pub const PIECES: &str = "Piezas";
 pub const DELIVERY: &str = "Entrega";
+pub const RETURNS: &str = "Devoluciones";
 pub const WAIT: &str = "Espera de versión";
 pub const THREAD: &str = "Hilo";
 pub const NO_THREAD: &str = "Sin mensajes en el Hilo";
@@ -139,6 +141,81 @@ pub fn delivery(commit: Option<&str>, version: Option<&str>, file: Option<&str>)
         .filter_map(|(name, value)| value.map(|value| format!("{name} {value}")))
         .collect();
     parts.join(" · ")
+}
+
+/// A Pieza: its key and what it is.
+pub fn piece(key: &str, description: &str) -> String {
+    format!("{key} · {description}")
+}
+
+/// What a Pieza says of its look: format, measures and path, each only if it has it. `None` when it has none.
+pub fn piece_details(
+    format: Option<&str>,
+    width: Option<u64>,
+    height: Option<u64>,
+    path: Option<&str>,
+) -> Option<String> {
+    let measures = match (width, height) {
+        (Some(width), Some(height)) => Some(format!("{width} × {height} px")),
+        (Some(width), None) => Some(format!("ancho {width} px")),
+        (None, Some(height)) => Some(format!("alto {height} px")),
+        (None, None) => None,
+    };
+    let parts: Vec<String> = [
+        format.map(|format| format!("formato {format}")),
+        measures,
+        path.map(|path| format!("ruta {path}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// How many files the current Entrega has.
+pub fn files_count(count: usize) -> String {
+    match count {
+        1 => "1 archivo".to_owned(),
+        count => format!("{count} archivos"),
+    }
+}
+
+/// A size in bytes in readable units (1 KB = 1024 B), with a decimal comma and no decimal when it is whole.
+pub fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1024.;
+    let mut unit = 0;
+    // Rounded to a tenth, 1023,96 KB is 1024 KB: it has to read as the next unit.
+    while (value * 10.).round() >= 10240. && unit + 1 < UNITS.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    let tenths = (value * 10.).round() as u64;
+    if tenths.is_multiple_of(10) {
+        format!("{} {}", tenths / 10, UNITS[unit])
+    } else {
+        format!("{},{} {}", tenths / 10, tenths % 10, UNITS[unit])
+    }
+}
+
+/// What a file of the Entrega says under its path: size, its Pieza and whether it is a Candidata.
+pub fn file_details(bytes: u64, piece: Option<&str>, candidate: bool) -> String {
+    let mut text = size(bytes);
+    if let Some(piece) = piece {
+        text.push_str(&format!(" · Pieza {piece}"));
+    }
+    if candidate {
+        text.push_str(" · Candidata");
+    }
+    text
+}
+
+/// Who gave an Entrega back and when, like the head of a reply of the Hilo.
+pub fn giving_back(repo: &str, actor: &str, at: &str) -> String {
+    format!("{repo} · {actor} · {at}")
 }
 
 pub fn wait(repo: &str, version: &str, met: bool) -> String {
@@ -423,5 +500,65 @@ mod actor_tests {
             "ana@example.org · human (cli)"
         );
         assert_eq!(actor("agent", "gvsd-app", None), "agent (gvsd-app)");
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::{file_details, files_count, piece_details, size};
+
+    #[test]
+    fn a_size_reads_in_the_unit_that_fits() {
+        for (bytes, shown) in [
+            (0, "0 B"),
+            (1023, "1023 B"),
+            (1024, "1 KB"),
+            (1536, "1,5 KB"),
+            (2048, "2 KB"),
+            (1_048_575, "1 MB"),
+            (5 * 1024 * 1024, "5 MB"),
+            (3 * 1024 * 1024 * 1024 + 512 * 1024 * 1024, "3,5 GB"),
+            (9_007_199_254_740_991, "8192 TB"),
+        ] {
+            assert_eq!(size(bytes), shown, "{bytes}");
+        }
+    }
+
+    #[test]
+    fn a_file_says_its_pieza_and_whether_it_is_a_candidata() {
+        assert_eq!(file_details(6, None, false), "6 B");
+        assert_eq!(file_details(6, Some("73"), false), "6 B · Pieza 73");
+        assert_eq!(
+            file_details(2048, Some("74"), true),
+            "2 KB · Pieza 74 · Candidata"
+        );
+    }
+
+    #[test]
+    fn the_files_are_counted_in_singular_and_plural() {
+        assert_eq!(files_count(1), "1 archivo");
+        assert_eq!(files_count(2), "2 archivos");
+        assert_eq!(files_count(93), "93 archivos");
+    }
+
+    #[test]
+    fn a_pieza_shows_only_what_it_has() {
+        assert_eq!(piece_details(None, None, None, None), None);
+        assert_eq!(
+            piece_details(Some("png"), Some(512), Some(512), Some("a/b.png")).as_deref(),
+            Some("formato png · 512 × 512 px · ruta a/b.png")
+        );
+        assert_eq!(
+            piece_details(None, Some(1920), None, None).as_deref(),
+            Some("ancho 1920 px")
+        );
+        assert_eq!(
+            piece_details(None, None, Some(600), None).as_deref(),
+            Some("alto 600 px")
+        );
+        assert_eq!(
+            piece_details(None, None, None, Some("x")).as_deref(),
+            Some("ruta x")
+        );
     }
 }

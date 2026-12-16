@@ -23,6 +23,7 @@ NOT_PERSON = "not_person"
 WAITING = "waiting"
 INVALID_TRANSITION = "invalid_transition"
 DUPLICATE_ID = "duplicate_id"
+BAD_CONTENT = "bad_content"  # lo que el esquema no puede decir: clave o ruta repetida, `piece` que la Petición no tiene
 
 _VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
 
@@ -31,7 +32,7 @@ FINAL_REQUEST = frozenset({"closed", "rejected", "withdrawn"})
 FINAL_NOTICE = frozenset({"seen", "withdrawn"})
 
 _CHANNEL_EVENTS = {
-    "request": frozenset({"ack", "accept", "reject", "deliver", "close", "withdraw", "reply", "wait"}),
+    "request": frozenset({"ack", "accept", "reject", "deliver", "return", "close", "withdraw", "reply", "wait"}),
     "notice": frozenset({"ack", "withdraw"}),
     "announcement": frozenset(),
 }
@@ -41,6 +42,7 @@ _REQUEST_TABLE = {
     "accept": (frozenset({"seen"}), "accepted", "destination", True),
     "reject": (frozenset({"seen"}), "rejected", "destination", True),
     "deliver": (frozenset({"accepted"}), "delivered", "destination", False),
+    "return": (frozenset({"delivered"}), "accepted", "origin", False),
     "close": (frozenset({"delivered"}), "closed", "origin", False),
     "withdraw": (None, "withdrawn", "origin", False),
     "wait": (frozenset({"open"}), None, "origin", False),
@@ -107,6 +109,15 @@ class Reply:
     text: str
 
 
+@dataclass(frozen=True)
+class Return:
+    """Una Devolución: el Origen devolvió la Entrega con un motivo."""
+    repo: str
+    actor: str
+    at: str
+    reason: str
+
+
 @dataclass
 class Message:
     id: str
@@ -124,6 +135,9 @@ class Message:
     waiting: bool = False  # calculado al final: hay una Espera sin cumplir
     replies: List[Reply] = field(default_factory=list)
     last_by: Optional[str] = None  # el Repo del último evento aplicado (`created`, respuesta o transición)
+    pieces: List[Dict[str, Any]] = field(default_factory=list)  # las Piezas de la Petición `activo`
+    files: List[Dict[str, Any]] = field(default_factory=list)  # los archivos de la Entrega vigente
+    returns: List[Return] = field(default_factory=list)
 
     @property
     def effective_status(self) -> Optional[str]:
@@ -199,10 +213,15 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         if msg is not None:
             return REPEATED_CREATED, "el mensaje ya tiene un `created`"
         channel = data["channel"]
+        pieces = [dict(p) for p in data.get("pieces", ())]
+        repeated = _first_repeated(p["key"] for p in pieces)
+        if repeated is not None:
+            return BAD_CONTENT, f"la clave de Pieza {repeated!r} está repetida"
         msg = Message(
             id=ev["message"], channel=channel, request_type=data.get("request_type"), origin=repo,
             to=data.get("to"), title=data["title"], status=PUBLISHED if channel == "announcement" else "open",
-            created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo)
+            created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo,
+            pieces=pieces)
         result.messages[msg.id] = msg
         if channel == "announcement":
             announced = normalize_published(data["version"])
@@ -232,11 +251,45 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         return WAITING, "la Petición espera una versión: el Destino aún no puede dar Acuse"
     if sources is not None and msg.status not in sources:
         return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
+    files = [dict(f) for f in data.get("files", ())] if kind == "deliver" else []
+    if kind == "deliver":
+        for f in files:
+            if not _is_relative_path(f["path"]):
+                return BAD_CONTENT, f"la ruta {f['path']!r} no es relativa a la raíz del Destino"
+        repeated = _first_repeated(f["path"] for f in files)
+        if repeated is not None:
+            return BAD_CONTENT, f"la ruta {repeated!r} está repetida entre los archivos"
+        keys = {p["key"] for p in msg.pieces}
+        for f in files:
+            if "piece" in f and f["piece"] not in keys:
+                return BAD_CONTENT, f"el archivo {f['path']!r} es de la Pieza {f['piece']!r}, que la Petición no tiene"
     if kind == "wait":
         msg.wait = dict(data["wait"])
     elif kind == "deliver":
         msg.delivery = dict(data["delivery"])
+        msg.files = files
+    elif kind == "return":
+        msg.returns.append(Return(repo, ev["actor"]["kind"], ev["at"], data["reason"]))
+        msg.delivery, msg.files = None, []
     if target is not None:
         msg.status = target
     msg.updated, msg.last_by = ev["at"], repo
+    return None
+
+
+def _is_relative_path(path: str) -> bool:
+    """Ruta de archivo de una Entrega: relativa, con `/`, sin segmentos vacíos, `.` ni `..`, sin unidad de Windows."""
+    if not path or path.startswith("/") or "\\" in path:
+        return False
+    if len(path) >= 2 and path[1] == ":" and path[0].isalpha():
+        return False
+    return all(seg not in ("", ".", "..") for seg in path.split("/"))
+
+
+def _first_repeated(values: Iterable[str]) -> Optional[str]:
+    seen = set()
+    for value in values:
+        if value in seen:
+            return value
+        seen.add(value)
     return None

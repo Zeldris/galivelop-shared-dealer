@@ -23,8 +23,9 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
 - Cada documento declara su tipo en el campo `kind` (`"kind": "gvsd.event/1"`), como en gart.
 - Se validan con el validador de gart **vendorizado** con `gart vendor` (copia de solo lectura con su `VENDOR.json` y
   su test de sha256; ADR 0002 y 0014 de gart), no con uno propio. La copia va en `gart/`, en la raíz, porque
-  gart se importa a sí mismo como `gart`. El alta del namespace `gvsd` en gart es una Petición
-  de H4; hasta entonces los esquemas viven aquí.
+  gart se importa a sí mismo como `gart`. El namespace `gvsd` está dado de alta en gart
+  (P-d0qbrn) y los esquemas se cargan con `Registry(<carpeta>, owner="gvsd")`: un esquema de otro namespace en la
+  carpeta es un error.
 
 ## Identificadores (por defecto)
 
@@ -49,14 +50,21 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 
 | `event` | Canal | `data` |
 |---|---|---|
-| `created` | todos | `channel` (`request`, `notice`, `announcement`), `to` (Destino; no en Anuncio), `title`, `body` (opcional); en Petición `request_type` (Tipo de petición) y `wait` (opcional); en Anuncio `version` |
+| `created` | todos | `channel` (`request`, `notice`, `announcement`), `to` (Destino; no en Anuncio), `title`, `body` (opcional); en Petición `request_type` (Tipo de petición), `wait` (opcional) y, solo con `request_type` `activo`, `pieces` (Piezas); en Anuncio `version` |
 | `ack` | Petición, Aviso | — |
 | `accept`, `reject` | Petición | `reason` (opcional) |
-| `deliver` | Petición | `delivery`: un objeto con una sola clave, `{"commit": "<sha>"}`, `{"version": "0.4"}` o `{"file": "<ruta>"}` |
+| `deliver` | Petición | `delivery`: un objeto con una sola clave, `{"commit": "<sha>"}`, `{"version": "0.4"}` o `{"file": "<ruta>"}`; `files` (opcional, solo con `delivery.commit`): los archivos entregados |
+| `return` | Petición | `reason` (obligatorio): la Devolución |
 | `close`, `withdraw` | Petición (`withdraw` también Aviso) | `reason` (opcional) |
 | `reply` | Petición | `text` (mensaje del Hilo) |
 | `wait` | Petición | `wait` (pone o cambia la Espera de versión) |
 
+- **Piezas** (`pieces`, v0.5): de 1 a 1000 objetos `{"key", "description", "format"?, "width"?, "height"?, "path"?}`;
+  `key` cumple `^[a-z0-9][a-z0-9._-]{0,63}$`; `width` y `height` son enteros ≥ 1. **Archivos** (`files`): de 1 a 1000
+  objetos `{"path", "size", "sha256", "piece"?, "candidate"?}`; `size` entero de 0 a 9007199254740991 (`width` y `height`, de 1 a lo mismo), `sha256` en 64 hexadecimales
+  minúsculos, `piece` con el patrón de `key`, y `candidate: true` solo con `piece`. Lo que el esquema no puede
+  decir (clave de Pieza o ruta repetida, un `piece` que la Petición no tiene, una ruta de archivo absoluta, con unidad de Windows, con `\\` o con segmentos vacíos, `.` o `..`; la `path` de una Pieza es solo informativa y no se comprueba) lo comprueba el núcleo: el evento se
+  ignora con `bad_content`. Que cada Pieza tenga archivo (`missing_piece`) no lo comprueba el núcleo, sino la CLI.
 - **Tipo de petición** (`request_type`): `contrato`, `version`, `integracion`, `activo`, `alta`, `otro` (lista del DDD).
 - **Espera de versión** (`wait`): `{"repo": "owner/nombre", "version": "0.4"}`; se cumple cuando ese Repo ha publicado
   una versión ≥ la indicada. Las versiones se comparan por sus números (`0.4` = `0.4.0` < `0.4.1` < `0.10`), sin
@@ -77,6 +85,7 @@ cumple.
 | `accept` | `seen` | `accepted` | Destino, `person` |
 | `reject` | `seen` | `rejected` | Destino, `person` |
 | `deliver` | `accepted` | `delivered` | Destino, cualquiera |
+| `return` | `delivered` | `accepted` | Origen, cualquiera |
 | `close` | `delivered` | `closed` | Origen, cualquiera |
 | `withdraw` | cualquiera no final | `withdrawn` | Origen, cualquiera |
 | `reply` | cualquiera no final | (igual) | Origen o Destino |
@@ -84,6 +93,10 @@ cumple.
 
 - **(por defecto)** Mientras está en `waiting`, el Destino no puede dar Acuse: el Origen todavía no necesita que lo
   vea. Al cumplirse la Espera, vuelve a `open` sin ningún evento.
+- **Devolución (v0.5):** `return` deja la Petición en `accepted`, apunta `{repo, actor, at, reason}` en `returns` y
+  borra la Entrega vigente y sus archivos (`delivery` y `files` vacíos); el evento queda en el historial. Un `deliver`
+  posterior pone los dos de nuevo, y uno sin `files` deja los archivos vacíos. Tras ella, el Destino vuelve a ver la
+  Petición con `action: deliver` y el Origen no tiene acción pendiente. Un evento ignorado no toca el mensaje.
 - La Entrega de tipo `commit` se comprueba contra el remoto antes de escribir el evento (es de la CLI, H3); el núcleo
   solo guarda lo que llegó.
 
@@ -104,7 +117,7 @@ cumple.
 - **(por defecto)** Un segundo evento con el mismo `id` que otro ya leído se ignora (`duplicate_id`).
 - **(por defecto)** Las comprobaciones van en este orden, y el motivo es el de la primera que falla: Canal permitido
   (`channel_not_allowed`), estado final (`after_final`), Repo del papel (`wrong_repo`), actor `person`
-  (`not_person`), en espera (`waiting`), transición (`invalid_transition`). Así, el `ack` del Origen da `wrong_repo`
+  (`not_person`), en espera (`waiting`), transición (`invalid_transition`), contenido (`bad_content`). Así, el `ack` del Origen da `wrong_repo`
   y el del Destino en espera, `waiting`; un `reply` de un tercero, `wrong_repo`; un `reply` en un Aviso o cualquier
   evento tras el `created` de un Anuncio, `channel_not_allowed`; un `wait` fuera de `open`, `invalid_transition`.
 - **(por defecto)** La espera se evalúa al aplicar cada evento con los Anuncios ya aplicados en orden `(at, id)` y las

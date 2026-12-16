@@ -5,8 +5,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 ## Pendiente
 
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
-- H3 B1 (leve): `datarepo._clear_locks` hace `unlink()` sin `missing_ok`: un candado de git que desaparece entre el glob y el borrado aborta la orden con `git`.
-- H3 B1 (leve, privacidad): un `url.<x>.pushInsteadOf` puede mandar el push del Repo de datos a otro owner sin que lo vea la comprobación (`git ls-remote --get-url` no lo aplica); resolver la URL de push del `origin` del clon (`git remote get-url --push`).
 - H3 B2+B3 (leve): `deliver --file` ignora el fallo de `git remote set-head origin --auto` (acaba en `not_pushed` aunque el archivo esté subido), no refresca un `origin/HEAD` viejo (rama por defecto renombrada) y `cat-file -e` acepta un directorio; resolver la rama con `ls-remote --symref origin HEAD` y exigir `blob`.
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
 - H5 (leve): la caché de Rust del CI (`rust-cache` en `.github/workflows/check.yml`) se calcula con el rustc del runner: falta un paso con la toolchain fijada antes de ella. Archivo del flujo: se pide a la persona o al flujo, no se toca aquí.
@@ -29,7 +27,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - CLI-1 (observación): `deliver --commit` o `--file` sin `--repo` y fuera de un checkout sigue diciendo «pass --repo» (`acting_reference` en `gvsd/cli.py`).
 - APP-2 (Windows): sin probar en Windows real los lanzadores `.cmd`/`sh` ni la comprobación de sus destinos (rutas con `%LOCALAPPDATA%` y `ñ`). Lo prueba la persona en un PC con Windows y el instalador NSIS. Igual la ruta completa de `gvsd` que da `setup::from_path` (APP-1): en Linux solo se prueba la función pura.
 - APP-1 (leve, ya estaba): `tools/start.sh --update` toma la última ejecución en verde aunque su artefacto haya caducado (30 días); `gh run download` falla y no prueba otra.
-- H6 bloque 1 (leve): `temp()` de `gvsd-setup/tests/setup.rs` usa `/tmp/gvsd-setup-<pid>-<name>` predecible, con `remove_dir_all` y scripts ejecutables dentro; `CARGO_TARGET_TMPDIR` o carpeta única 700.
 - H6 bloque 1 (leve): la sonda de `python.rs` con Python 2 imprime una tupla, `parse` la rechaza y sale `NotFound` en vez de `TooOld` (la Preparación dice «instala» y no «actualiza»); sonda con `sys.stdout.write('%s %d.%d %s\n' % …)`.
 - H6 bloque 1 (leve): `tools/shot.sh`, el `trap` solo borra `$tmp`: si spectacle falla o la ventana no aparece en 120 s, la app lanzada con setsid queda abierta; `close_app` en el trap EXIT.
 - H6 bloque 1 (leve): `tools/shot.sh`, `"${args[@]}"` vacío con `set -u` da «unbound variable» en bash < 4.4; `${args[@]+"${args[@]}"}`.
@@ -37,7 +34,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 bloque 1 (leve): `tools/shot.sh` y `tools/sheet.sh` sin test; `tests/test_sheet.py` sin pantalla (ffmpeg con 1, 2 y 3 imágenes, `SHEET_SCALE`, error de uso), omitido a la vista sin ffmpeg.
 - H6 bloque 1 (observación): `home.rs` deja ganar siempre un `APPDIR` heredado (un .deb abierto desde una terminal de una AppImage se cree binario suelto; probar también `/usr/lib/<exe>`); `copy_tree` de `cli.rs` sigue enlaces sin guarda (un bucle desborda la pila); misma versión = no se copia (en desarrollo la Deck sigue con la CLI vieja; marca de contenido o borrar a mano); `Command::new("python")` no encuentra shims `.bat` (pyenv-win), que la Preparación debería decir; `shot.sh` cierra cualquier ventana «GVSDealer», `spectacle -a` captura la ventana activa y los clics no escalan con HiDPI.
 - H6 paso 3 (leve): `tools/cargo.sh:28,40`: con cargo pero sin `cc` ni la caja, el mensaje dice «cargo is missing» y se niega a correr `fmt`; arreglo: nombrar el enlazador `cc`.
-- H6 paso 3 (leve): `tests/launchers.rs:22-27`: `temp()` usa una ruta predecible en `/tmp` (mismo defecto que el pendiente de `setup.rs`); arreglo: `CARGO_TARGET_TMPDIR` o carpeta única con permisos 700.
 - H6 paso 3 (leve): `desktop.rs:53-58,70-73`: un carácter de control en el icono se achaca a la ruta de la AppImage; arreglo: validar el icono aparte.
 - H6 paso 3 (observación): `desktop.rs` ignora `XDG_DATA_HOME`; `NotOnPath` usa el PATH del proceso de la app (una AppImage abierta desde el menú puede no ver `~/.local/bin`); `write_atomic` no hace `fsync` y sustituye un symlink; el matcher `^mcp__.*github.*__` de `settings.json` y `__pycache__/` repetido en `.gitignore` vienen del flujo v0.10.2 (propuesta al flujo).
 - H6 paso 4 (leve): `setup::System` (`facts`, `prepare`) sin prueba de humo contra el real: todos los tests usan un `Prepare` falso. Arreglo: `System.facts()` con `GVSD_HOME`/`PATH` temporales.
@@ -52,7 +48,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - H6 bloque 2 (leve): `tools/shot.sh` `close_app`, `xdotool windowclose` dentro de `while read` sin `</dev/null`.
 - H6 bloque 2 (observación): `release.yml` baja `AppRun` de una release mutable sin `sha256sum -c`, y el filtro de rutas no incluye `rust-toolchain*` ni `.claude/gw.json`.
 - H6 bloque 2 (observación): `setup.rs` `report(facts)` lee `PATH` del proceso; un `bin_found` en `Facts` lo dejaría puro.
-- P-d0qbrn (cerrada): tras `gart vendor`, cargar `gvsd/schemas/` con `Registry(folder, owner='gvsd')` y quitarles lo de «provisionales».
 - H6 cierre (leve): `appimage.rs` `clean_appimage_env`, en una lista con alguna entrada de la imagen se quitan también las entradas vacías del usuario; quitar solo la que añade `AppRun` o decirlo en la doc.
 - H6 cierre (observación): `gvsd-app --check-child-env` solo prueba el entorno heredado (`python3 -c pass`), no el hijo real con su `PYTHONPATH` y `gvsd`; podría lanzar `python3 -m gvsd --version` con `resources_dir`.
 - H6 cierre (observación): `release.yml` `paths` incluye `gvsd-app/src/main.rs`, pero no el resto de `gvsd-app/src/**` ni `gvsd-client/src/**`.
@@ -85,8 +80,28 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Revisión VIG-2 (leve): en macOS `autostart::registered()` aún mira el `.desktop` XDG de la v0.3, `sync` ya no lo toca y `start_with` no lanza el Vigía; que `registered()` exija `uses_xdg(OS)` o borrar el archivo viejo.
 - Revisión VIG-2 (nota): el corte del registro (`vigia_run.rs`, `write_atomic` sin cerrojo) puede perder una línea con dos Vigías, y el comentario dice que no; `OnceLogged` recuerda solo el último error de la ronda (latente); `LOG_CUT_BYTES` y `LOG_LINES` independientes pueden reescribir el archivo en cada línea; `tokens::palette()` suscribe cada componente a todo el modelo.
 - VIG-2 sin probar en máquina real: SIGTERM en la Deck, reintento en Windows y el reloj tras suspender (la espera ahora usa `SystemTime`).
-- Revisión EQP-1..3 (leve): `members_change` (`ops.py`): `replay` ordena por `at`, no por la posición en `history`; con el reloj de un admin adelantado, el cambio de otro admin posterior no tiene efecto hasta pasar ese instante; poner el `at` nuevo ≥ 1 ms tras la última entrada del objetivo y del autor.
-- Revisión EQP-1..3 (leve): `ack_all` / `can_see`: quien solo tiene `sends A:B` ve en el Buzón de B items con `action: ack` que no puede acusar y `inbox --ack` se para en el primero con `not_permitted`; saltarlos o quitarles la acción.
-- Revisión EQP-1..3 (leve): `can_see` de Anuncios mira el Origen, no el suscriptor: un Miembro de fuera con `receives: [acme/gart]` no ve los Anuncios de los Repos a los que gart está suscrito; confirmar con la persona.
-- Revisión EQP-1..3 (leve): con `members/` presente pero sin entrada válida, el primer `add` sustituye el documento del autor por `[first]` y pierde su historial; añadir `first` al `history` existente.
 - Revisión EQP-1..3 (nota): `_git_email` se evalúa en cada lectura aunque no haya `members/` (cortocircuitar si `snapshot.members` está vacío); línea de `history` rota en `ops.py:~267`; un no Miembro ve un Buzón vacío sin aviso; `check` podría avisar de un primer admin que no casa con el historial de git; notas de la v0.4: clientes v0.3 ven `members/*.json` como archivo desconocido.
+- LEV-1 (leve): otros tests de Rust usan `std::env::temp_dir()` con nombre predecible (`gvsd-app/tests/views.rs`, `gvsd-client` `launcher.rs`, `appimage.rs`, `path_windows.rs`, `planted.rs`).
+- LEV-1 (observación): la guarda del push no ve un `Host` de `~/.ssh/config` ni una redirección HTTP; `privacy.resolve_alias` resuelve en la carpeta del proceso y `_resolved_target` en el clon.
+- LEV-2 (leve): con un admin válido, `members list` en texto no avisa de un documento de Miembro ilegible; solo `check` lo dice.
+- LEV-2 (observación): un `members/.gitkeep` o `members/README.md` puesto a mano (gvsd no los crea) cuenta como ilegible y cierra los permisos si no hay ningún Miembro válido; se arregla borrándolo con git.
+- ACT-1 (observación): `reason: " "` en un `return` vale en el esquema (la CLI sí lo rechaza), y los textos de una Pieza se aceptan sin recortar y con NUL.
+- ACT-1 (observación): `ops.py` y `delivery.py` usan ayudantes privados de `core.py` (`_is_relative_path`).
+- ACT-1 sin probar en Windows: `git.blob_digests` (hilos y `taskkill`); lo comprueba la persona con un `deliver --files` real.
+- ACT-2 (leve): el esquema del evento admite un `delivery.commit` de 7 a 64 hexadecimales junto a `files`, y `fetch` pide el sha entero (40 o 64). `deliver` siempre escribe el entero; solo pasaría con un evento hecho a mano. Exigirlo en el núcleo cuando hay `files`.
+- ACT-2 (leve): `fetch` baja el árbol entero del commit entregado, no solo los archivos de la Entrega; con un Destino grande se notará (mirar `--filter=blob:none`).
+- ACT-2 (observación): con `GIT_DEFAULT_HASH=sha256` en el entorno, `fetch` de un commit sha1 fallaría (por lectura).
+- ACT-2 (observación): `show` y otras lecturas tapan con `***` una ruta que contenga el usuario del remoto (8 letras o más); solo `fetch` enseña las suyas tal cual. `fetch.py` usa la privada `delivery._raw_origin`.
+- ACT-2 sin probar en Windows ni macOS (junctions, borrado de los objetos de git de solo lectura, Ctrl-C) ni contra GitHub real: lo comprueba la persona con un `gvsd fetch` de verdad.
+- ACT-3 (leve): el cliente Rust lee enteros que el esquema rechaza: `size` por encima de 2^53−1 escrito como entero, y `width` o `height` a 0 (`contract.rs`, `visit_u64`). Solo con un documento que no pasó por el esquema.
+- ACT-3 (leve): `at_the_minimum_width_a_long_path_wraps_and_does_not_overflow` (`tests/views.rs`) pone la ruta larga también en la Pieza y solo comprueba la del archivo.
+- ACT-3 (observación): ningún test del Detalle con una Petición devuelta y sin Entrega vigente (`accepted`, con `returns` y sin `delivery`); por lectura se ve bien.
+- ACT-3 (observación): el Detalle no está virtualizado y cada tecla de la respuesta lo rehace entero: 2-3 ms con 93 archivos y 93 Piezas, 21-26 ms con 1000 y 1000 (`opt-level=2`, sin ventana, 2026-12-16). Si molesta, separar el contenido del borrador.
+- `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).
+- Cierre v0.5 (leve): `fetch.py`, con `--force`, la copia de seguridad de un archivo 0600 (`shutil.copy2`) tiene un momento los permisos del umask con el contenido ya dentro; crearla 0600 y luego `copystat`.
+- Cierre v0.5 (leve): `fetch.py` `_copy`, entre `open(temp, "xb")` y `os.chmod` el temporal tiene los permisos del umask; con `mode`, crearlo ya 0600 (`O_BINARY` en Windows). Va con el anterior.
+- Cierre v0.5 (leve, sin confirmar en Windows): `fetch.py` `_outside_git` no ve el nombre corto 8.3 de una carpeta de git con otro nombre (`GITMET~1/hooks/pre-commit` con `--separate-git-dir`); comparar con `samefile` las carpetas que existen. El `.git` normal está cubierto.
+- Cierre v0.5 (observación): `fetch.py`, un segundo Ctrl-C en los microsegundos entre un fallo y `_uninterrupted` se salta el deshacer.
+- Cierre v0.5 (observación): `paths.check_paths` no mira la longitud: `deliver` acepta un nombre de más de 255 bytes en UTF-8, que Linux no admite.
+- Cierre v0.5 (nota al `--filter=blob:none` de ACT-2): `ls-tree -r -l` pide el tamaño de todos los blobs, así que el filtro solo no ahorra nada.
+- Cierre v0.5 (por comprobar, la persona): la primera Petición de activos nacida de una necesidad real del Portal. La v0.5 se cerró con una prueba declarada (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas). Si la prueba ya no hace falta, borrar `src/img/prueba-gvsd/` del Portal.

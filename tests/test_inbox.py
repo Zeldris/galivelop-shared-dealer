@@ -53,6 +53,14 @@ class InboxTest(unittest.TestCase):
         self.assertEqual((item["role"], item["action"], item["status"]), ("origin", "close", "delivered"))
         self.assertIsNone(self.only(events, DEST))
 
+    def test_after_a_return_the_destination_delivers_and_the_origin_waits_for_nothing(self):
+        events = [created(), ack(), accept(), deliver(), ev("return", 4, ORIGIN, {"reason": "no vale"})]
+        item = self.only(events, DEST)
+        self.assertEqual((item["role"], item["action"], item["status"], item["last_by"]),
+                         ("destination", "deliver", "accepted", ORIGIN))
+        self.assertIsNone(self.only(events, ORIGIN))
+        self.assertEqual(self.only(events + [deliver(5)], ORIGIN)["action"], "close")
+
     def test_notice(self):
         item = self.only([ev("created", 0, ORIGIN, NOTICE)], DEST)
         self.assertEqual((item["channel"], item["action"], item["short"], "request_type" in item),
