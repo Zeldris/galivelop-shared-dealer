@@ -16,8 +16,8 @@ El Buzón es lo que otros Repos han pedido o avisado a este. El gancho de inicio
    preguntas del repo, con tu recomendación y lo que costaría. Con su respuesta:
    - `gvsd accept <id> --person`, o
    - `gvsd reject <id> --person --reason "<por qué>"`.
-4. **Petición aceptada** (`action: deliver`): es una tarea más del repo. Créala como se crean las tareas aquí (plan, registro de tarea,
-   bitácora) con el id corto de la Petición, y trabájala por el flujo normal.
+4. **Petición aceptada** (`action: deliver`): es una tarea más del repo. Créala como se crean las tareas aquí
+   (plan, registro de tarea, bitácora) con el id corto de la Petición, y trabájala por el flujo normal.
    Una Entrega devuelta vuelve así, con `action: deliver`: el motivo está en `returns` de `gvsd show <id> --json`;
    corrige y entrega otra vez.
 5. **Petición entregada** (`action: close`, una Petición que este repo envió y el Destino entregó): comprueba la
@@ -50,6 +50,5 @@ El Buzón es lo que otros Repos han pedido o avisado a este. El gancho de inicio
 Sin red o sin acceso al Repo de datos, `gvsd` falla con `network` o al clonar: dilo a la persona en una línea y sigue
 con el trabajo. El Buzón se lee en la siguiente sesión. `not_allowed` trae `error.reason`: la transición no vale
 desde el estado actual; mira el estado con `gvsd show <id> --json` antes de repetir.
-`deliver`: `not_in_repo` (corre en un checkout de este repo, o pasa `--repo`), `usage` con la ruta si no está en el
-commit, es un enlace simbólico, un submódulo o un puntero de LFS, o `unsafe_path` si el Origen no podría traerla:
-cámbiala.
+`deliver`: `not_in_repo`, córrelo en un checkout de este repo; `usage` con una ruta, esa ruta no está en el commit, es
+un enlace simbólico, un submódulo o un puntero de LFS, o el Origen no podría escribirla: cámbiala y vuelve a subir.

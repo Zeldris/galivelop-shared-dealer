@@ -27,17 +27,16 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
    - El cuerpo dice qué se necesita, por qué, cómo se reconocerá la Entrega (commit, versión o archivo) y rutas
      concretas. El agente del Destino no conoce este repo.
    - Si depende de una versión de otro Repo: `--wait <repo>@<versión>` (Espera de versión).
+   - `activo` con varios archivos concretos (iconos, imágenes, audios): añade `--pieces-file <ruta>` con un array JSON
+     de Piezas, una por archivo pedido; así la Entrega se comprueba pieza a pieza. Para un solo archivo no hace falta.
+     ```json
+     [{"key": "73", "description": "icono de la espada, trazo limpio a 32 px", "format": "svg"}]
+     ```
+     Obligatorios: `key` (minúsculas, cifras, `.`, `_`, `-`; hasta 64; sin repetir) y `description`. Opcionales:
+     `format`, `width`, `height` y `path` (solo informativa: dónde acabará en este repo). De 1 a 1000 Piezas; un JSON
+     mal formado o una clave repetida da `usage`, sin escribir nada.
 3. Aviso: `gvsd notify <destino> --title "<qué>" --body-file - --json`.
-4. Petición `activo` con varios archivos concretos (iconos, imágenes, fuentes): añade `--pieces-file <ruta>` (o `-`,
-   si el cuerpo no va por la entrada estándar) con un array JSON de Piezas, una por archivo pedido. Así la Entrega se
-   comprueba pieza a pieza. Para un solo archivo, no hace falta.
-   ```json
-   [{"key": "73", "description": "icono de la espada, trazo limpio a 32 px", "format": "svg"}]
-   ```
-   - Obligatorios: `key` (minúsculas, cifras, `.`, `_`, `-`; hasta 64; sin repetir) y `description`. Opcionales:
-     `format`, `width`, `height` y `path`; `path` es solo informativa (dónde acabará en este repo).
-   - De 1 a 1000 Piezas. Un JSON mal formado o una clave repetida falla con `usage`, sin escribir nada.
-5. Apunta el id corto que devuelve (`P-…`, `A-…`) en la bitácora, junto a la tarea que lo necesita.
+4. Apunta el id corto que devuelve (`P-…`, `A-…`) en la bitácora, junto a la tarea que lo necesita.
 
 ## Después
 
@@ -59,8 +58,14 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
 ## Errores
 
 Con `--json`, el error es `{"error": {"code", "message"}}`. `not_allowed` trae `error.reason`: la transición no vale
-desde el estado actual; no se reintenta igual (`return` solo vale con la Petición entregada).
-`fetch`: `not_available` (aún no hay Entrega con archivos, o el commit ya no está en el remoto del Destino: pídele que
-lo suba), `exists` (hay archivos distintos: mira qué son y usa `--force` solo si se pueden reemplazar), `checksum` o
-`unsafe_path` (la Entrega está mal: `return`), `not_in_repo` (corre `fetch` en un checkout de este repo). `network` o sin acceso al Repo de datos: dilo a la persona y sigue
-con el resto del trabajo; la Petición queda pendiente en la bitácora.
+desde el estado actual; no se reintenta igual (`return` solo vale con la Petición entregada). `network` o sin acceso
+al Repo de datos: dilo a la persona y sigue con el resto del trabajo; la Petición queda pendiente en la bitácora.
+
+Los de `fetch`:
+- `not_available`: aún no hay Entrega con archivos, o no se llega al commit en el repo del Destino (no está en el
+  remoto o falta acceso); si es que no está, pídele por el Hilo que lo suba.
+- `exists`: hay archivos distintos en su sitio; mira qué son y usa `--force` solo si se pueden reemplazar.
+- `checksum`: la Entrega está mal; `gvsd return`.
+- `unsafe_path`: el mensaje dice la ruta. Si es un enlace de tu carpeta, usa otro `--into`; si es una ruta de la
+  Entrega, `gvsd return`.
+- `not_in_repo`: córrelo en un checkout de este repo.

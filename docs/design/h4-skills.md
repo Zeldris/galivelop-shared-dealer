@@ -31,10 +31,11 @@ datos, y `gvsd skills install` deja las dos skills en un Repo de prueba.
   la elección entre Candidatas es de la persona; ambos repos con `gvsd` 0.5 o posterior.
 - **`gvsd-inbox`:** al empezar, leer el Buzón (`gvsd inbox --json`); el Acuse ya lo dio el gancho; la Aceptación y el
   Rechazo son de la persona (pregunta numerada, luego `gvsd accept|reject --person`); lo aceptado se vuelve tarea del
-  Repo; entregar con `gvsd deliver` (solo lo subido); responder en el Hilo con `gvsd reply`. Desde v0.5: `deliver` con `--files`, `--piece`,
-  `--candidate` y `--without` (cada Pieza, archivo o `--without`: `missing_piece`; sin entregas parciales); una Entrega
-  devuelta vuelve al Buzón con `action: deliver` y su motivo en `returns`; la que no vale se devuelve con `gvsd return`,
-  no con `reply`; la rama entregada no se borra hasta cerrar (`not_available` en `fetch`).
+  Repo; entregar con `gvsd deliver` (solo lo subido); responder en el Hilo con `gvsd reply`.
+  Desde v0.5: `deliver` con `--files`, `--piece`, `--candidate` y `--without` (cada Pieza, con archivo o `--without`:
+  `missing_piece`; sin entregas parciales); una Entrega devuelta vuelve al Buzón con `action: deliver` y su motivo en
+  `returns`; la que no vale se devuelve con `gvsd return`, no con `reply`; la rama entregada no se borra hasta cerrar
+  (`not_available` en `fetch`).
 
 ## Instalación (Q-37)
 
