@@ -25,10 +25,16 @@ datos, y `gvsd skills install` deja las dos skills en un Repo de prueba.
 - **`gvsd-send`:** cuándo crear una Petición (algo que otro Repo tiene que hacer y entregar) o un Aviso (que otro
   Repo sepa algo); que se crea sin preguntar a la persona (Q-4); elegir el Tipo de petición; `gvsd send`/`notify`
   con `--json`; apuntar el id corto en la bitácora; nunca escribir `peticion-*.md` ni abrir un issue en su lugar;
-  cerrar con `gvsd close` tras comprobar la Entrega.
+  cerrar con `gvsd close` tras comprobar la Entrega. Desde v0.5: `--pieces-file` en una Petición `activo` (array JSON de
+  Piezas, `path` solo informativa); traer la Entrega con `gvsd fetch <id> --into <carpeta>` (`--piece`, `--force`, todo
+  o nada, no cierra); si no vale, `gvsd return <id> --reason` nombrando la Pieza, y la Petición vuelve a `accepted`;
+  la elección entre Candidatas es de la persona; ambos repos con `gvsd` 0.5 o posterior.
 - **`gvsd-inbox`:** al empezar, leer el Buzón (`gvsd inbox --json`); el Acuse ya lo dio el gancho; la Aceptación y el
   Rechazo son de la persona (pregunta numerada, luego `gvsd accept|reject --person`); lo aceptado se vuelve tarea del
-  Repo; entregar con `gvsd deliver` (solo lo subido); responder en el Hilo con `gvsd reply`.
+  Repo; entregar con `gvsd deliver` (solo lo subido); responder en el Hilo con `gvsd reply`. Desde v0.5: `deliver` con `--files`, `--piece`,
+  `--candidate` y `--without` (cada Pieza, archivo o `--without`: `missing_piece`; sin entregas parciales); una Entrega
+  devuelta vuelve al Buzón con `action: deliver` y su motivo en `returns`; la que no vale se devuelve con `gvsd return`,
+  no con `reply`; la rama entregada no se borra hasta cerrar (`not_available` en `fetch`).
 
 ## Instalación (Q-37)
 
