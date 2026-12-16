@@ -1,0 +1,27 @@
+# DSK-1 · Menos disco en las compilaciones de la app
+
+## Goal
+
+Que `app/target` no llene el disco de la Steam Deck: llegó a 23 GB, y cada worktree de agente que compiló, a 3-5 GB
+(Petición `P-3h4zc1` de galivelop-marketplace, aceptada por la persona el 2026-12-16; para la v0.6).
+
+## Scope
+
+1. Menos información de depuración en el perfil `dev` de `app/Cargo.toml`, midiendo `app/target` antes y después.
+2. `docs/build.md` dice cómo y cuándo limpiar `app/target` (al cerrar un PR).
+
+Fuera: un `CARGO_TARGET_DIR` común para los worktrees. Los binarios de test guardan la ruta del worktree donde se
+compilaron y fallan cuando se borra (2026-12-11). Los worktrees ya fusionados se borraron el 2026-12-16.
+
+## Acceptance
+
+- [ ] Tamaño de `app/target` tras el check completo desde cero, antes y después, apuntado aquí.
+- [ ] Un fallo de test sigue enseñando archivo y línea.
+- [ ] El check completo en verde.
+- [ ] `gvsd deliver P-3h4zc1 --commit <sha>` con el commit ya subido.
+
+## Files
+
+`app/Cargo.toml`, `docs/build.md`
+
+## Change log

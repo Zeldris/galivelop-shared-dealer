@@ -1,3 +1,4 @@
+<!-- galivelop-workflow v0.11.0 -->
 # Galivelop Share Dealer (GVSDealer)
 
 Coordinación de los repos de Galivelop entre sí: cuando un repo necesita algo de otro, se lo dice por GVSDealer, que
