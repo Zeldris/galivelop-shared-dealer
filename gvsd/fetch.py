@@ -162,18 +162,28 @@ def _into(into: str, cwd: str | os.PathLike, top: Path) -> Path:
         raise GvsdError("usage", f"cannot use --into {into!r}: {exc}") from exc
     except ValueError:
         raise GvsdError("usage", f"--into {into!r} is outside the checkout {top}") from None
-    if any(part.casefold() == ".git" for part in inside.parts) or _in_git(base, _git_folders(top)):
+    if any(part.casefold() == ".git" for part in inside.parts) or _in_git(inside, _git_folders(top)):
         raise GvsdError("usage", f"--into {into!r} is inside the git folder of the checkout")
     return base
 
 
 def _git_folders(top: Path) -> List[Tuple[str, ...]]:
-    """Las carpetas de git del checkout, en la forma que compara `_in_git`: pueden estar dentro y no llamarse `.git`."""
+    """Las carpetas de git que están dentro del checkout, relativas a `top` y en la forma que compara `_in_git`.
+
+    Pueden no llamarse `.git`. Una que está fuera no cuenta, aunque contenga el checkout (un worktree dentro de un
+    repo bare). `samefile`, y no los nombres, dice si está dentro: git puede dar la misma carpeta con otras mayúsculas.
+    """
     found = git.run("rev-parse", "--absolute-git-dir", "--git-common-dir", cwd=top).stdout.splitlines()
-    return [_comparable((top / line).resolve()) for line in found]
+    inside = []
+    for folder in ((top / line).resolve() for line in found):
+        root = next((parent for parent in (folder, *folder.parents) if os.path.samefile(parent, top)), None)
+        if root is not None:
+            inside.append(_comparable(folder.relative_to(root)))
+    return inside
 
 
 def _in_git(path: Path, folders: Sequence[Tuple[str, ...]]) -> bool:
+    """Si `path`, relativa a la raíz del checkout, cae en una de `folders`."""
     parts = _comparable(path)
     return any(parts[:len(folder)] == folder for folder in folders)
 
@@ -187,7 +197,7 @@ def _outside_git(items: Sequence[_Item], top: Path) -> None:
     """`unsafe_path` si un archivo caería en la carpeta de git, aunque `--into` esté fuera de ella."""
     folders = _git_folders(top)
     for item in items:
-        if _in_git(item.target, folders):
+        if _in_git(item.target.relative_to(top), folders):
             raise GvsdError("unsafe_path", f"the delivered path {item.path!r} goes to {_shown(item.target, top)}, "
                                            f"inside the git folder of the checkout")
 

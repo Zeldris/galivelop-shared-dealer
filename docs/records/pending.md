@@ -98,3 +98,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - ACT-3 (observación): ningún test del Detalle con una Petición devuelta y sin Entrega vigente (`accepted`, con `returns` y sin `delivery`); por lectura se ve bien.
 - ACT-3 (observación): el Detalle no está virtualizado y cada tecla de la respuesta lo rehace entero: 2-3 ms con 93 archivos y 93 Piezas, 21-26 ms con 1000 y 1000 (`opt-level=2`, sin ventana, 2026-12-16). Si molesta, separar el contenido del borrador.
 - `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).
+- Cierre v0.5 (leve): `fetch.py`, con `--force`, la copia de seguridad de un archivo 0600 (`shutil.copy2`) tiene un momento los permisos del umask con el contenido ya dentro; crearla 0600 y luego `copystat`.
+- Cierre v0.5 (leve): `fetch.py` `_copy`, entre `open(temp, "xb")` y `os.chmod` el temporal tiene los permisos del umask; con `mode`, crearlo ya 0600 (`O_BINARY` en Windows). Va con el anterior.
+- Cierre v0.5 (leve, sin confirmar en Windows): `fetch.py` `_outside_git` no ve el nombre corto 8.3 de una carpeta de git con otro nombre (`GITMET~1/hooks/pre-commit` con `--separate-git-dir`); comparar con `samefile` las carpetas que existen. El `.git` normal está cubierto.
+- Cierre v0.5 (observación): `fetch.py`, un segundo Ctrl-C en los microsegundos entre un fallo y `_uninterrupted` se salta el deshacer.
+- Cierre v0.5 (observación): `paths.check_paths` no mira la longitud: `deliver` acepta un nombre de más de 255 bytes en UTF-8, que Linux no admite.
+- Cierre v0.5 (nota al `--filter=blob:none` de ACT-2): `ls-tree -r -l` pide el tamaño de todos los blobs, así que el filtro solo no ahorra nada.

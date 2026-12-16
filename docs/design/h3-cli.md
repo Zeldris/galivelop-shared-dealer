@@ -190,7 +190,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   credenciales tienen que estar en la global.
 - **Dónde caen:** en `--into` (relativa a la carpeta actual; se crea), sin la carpeta común de **todas** las rutas de la
   Entrega, también con `--piece`: un archivo cae siempre en el mismo sitio. `--into` fuera del checkout o dentro de su
-  carpeta de git, siguiendo enlaces, es `usage`.
+  carpeta de git, siguiendo enlaces, es `usage`. Un worktree dentro de su repo bare es un checkout como otro cualquiera.
 - **Rutas (`unsafe_path`), igual en todas las plataformas y para toda la Entrega, también con `--piece`:** absolutas, con
   `..`, `\`, `<>:"|?*` o caracteres de control, nombres reservados de Windows (también con extensión), un segmento
   acabado en punto o espacio, un segmento `.git` (o `git~1`), y dos rutas que son la misma, o una el archivo y otra la
