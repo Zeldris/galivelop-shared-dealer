@@ -415,6 +415,223 @@ fn the_detail_shows_header_body_delivery_wait_thread_and_events() {
     wait_for(&mut runner, &strings::inbox_of("acme/gart"));
 }
 
+/// The tops of the labels reading `text`.
+fn tops(runner: &TestingRunner, text: &str) -> Vec<f32> {
+    runner.find_many(|node, element| {
+        Label::try_downcast(element)
+            .filter(|label| label.text == text)
+            .map(|_| node.layout().area.min_y())
+    })
+}
+
+/// The first top of the label reading `text`.
+fn top(runner: &TestingRunner, text: &str) -> f32 {
+    let found = tops(runner, text);
+    assert_eq!(found.len(), 1, "{text:?}: {found:?}");
+    found[0]
+}
+
+/// The window (of `size`, in the `theme` of the system) with the detail of `show` open.
+fn open_detail(
+    name: &str,
+    show: Value,
+    size: (f32, f32),
+    theme: PreferredTheme,
+) -> (Place, TestingRunner) {
+    let place = Place::new(name);
+    place.remember("acme/gart");
+    let body = show["body"].as_str().expect("a body").to_owned();
+    let fake = Arc::new(Fake {
+        show: Some(show),
+        ..Fake::default()
+    });
+    let app = gvsd_app::themed(
+        Arc::new(AtomicBool::new(true)),
+        gvsd_app::app(Client::Ready(fake), Some(place.state())),
+    );
+    let (mut runner, ()) = TestingRunner::new(app, size.into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    set_theme(&mut runner, theme);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, &body);
+    (place, runner)
+}
+
+/// `show-files.json` with `count` files (the first two are the ones of the fixture when `count` is 2 or more) and
+/// two more events at the end.
+fn show_with_files(count: usize) -> Value {
+    let mut show = fixture("show-files.json");
+    let files = show["files"].as_array_mut().expect("files");
+    files.truncate(2.min(count));
+    for n in files.len()..count {
+        files.push(serde_json::json!({
+            "path": format!("exports/batch/file-{n:02}.png"),
+            "size": 1000 + n,
+            "sha256": "0".repeat(64),
+            "piece": "75",
+        }));
+    }
+    for reason in ["after_one", "after_two"] {
+        show["events"]
+            .as_array_mut()
+            .expect("events")
+            .push(serde_json::json!({"applied": false, "reason": reason, "event": "ack"}));
+    }
+    show
+}
+
+const WINDOWS: [(&str, PreferredTheme); 2] = [
+    ("light", PreferredTheme::Light),
+    ("dark", PreferredTheme::Dark),
+];
+
+#[test]
+fn a_detail_without_the_v0_5_fields_shows_none_of_their_sections() {
+    for (name, theme) in WINDOWS {
+        let (_place, runner) = open_detail(
+            &format!("files-none-{name}"),
+            fixture("show.json"),
+            (1280., 800.),
+            theme,
+        );
+        for section in [strings::PIECES, strings::DELIVERY, strings::RETURNS] {
+            assert!(!shows(&runner, section), "{name}: {section}");
+        }
+        assert!(shows(&runner, strings::THREAD) && shows(&runner, strings::EVENTS));
+    }
+}
+
+#[test]
+fn a_detail_with_two_files_shows_pieces_the_delivery_its_files_and_the_return() {
+    for (name, theme) in WINDOWS {
+        let (_place, runner) = open_detail(
+            &format!("files-two-{name}"),
+            show_with_files(2),
+            (1280., 800.),
+            theme,
+        );
+        let text = |text: &str| assert!(shows(&runner, text), "{name}: {text:?}");
+        text("73 · Logo of the app");
+        text("formato png · 512 × 512 px · ruta assets/logo.png");
+        text("74 · Hero image");
+        text("ancho 1920 px");
+        text("75 · Icon set");
+        text(&strings::files_count(2));
+        text("e/73.png");
+        text("6 B · Pieza 73");
+        text("e/74/a.txt");
+        text("9 B · Pieza 74 · Candidata");
+        text("The logo has the wrong colours");
+        text(&strings::giving_back(
+            "acme/galivelop-grun",
+            "agent",
+            "2000-01-01T00:00:00.000Z",
+        ));
+        // The order: cuerpo, Piezas, Entrega, Devoluciones, Hilo, Eventos.
+        let order = [
+            strings::BODY,
+            strings::PIECES,
+            strings::DELIVERY,
+            strings::RETURNS,
+            strings::THREAD,
+            strings::EVENTS,
+        ]
+        .map(|section| top(&runner, section));
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+        assert!(top(&runner, "73 · Logo of the app") < top(&runner, strings::DELIVERY));
+        assert!(top(&runner, "e/73.png") < top(&runner, "e/74/a.txt"));
+        // The Devolución is also an event of the list, once, without the reason (it is not in the event).
+        assert_eq!(
+            runner
+                .find_many(|_, element| Label::try_downcast(element)
+                    .filter(|label| label.text.starts_with("return · "))
+                    .map(|_| ()))
+                .len(),
+            1,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_piece_with_only_a_height_or_nothing_reads_well() {
+    let mut show = show_with_files(2);
+    show["pieces"] = serde_json::json!([
+        {"key": "a", "description": "Tall", "height": 600.0},
+        {"key": "b", "description": "Plain"},
+    ]);
+    let (_place, runner) = open_detail("files-height", show, (1280., 800.), PreferredTheme::Light);
+    assert!(shows(&runner, "alto 600 px"));
+    assert!(shows(&runner, "b · Plain"));
+    assert!(top(&runner, "b · Plain") > top(&runner, "alto 600 px"));
+}
+
+#[test]
+fn with_93_files_the_last_one_and_the_events_after_it_are_reached_by_scrolling() {
+    for (name, theme) in WINDOWS {
+        let size = (1280., 800.);
+        let (_place, mut runner) = open_detail(
+            &format!("files-many-{name}"),
+            show_with_files(93),
+            size,
+            theme,
+        );
+        assert!(shows(&runner, &strings::files_count(93)), "{name}");
+        let last = "exports/batch/file-92.png";
+        let event = strings::ignored(Some("after_two"));
+        assert!(shows(&runner, last) && shows(&runner, &event), "{name}");
+        let before = (top(&runner, last), tops(&runner, &event)[0]);
+        assert!(
+            before.0 > size.1,
+            "{name}: the last file starts below the window: {before:?}"
+        );
+        runner.scroll((640., 400.), (0., -100_000.));
+        runner.sync_and_update();
+        let after = (top(&runner, last), tops(&runner, &event)[0]);
+        assert!(
+            after.1 < size.1,
+            "{name}: the last event is in the window: {after:?}"
+        );
+        assert!(after.0 < after.1 && after.0 < size.1, "{name}: {after:?}");
+    }
+}
+
+#[test]
+fn at_the_minimum_width_a_long_path_wraps_and_does_not_overflow() {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    let path = format!("exports/{}/final.png", "very-long-folder-name-".repeat(8));
+    for (name, theme) in WINDOWS {
+        let mut show = show_with_files(2);
+        show["files"][0]["path"] = Value::String(path.clone());
+        show["pieces"][0]["path"] = Value::String(path.clone());
+        let (_place, runner) = open_detail(&format!("files-narrow-{name}"), show, size, theme);
+        let widths = widths(&runner, &path);
+        assert_eq!(widths.len(), 1, "{name}: {widths:?}");
+        assert!(
+            widths[0] <= size.0,
+            "{name}: {} wider than the window",
+            widths[0]
+        );
+        let height = |text: &str| {
+            runner.find_many(|node, element| {
+                Label::try_downcast(element)
+                    .filter(|label| label.text == text)
+                    .map(|_| node.layout().area.height())
+            })[0]
+        };
+        assert!(
+            height(&path) > height("e/74/a.txt") * 1.5,
+            "{name}: it wraps: {} against {}",
+            height(&path),
+            height("e/74/a.txt")
+        );
+        assert!(shows(&runner, &strings::files_count(2)));
+    }
+}
+
 #[test]
 fn without_gvsd_it_says_how_to_install_it() {
     let app = gvsd_app::app(Client::Missing("gvsd".into()), None);
