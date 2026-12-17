@@ -1,8 +1,10 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from gvsd import change, consumes, git, ids, ops, schemas
+from gvsd import change, consumes, datarepo, git, ids, ops, schemas
 from gvsd.datarepo import DataRepo, Snapshot, Write
 from gvsd.errors import GvsdError
 from tests.test_cli_messages import FAR_FUTURE, MessagesTestCase
@@ -30,6 +32,14 @@ class PlanTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(change.plan(*args), {"current": args[0], "next": following, "breaking": breaking})
 
+    def test_a_contract_id_has_the_length_of_the_event(self):
+        long = "grun.l" + "o" * 190 + "/1"
+        self.assertEqual(len(long), 198)
+        change.plan(long, None, False)
+        for args in ((long + "000", None, False), ("grun.lock/1", "grun.l" + "o" * 195 + "/2", False)):
+            with self.subTest(args=args):
+                self.bad("more than 200 characters", *args)
+
     def test_what_is_usage(self):
         self.bad("not a contract id", "grun.lock", None, False)
         self.bad("not a contract id", "grun.lock/1", "lock/2", False)
@@ -38,6 +48,16 @@ class PlanTest(unittest.TestCase):
         self.bad("not a higher version than", "grun.lock/1", "grun.lock/1", False)
         self.bad("not a higher version than", "grun.lock/2", "grun.lock/1", False)
         self.bad("not a higher version than", "grun.lock/0", "grun.lock/0", True)
+
+
+class MaxConsumersTest(unittest.TestCase):
+    def test_the_limit_is_the_max_items_of_repos_in_the_event(self):
+        folder = Path(change.__file__).parent / "schemas"
+        schema = json.loads((folder / "gvsd.event.1.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(schema["$defs"]["repos"]["maxItems"], change.MAX_CONSUMERS)
+        self.assertEqual(schema["$defs"]["contractId"]["maxLength"], change.MAX_CONTRACT)
+        self.assertRegex("a" * change.MIN_COMMIT, schema["$defs"]["commit"]["pattern"])
+        self.assertNotRegex("a" * (change.MIN_COMMIT - 1), schema["$defs"]["commit"]["pattern"])
 
 
 class SchemaContentTest(unittest.TestCase):
@@ -146,6 +166,13 @@ class CreateTest(ChangeTestCase):
             "channel": "change", "title": "Lock 2", "body": "why", "consumers": [GVOICE, GWORLD],
             "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
             "draft": {"commit": self.draft, "schema": PATH}})
+
+    def test_a_draft_commit_has_seven_digits_at_least(self):
+        for short in ("abcd", "abcde", "abcdef"):
+            with self.subTest(commit=short):
+                self.bad("usage", "7 to 64 hexadecimal digits", *self.args(commit=short))
+        self.bad("usage", "more than 200 characters", *self.args(contract="grun.l" + "o" * 195 + "/1", to=None))
+        self.change(commit=self.draft[:7])
 
     def test_text_and_body_file(self):
         (self.code / "b.md").write_text("from a file", encoding="utf-8")
@@ -352,6 +379,11 @@ class AnswerTest(ChangeTestCase):
             self.assertEqual(self.data(json.loads(out)), {"text": text})
         self.bad("usage", "unrecognized arguments", "reply", message, "--repo", "grun", "two", "words")
         self.bad("usage", "unrecognized arguments", "reply", message, "--repo", "grun", "--nope")
+        self.bad("usage", "unrecognized arguments", "reply", message, "--repo", "grun", "--objetion")
+        code, out, err = self.run_cli("reply", message, "--json", "--repo", "grun", "--via", "t", "- point one")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.data(json.loads(out)), {"text": "- point one"})
+        self.assert_one_commit()
         self.bad("usage", "unrecognized arguments", "reply", message, "one", "--repo", "grun", "two")
         self.bad("usage", "give the reply", "reply", message, "--repo", "grun")
 
@@ -425,6 +457,62 @@ class ClockTest(ChangeTestCase):
             self.assertIn(f"the last event on {GWORLD}", self.late("reply", OWNER, at, text="a", objection="gworld"))
         self.op("reply", OWNER, T1, text="plain")  # el Hilo no pierde nada por ir a la vez
         self.op("reply", OWNER, T2, text="a", objection="gworld")
+        self.assertTrue(self.result().messages[self.id].consumer(GWORLD).answered)
+
+    def objections(self):
+        """La Objeción A del Consumidor, y la contestación del Dueño ya preparada (leída, sin escribir)."""
+        self.hand(self.id, "ack", GWORLD, {}, at=T0)
+        self.hand(self.id, "object", GWORLD, {"reason": "a"}, at=T1, actor="person")
+        reply = ops.transition(OWNER, self.id, "reply", {"kind": "person", "via": "t"}, {}, now=lambda: "2026-12-17T10:00:00.009Z",
+                               text="a", objection="gworld")
+        repo = DataRepo.open(self.remote, env=self.env, cwd=self.root, query=self.query)
+        reply(repo.read())
+        return repo, reply
+
+    def again(self, repo, at):
+        """La Objeción B del mismo Consumidor, subida por otro clon."""
+        document = {"kind": "gvsd.event/1", "id": ids.new_ulid(), "message": self.id, "event": "object", "at": at,
+                    "repo": GWORLD, "actor": {"kind": "person", "via": "test"}, "data": {"reason": "b"}}
+        with tempfile.TemporaryDirectory() as home:
+            other = DataRepo(self.remote, Path(home), query=self.query)
+            other.write(lambda snapshot: Write({datarepo.event_path(self.id, document["id"], "object"): document}, "b"))
+        self.pushed += 1
+
+    def test_a_new_objection_between_the_read_and_the_write(self):
+        repo, reply = self.objections()
+        self.again(repo, T2)
+        with self.assertRaises(ops.NotAllowed) as caught:
+            repo.write(reply)
+        self.assertEqual(caught.exception.reason, "clock", caught.exception.message)
+        self.assertIn("objected again", caught.exception.message)
+        self.assertIn("gvsd show", caught.exception.message)
+        self.assertFalse(self.result().messages[self.id].consumer(GWORLD).answered)
+        self.assert_no_commit()
+
+    def test_a_new_objection_before_the_retry_of_a_rejected_push(self):
+        repo, reply = self.objections()
+        real = DataRepo._push
+        calls = []
+
+        def rejected(this, commit, base):
+            if this is repo and not calls:
+                calls.append(commit)
+                self.again(repo, T2)  # el otro clon sube por su cuenta (su `_push` es el de verdad)
+                return False
+            return real(this, commit, base)
+        repo._sleep = lambda *_: None
+        with mock.patch.object(DataRepo, "_push", rejected):
+            with self.assertRaises(ops.NotAllowed) as caught:
+                repo.write(reply)
+        self.assertEqual((caught.exception.reason, len(calls)), ("clock", 1), caught.exception.message)
+        self.assertIn("objected again", caught.exception.message)
+        self.assertFalse(self.result().messages[self.id].consumer(GWORLD).answered)
+
+    def test_a_change_that_is_not_the_objection_does_not_stop_the_retry(self):
+        repo, reply = self.objections()
+        self.hand(self.id, "ack", GVOICE, {}, at=T2)
+        repo.write(reply)
+        self.pushed += 1
         self.assertTrue(self.result().messages[self.id].consumer(GWORLD).answered)
 
     def test_what_another_consumer_did_does_not_block(self):

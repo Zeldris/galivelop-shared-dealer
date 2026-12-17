@@ -147,7 +147,8 @@ el instante del último evento aplicado que lo tocó (los suyos y la respuesta d
   una respuesta a una Objeción anterior a lo último de ese Consumidor, y se perdería, o quedaría contestada una Objeción que
   nadie leyó, sin ningún ignorado que lo diga. Por eso la CLI, al escribir, rechaza con motivo `clock` el que no sea posterior al
   `updated` de ese Consumidor (para la respuesta del Dueño, el de quien objetó): también el del mismo instante, porque lo
-  decidiría el ULID. El núcleo solo expone ese instante.
+  decidiría el ULID. El núcleo solo expone ese instante. La respuesta del Dueño recuerda además el `updated` de quien objetó
+  en la primera lectura: si en otro intento es otro (una Objeción nueva), también `clock`, y se lee con `show`.
 - Un evento sin `created` previo de su mensaje, o con un `created` repetido, también se ignora con su motivo.
 - Un evento que no cumple `gvsd.event/1` no entra en el cálculo: se informa como inválido.
 - **(por defecto)** Un segundo evento con el mismo `id` que otro ya leído se ignora (`duplicate_id`).

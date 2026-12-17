@@ -135,7 +135,8 @@ class _Parser(argparse.ArgumentParser):
         (`reply C-7f3a2c --objection gworld "text"`) y deja el texto sin reconocer: aquí va a `late`."""
         found, extras = super().parse_known_args(args, namespace)
         if self.late is not None and getattr(found, self.late, None) is None:
-            plain = len(extras) == 1 and not extras[0].startswith("-")
+            # Un `-` con un espacio no es una opción (argparse lo deja pasar en 3.14, no en 3.10): `"- punto uno"`.
+            plain = len(extras) == 1 and (not extras[0].startswith("-") or " " in extras[0])
             if plain or len(extras) == 2 and extras[0] == "--":
                 setattr(found, self.late, extras[-1])
                 extras = []
@@ -859,7 +860,7 @@ def _run_notify(call: _Call) -> Output:
 def _run_change(call: _Call) -> Output:
     options = call.options
     contract = change.plan(options.contract, options.following, options.breaking)
-    commit = delivery.parse(options.commit, None, None)
+    commit = change.draft_commit(options.commit)
     schema = change.schema_path(options.schema)
     title = _text(options.title, None, "title", call)
     body = _text(options.body, options.body_file, "body", call)

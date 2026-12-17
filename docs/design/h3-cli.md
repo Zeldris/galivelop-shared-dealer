@@ -161,7 +161,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 - El Repo que actúa es el Dueño según `gart/namespaces.json` (`not_owner`); un namespace que no está en la tabla vale, con
   un aviso. `--to` es una versión mayor del mismo contrato. Sin `--to`, es compatible; `--breaking` sin `--to`, solo en
-  una `/0`. El cuerpo es obligatorio, como en el esquema. Todo lo demás es `usage`, antes de la red.
+  una `/0`. El cuerpo es obligatorio, como en el esquema. `--commit` lleva 7 cifras como mínimo y un contrato, 200 caracteres como máximo (los del esquema). Todo lo demás es `usage`, antes de la red.
 - **Consumidores:** los que declaran la versión de ahora en el momento de escribir, más los `--also` (dados de alta; repetir
   uno no es un error). El propio Dueño no entra (`--also` con él, `not_allowed`, `same_repo`). Quien lo declara sin estar
   dado de alta, o en un archivo que no se puede leer, queda fuera con un aviso. Ninguno: `no_consumers`.

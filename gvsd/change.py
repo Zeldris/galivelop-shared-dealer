@@ -17,10 +17,15 @@ from gvsd.datarepo import Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
 MAX_CONSUMERS = 200  # el de `gvsd.event/1`
+MAX_CONTRACT = 200  # los caracteres de un identificador de contrato en `gvsd.event/1`
+MIN_COMMIT = 7  # las cifras de un commit en `gvsd.event/1` (`delivery.parse` deja 4)
 
 
 def plan(current: str, to: Optional[str], breaking: bool) -> Dict[str, Any]:
     """El `contract` del evento; `usage` si `--to` o `--breaking` no valen para `current`. Sin red ni Repo de datos."""
+    for text in (current, to):
+        if text is not None and len(text) > MAX_CONTRACT:
+            raise GvsdError("usage", f"not a contract id (more than {MAX_CONTRACT} characters): {text[:40]!r}...")
     now = KindId.parse(consumption.parse_id(current))
     if to is None:
         if breaking and not now.provisional:
@@ -34,6 +39,14 @@ def plan(current: str, to: Optional[str], breaking: bool) -> Dict[str, Any]:
         raise GvsdError("usage", f"--to {to} is not a higher version than {current}: leave --to out for a compatible "
                                  f"change (or use --breaking, in a /0 version)")
     return {"current": current, "next": to, "breaking": True}
+
+
+def draft_commit(text: Optional[str]) -> Dict[str, str]:
+    """El commit del borrador, de 7 cifras como mínimo (el evento lo exige); `usage` si no, antes de la red."""
+    commit = delivery.parse(text, None, None)
+    if len(commit["commit"]) < MIN_COMMIT:
+        raise GvsdError("usage", f"not a commit id for a draft (7 to 64 hexadecimal digits): {commit['commit']!r}")
+    return commit
 
 
 def schema_path(text: str) -> str:

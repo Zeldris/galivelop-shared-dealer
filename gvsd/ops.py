@@ -11,7 +11,7 @@ import calendar
 import dataclasses
 import re
 import time
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gvsd import consumes as consumption, context, core, datarepo, ids, inbox, members as team, schemas
 from gvsd.datarepo import Snapshot, Write
@@ -756,6 +756,7 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
     valida el evento con sus archivos antes de escribir.
     """
     event_id = ids.new_ulid()
+    objected: List[Optional[str]] = []  # el `updated` del que objetó en la primera lectura (un intento no lo cambia)
 
     def op(snapshot: Snapshot) -> Write:
         repo = _registered(acting, snapshot)
@@ -769,6 +770,14 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                     raise GvsdError("usage", f"--objection answers a consumer of a contract change, and {short} is a "
                                              f"{found.channel}")
                 data["objection"] = context.resolve_repo(objection, snapshot.repos)
+                touched = found.consumer(data["objection"])
+                seen = touched.updated if touched is not None else None
+                if not objected:
+                    objected.append(seen)
+                elif objected[0] != seen:
+                    raise NotAllowed(f"reply on {short} is not allowed (clock): {data['objection']} objected again "
+                                     f"after the objection this reply was read against: read it with `gvsd show "
+                                     f"{short}` and answer again", "clock")
         elif kind == "wait":
             data["wait"] = _wait(wait or "", snapshot)
         elif kind == "deliver":
