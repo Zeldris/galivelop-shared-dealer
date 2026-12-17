@@ -671,6 +671,50 @@ class ChangeResponses(Change):
         self.assertEqual(m.replies, [])
 
 
+class ChangeUpdated(Change):
+    """`Consumer.updated`: con él la CLI sabe que lo que va a escribir quedaría antes de lo último del Consumidor."""
+
+    def updated(self, *events):
+        m, ignored = self.run_events(*events)
+        self.assertEqual(ignored, [])
+        return [c.updated for c in m.consumers]
+
+    def test_moves_with_each_event_of_that_consumer(self):
+        events = [change()]
+        self.assertEqual(self.updated(*events), [None, None])
+        for n, new in enumerate((ev("ack", 1, USER_A), agree(2, USER_A), objection(3, USER_A), answer(4, USER_A)), 1):
+            events.append(new)
+            with self.subTest(event=new["event"]):
+                self.assertEqual(self.updated(*events), [at(n), None])
+        events += [ev("reply", 5, OWNER, {"text": "x"}), ev("reply", 6, USER_A, {"text": "y"}),
+                   publish(7, version="1", consumers=[LATE])]
+        self.assertEqual(self.updated(*events), [at(4), None, None])
+        self.assertEqual(self.updated(*events, adapt(8, USER_A)), [at(8), None, None])
+
+    def test_an_ignored_event_moves_nothing(self):
+        base = [change(), ev("ack", 1, USER_A), objection(2, USER_A)]
+        for code, text, event in (
+                (core.INVALID_TRANSITION, "es objected", ev("ack", 9, USER_A)),
+                (core.NOT_PERSON, "solo lo da una persona", agree(9, USER_A, actor="agent")),
+                (core.WRONG_REPO, "es del Dueño", answer(9, USER_A, by=USER_B)),
+                (core.INVALID_TRANSITION, "no tiene una Objeción", answer(9, USER_B)),
+                (core.INVALID_TRANSITION, "desde open", adapt(9, USER_A))):
+            with self.subTest(code=code, event=event["event"]):
+                m = self.ignored(code, text, *base, event)
+                self.assertEqual([c.updated for c in m.consumers], [at(2), None])
+                self.assertEqual((m.updated, m.last_by), (at(2), USER_A))
+
+    def test_a_late_clock_is_seen_in_updated(self):
+        base = [change(), ev("ack", 1, USER_A)]
+        for name, events, late in (
+                ("objeta tras su Conformidad", [agree(20, USER_A)], objection(15, USER_A)),
+                ("objeta otra vez tras la respuesta", [objection(2, USER_A), answer(20, USER_A)], objection(15, USER_A)),
+                ("contesta la segunda Objeción", [objection(2, USER_A), objection(20, USER_A)], answer(15, USER_A))):
+            with self.subTest(name):
+                self.assertGreater(self.updated(*base, *events)[0], late["at"])
+                self.assertEqual(self.updated(*base, *events, late)[0], at(20))
+
+
 class ChangePublication(Change):
     def test_publish_with_missing_responses_and_an_unanswered_objection(self):
         m, ignored = self.run_events(
@@ -692,6 +736,9 @@ class ChangePublication(Change):
 
     def test_repeated_names(self):
         self.ignored(core.BAD_CONTENT, "repetido en `consumers`", change(), publish(1, version="1", consumers=[LATE, LATE]))
+        self.ignored(core.BAD_CONTENT, "repetido en `without`", change(), publish(1, version="1", without=[USER_A, USER_A]))
+        self.ignored(core.BAD_CONTENT, "repetido en `despite`", change(),
+                     publish(1, "person", version="1", despite=[USER_A, USER_A], reason="urge"))
 
     def test_despite_is_only_for_a_person(self):
         event = publish(3, "agent", version="1", despite=[USER_A], reason="urge")

@@ -115,7 +115,8 @@ cumple.
 
 `origin` es el Dueño y `to` está vacío. El mensaje está `open`, `published`, `closed` (final) o `withdrawn` (final), y
 lleva `contract`, `draft`, `publication` (commit o versión, instante, `without`, `despite`, motivo) y `consumers`: cada
-uno con `response` (`pending`, `seen`, `agreed`, `objected`), `reason`, `answered` y, aparte, `adapted`.
+uno con `response` (`pending`, `seen`, `agreed`, `objected`), `reason`, `answered` y, aparte, `adapted`; `updated` es
+el instante del último evento aplicado que lo tocó (los suyos y la respuesta del Dueño a su Objeción).
 
 | Evento | Mensaje | Consumidor | Quién |
 |---|---|---|---|
@@ -142,6 +143,10 @@ uno con `response` (`pending`, `seen`, `agreed`, `objected`), `reason`, `answere
 - **Una publicación no se deshace** (v0.6): un `withdraw` de un Cambio de contrato se ignora (`invalid_transition`) si hay
   un `publish` válido, también uno posterior por instante, porque el reloj de quien retira puede ir atrasado. De dos
   `publish` cuenta el primero por instante.
+- **Una respuesta con el reloj atrasado no se escribe** (v0.6): el núcleo aplicaría por instante un `agree`, un `object` o
+  una respuesta a una Objeción anterior a lo último de ese Consumidor, y se perdería, o quedaría contestada una Objeción que
+  nadie leyó, sin ningún ignorado que lo diga. Por eso la CLI, al escribir, rechaza con motivo `clock` el que sea anterior al
+  `updated` de ese Consumidor (para la respuesta del Dueño, el de quien objetó). El núcleo solo expone ese instante.
 - Un evento sin `created` previo de su mensaje, o con un `created` repetido, también se ignora con su motivo.
 - Un evento que no cumple `gvsd.event/1` no entra en el cálculo: se informa como inválido.
 - **(por defecto)** Un segundo evento con el mismo `id` que otro ya leído se ignora (`duplicate_id`).

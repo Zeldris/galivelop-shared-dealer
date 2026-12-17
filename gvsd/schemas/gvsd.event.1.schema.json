@@ -411,8 +411,7 @@
                 "maxProperties": 1,
                 "properties": {
                   "commit": {
-                    "type": "string",
-                    "pattern": "^[0-9a-f]{7,64}$"
+                    "$ref": "#/$defs/commit"
                   },
                   "version": {
                     "$ref": "#/$defs/version"

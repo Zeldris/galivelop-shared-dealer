@@ -241,6 +241,12 @@ class SchemasTest(unittest.TestCase):
         for name in ("pieces", "files", "pieceKey", "sha256"):
             self.assertEqual(ev_defs[name], msg_defs[name], name)
 
+    def test_every_commit_of_an_event_shares_its_definition(self):
+        text = (Path(schemas.__file__).parent / "schemas" / "gvsd.event.1.schema.json").read_text("utf-8")
+        self.assertEqual(text.count(json.loads(text)["$defs"]["commit"]["pattern"]), 1)
+        for commit in ("c" * 6, "c" * 65, "C" * 7, 1234567):
+            self.assertNotEqual(schemas.validate(event("deliver", {"delivery": {"commit": commit}})), [], commit)
+
     def test_message_with_assets(self):
         doc = dict(MESSAGE, pieces=[{"key": "a", "description": "x"}], files=[{"path": "a", "size": 1, "sha256": "a" * 64,
                                                                               "piece": "a"}],

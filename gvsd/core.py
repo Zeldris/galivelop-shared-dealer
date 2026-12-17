@@ -133,6 +133,7 @@ class Consumer:
     reason: Optional[str] = None  # el de su Conformidad u Objeción
     answered: bool = False  # el Dueño contestó la Objeción vigente
     adapted: Optional[Dict[str, Any]] = None  # `commit`, `version` o `dropped: True`, y `at`
+    updated: Optional[str] = None  # `at` del último evento aplicado que lo tocó: suyo, o la respuesta a su Objeción
 
     @property
     def open_objection(self) -> bool:
@@ -410,7 +411,7 @@ def _apply_change(ev: Dict[str, Any], msg: Message,
             return INVALID_TRANSITION, f"`adapt` no es válido desde {msg.status}"
         if consumer.adapted is not None:
             return INVALID_TRANSITION, f"{repo} ya se había adaptado"
-        consumer.adapted = dict(data, at=ev["at"])
+        consumer.adapted, consumer.updated = dict(data, at=ev["at"]), ev["at"]
         if all(c.adapted is not None for c in msg.consumers):
             msg.status = "closed"
         return None
@@ -423,7 +424,7 @@ def _apply_change(ev: Dict[str, Any], msg: Message,
     if (kind == "ack") != (consumer.response == PENDING):
         return INVALID_TRANSITION, f"`{kind}` no es válido: la respuesta de {repo} es {consumer.response}"
     consumer.response = {"ack": SEEN, "agree": AGREED, "object": OBJECTED}[kind]
-    consumer.reason, consumer.answered = data.get("reason"), False
+    consumer.reason, consumer.answered, consumer.updated = data.get("reason"), False, ev["at"]
     return None
 
 
@@ -439,7 +440,7 @@ def _reply_to_change(ev: Dict[str, Any], msg: Message) -> Optional[Tuple[str, st
             return BAD_CONTENT, f"{objection} no es un Consumidor del mensaje"
         if objector.response != OBJECTED:
             return INVALID_TRANSITION, f"{objection} no tiene una Objeción: su respuesta es {objector.response}"
-        objector.answered = True
+        objector.answered, objector.updated = True, ev["at"]
     msg.replies.append(Reply(repo, ev["actor"]["kind"], ev["at"], ev["data"]["text"], objection))
     return None
 

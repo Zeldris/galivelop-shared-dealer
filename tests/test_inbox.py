@@ -181,6 +181,12 @@ class ChangeInbox(unittest.TestCase):
         self.assertEqual(self.rows(change(), ev("ack", 1, USER_A), objection(2, USER_A)),
                          [("origin", "answer"), None, ("destination", "ack")])
 
+    def test_answer_stays_after_publishing(self):
+        events = [change(), ev("ack", 1, USER_A), objection(2, USER_A), publish(3)]
+        adapt_ = ("destination", "adapt")
+        self.assertEqual(self.rows(*events), [("origin", "answer"), adapt_, adapt_])
+        self.assertEqual(self.rows(*events, answer(4, USER_A)), [None, adapt_, adapt_])
+
     def test_compatible_asks_nothing_to_consumers_until_published(self):
         self.assertEqual(self.rows(compatible()), [("origin", "publish"), None, None])
         self.assertEqual(self.rows(compatible(), publish(1)), [None, ("destination", "adapt"), ("destination", "adapt")])

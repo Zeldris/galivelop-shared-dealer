@@ -86,7 +86,8 @@ Consumidor:   pendiente ──acuse──▶ visto ──▶ conforme ⇄ objeci
 
 - Un solo mensaje del Dueño, con un estado por Consumidor. La respuesta y la adaptación son dos datos aparte.
 - Conformidad, Objeción, cierre y publicar con una Objeción mantenida los decide la persona; lo demás, el agente.
-- Publicar es un hecho: ningún evento con el reloj atrasado lo deshace, tampoco una retirada.
+- Publicar es un hecho: ninguna Conformidad, Objeción o retirada con el reloj atrasado lo deshace. De dos
+  publicaciones cuenta la primera por instante, y la CLI no escribe la segunda.
 - El diseño entero, en [`v0.6.md`](v0.6.md); los eventos y sus reglas, en [`h1-nucleo.md`](h1-nucleo.md).
 
 ### Suscripciones
@@ -109,7 +110,7 @@ gvsd-data/
 ```
 
 - **Id de mensaje:** ordenable por tiempo y sin contador compartido (tipo ULID), para que dos sesiones nunca
-  generen el mismo; se muestra abreviado (`P-7f3a2c`, `A-…`, `N-…`).
+  generen el mismo; se muestra abreviado (`P-7f3a2c`, `A-…`, `N-…`, `C-…`).
 - **Evento** (`gvsd.event/1`): id, mensaje, tipo de evento, instante, Repo que actúa, actor (`agent` o `person`,
   con la sesión o la herramienta), datos del evento (texto, Entrega, Espera de versión…).
 - **Eventos contradictorios** (dos Aceptaciones, una Aceptación y un Rechazo): se aplican en orden de instante; un
