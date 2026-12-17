@@ -33,6 +33,17 @@ Las tres últimas forman parte del check del proyecto (`check` de `.claude/gw.js
 
 La primera compilación tarda unos minutos (Skia); las siguientes reutilizan `app/target/`.
 
+### Espacio en disco de `app/target`
+
+`app/Cargo.toml` recorta la depuración del perfil `dev` (también lo usa `test`): `debug = "line-tables-only"` en el
+código propio y `debug = false` en las dependencias, que son casi todo el tamaño. Los fallos de test y los backtraces
+siguen dando archivo y línea del código del workspace; solo un depurador (gdb, lldb) pierde las variables. Para
+depurar con uno, `CARGO_PROFILE_DEV_DEBUG=2` en esa orden (recompila).
+
+Cada worktree tiene su `app/target`. Se borra al cerrar el PR de su rama (`rm -rf app/target` en ese worktree, o
+`bash tools/cargo.sh clean`), antes de quitar el worktree; nunca el `app/target` de otro. No se comparte un
+`CARGO_TARGET_DIR`: los binarios de test guardan la ruta del worktree donde se compilaron y fallan si se borra.
+
 ## Binarios para la Deck
 
 Los binarios compilados en la box enlazan con la glibc de Arch y no arrancan en SteamOS: el binario que se usa en
