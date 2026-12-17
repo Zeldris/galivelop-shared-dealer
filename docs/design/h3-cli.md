@@ -69,7 +69,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 - **Repo:** `owner/nombre` (en minúsculas al guardarlo y sin `.git`) o el nombre corto de su alta. Un nombre corto desconocido da
   `unknown_repo`.
-- **Mensaje:** el ULID entero, el id corto (`P-7f3a2c`, la letra se comprueba) o sus 6 caracteres solos, sin
+- **Mensaje:** el ULID entero, el id corto (`P-7f3a2c`, la letra se comprueba; `C-7f3a2c` en un Cambio de contrato) o sus 6 caracteres solos, sin
   distinguir mayúsculas. Si dos mensajes casan, `ambiguous_id` con la lista de ids enteros; si ninguno,
   `unknown_message`.
 
@@ -263,6 +263,11 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - **Esquemas nuevos (por defecto):** `gvsd.message/1` (lo que da `show --json` y cada item de `list --json`) y
   `gvsd.list/1` (`kind`, `at`, `stale`, `items`), para que la app (H5) lea un contrato y no la salida de turno.
   `gvsd.repos/1` para `repo list`. Los cuatro, con el formato de gart y validados en los tests.
+- **Cambio de contrato (v0.6):** el documento lleva `contract`, `draft`, `consumers` y, publicado, `published`, y no `to`;
+  `answered` solo va con `response: objected`; `published` lleva además `without`, `despite` y `reason` si los tiene, `closed` (`{at, reason}`) el `close` aplicado y cada respuesta `objection` si contesta una Objeción. `list --to <repo>` da los que tienen a ese Repo de Consumidor. `show` da en
+  texto el identificador de ahora y el nuevo, el borrador, la publicación y una línea por Consumidor. Sus textos libres
+  (título, cuerpo, motivos, Hilo, `via`) salen escapados si llevan caracteres de control, y los de varias líneas, con
+  sangría: no pueden imitar otra línea.
 - Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
 
 ### Equipos (v0.4, `docs/design/v0.4.md`)
@@ -294,13 +299,20 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - **Escribir:** todo evento lleva `actor.email` (`user.email` de git, en minúsculas) si hay. Con permisos activos, la
   `op` rechaza con `members.denied` (la misma regla de `check`): sin correo, `no_email`; no Miembro o fuera de
   permisos, `not_permitted`. Sin `members/`, nada cambia.
+- **Cambio de contrato (v0.6):** crear, publicar, cerrar, retirar y responder como Dueño piden `sends` del Dueño a todos
+  los Consumidores (al publicar, también a los que entran); `ack`, `agree`, `object`, `adapt` y responder como Consumidor,
+  `receives` en él. Un Repo que no es ninguno de los dos, `not_permitted`. `check` usa los Consumidores que el mensaje tenía
+  en el instante de cada evento: los que entran al publicar cuentan desde la publicación, y un `created` o un `publish` que
+  el núcleo ignora no cambia quiénes son. **(por defecto)** Si el Dueño es también Consumidor, sus acciones de
+  Consumidor piden `receives`, y una respuesta que no contesta una Objeción vale con cualquiera de los dos permisos.
 - **`repo add` y `subscribe`** (Q-97): con permisos activos, solo un Miembro admin o con `receives` o `sends` sobre ese
   Repo; si no, `not_permitted` (o `no_email`). `repo add` (alta o cambio de nombre corto) acepta `sends` con el Repo de
   origen o de destino (quien envía a un Repo lo da de alta para poder enviarle); `subscribe`, solo de origen o
   `receives` sobre el Repo que actúa (cambia lo que le llega). Sin `members/`, ni se pide el correo.
 - **Leer (`inbox`, `list`, `show`, `inbox --ack`; `check` no se filtra):** con permisos activos solo se ven los mensajes
   que `members.can_see` permite al correo: Petición o Aviso, si recibe en su Destino (`receives`) o puede enviar del
-  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Origen o recibir en un Repo suscrito al Origen. Lo demás se calcula
+  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Origen o recibir en un Repo suscrito al Origen; Cambio de contrato,
+  si recibe en algún Consumidor o puede enviar del Dueño a alguno. Lo demás se calcula
   como si no existiera (salvo las versiones publicadas: cuentan todos los Anuncios, también los ocultos, para que una
   Espera dé el mismo estado a todos) (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
   acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
@@ -317,7 +329,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 ### `gvsd check`
 
 Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/`), eventos ignorados del núcleo con su motivo
-(h1), eventos inválidos y Repos de `to`, `wait` o `subscriptions` sin alta. `--json`, sin esquema propio
+(h1), eventos inválidos y Repos de `to`, `wait`, `consumers` o `subscriptions` sin alta. `--json`, sin esquema propio
 **(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
 Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**
 

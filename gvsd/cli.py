@@ -201,10 +201,12 @@ def _add_read_commands(commands: Any) -> None:
     listing = commands.add_parser("list", parents=[_common(read=True)], help="list messages",
                                   description="List messages (default: the not final ones and the announcements of "
                                               f"the last {views.RECENT_DAYS} days).")
-    listing.add_argument("--channel", choices=("request", "notice", "announcement"), help="only this channel")
+    listing.add_argument("--channel", choices=("request", "notice", "announcement", "change"),
+                         help="only this channel")
     listing.add_argument("--status", choices=views.ALL_STATUSES, help="only this status (final ones included)")
     listing.add_argument("--from", dest="origin", metavar="REPO", help="only messages from this repo")
-    listing.add_argument("--to", metavar="REPO", help="only messages to this repo")
+    listing.add_argument("--to", metavar="REPO", help="only messages to this repo (a contract change, to one of its "
+                                                      "consumers)")
     listing.add_argument("--all", action="store_true", help="final messages and old announcements too")
     listing.set_defaults(run=_run_list)
     show = commands.add_parser("show", parents=[_common(read=True)], help="show a message with its thread and events",
