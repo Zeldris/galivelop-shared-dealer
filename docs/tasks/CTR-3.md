@@ -1,0 +1,33 @@
+# CTR-3 · La app y las skills, con los Cambios de contrato
+
+## Goal
+
+Que la persona responda a un Cambio de contrato desde la app, y que los agentes declaren, creen, publiquen y se adapten
+con las órdenes nuevas. Diseño: [`v0.6.md`](../design/v0.6.md). Va después de `CTR-2`.
+
+## Scope
+
+1. `gvsd-client`: el Canal, sus acciones y `consumers` en el contrato, con fixtures sacadas de la CLI real.
+2. Buzón con Conforme y Objetar (con motivo); Detalle con los dos identificadores, el commit del borrador y el estado de
+   cada Consumidor. La Notificación del Vigía nombra el Canal.
+3. Skills `gvsd-send` (`consumes scan`, `change`, `publish`) y `gvsd-inbox` (preparar la respuesta leyendo el código,
+   `adapt`), en `gvsd/skills/` y en la copia de `.claude/skills/`.
+
+Fuera: crear, publicar y declarar desde la app.
+
+## Acceptance
+
+- [ ] Detalle con 1 y con 20 Consumidores, en claro y oscuro, a la anchura mínima.
+- [ ] Objetar sin motivo no se envía, y un fallo conserva lo escrito.
+- [ ] Un documento de la 0.5 se lee igual, y una acción desconocida no rompe el Buzón.
+- [ ] Textos según `docs/marca.md`; skills con las órdenes tal como son en `--help`.
+- [ ] `h4-skills.md` y `h5-app.md` al día; check completo en verde.
+
+## Files
+
+`app/crates/gvsd-client/`, `app/crates/gvsd-app/`, `gvsd/skills/`, `.claude/skills/gvsd-*/`,
+`docs/design/h4-skills.md`, `docs/design/h5-app.md`
+
+## Change log
+
+- 2026-12-17: creada con el diseño de la v0.6.

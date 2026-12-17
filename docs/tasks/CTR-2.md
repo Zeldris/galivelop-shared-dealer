@@ -1,0 +1,37 @@
+# CTR-2 · El Canal Cambio de contrato
+
+## Goal
+
+Que el Dueño de un contrato avise de un cambio a todos sus Consumidores con un mensaje, y se vea quién está conforme,
+quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). Va después de `CTR-1`.
+
+## Scope
+
+1. Esquemas `gvsd.event/1`, `gvsd.message/1`, `gvsd.inbox/1` y `gvsd.list/1`: canal `change`, id `C-…`, eventos `agree`,
+   `object`, `publish` y `adapt`, y `reply` con `objection`.
+2. Núcleo: estado del mensaje y de cada Consumidor, cierre al adaptarse el último.
+3. CLI: `change`, `agree`, `object`, `reply --objection`, `publish`, `adapt`, y `ack`, `close` y `withdraw` en el Canal.
+4. Buzón de Dueño y Consumidor, permisos (`denied`, `can_see`), `show` y `list` en texto, y `check`.
+
+## Acceptance
+
+- [ ] El ciclo por CLI con dos Consumidores: creado, una Conformidad y una Objeción, contestada, publicado, los dos
+  adaptados y cerrado solo; sus declaraciones pasan al identificador nuevo.
+- [ ] Un cambio compatible no pide nada hasta publicarse, y luego pide adaptarse.
+- [ ] Cada error de `v0.6.md` con su código y su motivo: `not_owner`, `no_consumers`, `wrong_schema`,
+  `missing_response`, `objection_open`, `still_declared`, `not_pushed`.
+- [ ] `agree`, `object` y publicar con una Objeción mantenida los rechaza el núcleo si el actor es un agente.
+- [ ] Quien declara el Consumo entre la creación y la publicación entra al publicar.
+- [ ] Un evento con el reloj atrasado no deshace una publicación.
+- [ ] Con permisos activos, cada acción y la lectura filtrada, según `v0.6.md`.
+- [ ] Peticiones, Avisos y Anuncios se comportan igual; `ddd.md`, `h1-nucleo.md` y `h3-cli.md` al día; check completo en
+  verde.
+
+## Files
+
+`gvsd/schemas/`, `gvsd/core.py`, `gvsd/ids.py`, `gvsd/inbox.py`, `gvsd/members.py`, `gvsd/ops.py`, `gvsd/delivery.py`,
+`gvsd/views.py`, `gvsd/cli.py`, `tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`
+
+## Change log
+
+- 2026-12-17: creada con el diseño de la v0.6.
