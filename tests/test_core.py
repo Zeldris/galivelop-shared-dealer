@@ -355,6 +355,7 @@ class Contradictions(unittest.TestCase):
 
 PIECES = [{"key": "73", "description": "icono"}, {"key": "74", "description": "fondo", "format": "png"}]
 SHA = "a" * 64
+COMMIT, AGAIN = "abc1234" + "0" * 33, "def5678" + "0" * 33  # con archivos, el sha va entero
 
 
 def file_(path, piece=None, candidate=None):
@@ -368,7 +369,7 @@ def file_(path, piece=None, candidate=None):
 
 def activo(files=None, delivery=None):
     """Una Petición `activo` con Piezas, aceptada, y su `deliver` (con `files` si se dan)."""
-    data = {"delivery": delivery or {"commit": "abc1234"}}
+    data = {"delivery": delivery or {"commit": COMMIT}}
     if files is not None:
         data["files"] = files
     return [created(request_type="activo", pieces=PIECES), ev("ack", 1, DEST), ev("accept", 2, DEST, actor="person"),
@@ -398,9 +399,9 @@ class Assets(unittest.TestCase):
         self.assertEqual(m.returns, [core.Return(ORIGIN, "person", at(4), "no vale")])
         self.assertEqual(m.last_by, ORIGIN)
         # un deliver posterior vuelve a poner Entrega y archivos, y uno sin archivos los deja vacíos
-        again = [ev("deliver", 5, DEST, {"delivery": {"commit": "def5678"}, "files": [file_("b")]})]
+        again = [ev("deliver", 5, DEST, {"delivery": {"commit": AGAIN}, "files": [file_("b")]})]
         m = one(activo([file_("a")]) + [ev("return", 4, ORIGIN, {"reason": "x"})] + again)
-        self.assertEqual((m.status, m.delivery, [f["path"] for f in m.files]), ("delivered", {"commit": "def5678"}, ["b"]))
+        self.assertEqual((m.status, m.delivery, [f["path"] for f in m.files]), ("delivered", {"commit": AGAIN}, ["b"]))
         again = [ev("deliver", 5, DEST, {"delivery": {"commit": "def5678"}})]
         m = one(activo([file_("a")]) + [ev("return", 4, ORIGIN, {"reason": "x"})] + again)
         self.assertEqual(m.files, [])
@@ -437,7 +438,7 @@ class Assets(unittest.TestCase):
 
     def test_return_out_of_order(self):
         events = activo([file_("a")]) + [ev("return", 4, ORIGIN, {"reason": "r"}),
-                                         ev("deliver", 5, DEST, {"delivery": {"commit": "def5678"}, "files": [file_("b")]})]
+                                         ev("deliver", 5, DEST, {"delivery": {"commit": AGAIN}, "files": [file_("b")]})]
         reference = one(events)
         for _ in range(10):
             shuffled = random.sample(events, len(events))
@@ -454,7 +455,7 @@ class Assets(unittest.TestCase):
             self.assertEqual((m.status, m.delivery, m.files, m.updated), ("accepted", None, [], at(2)))
         # una Petición sin Piezas tampoco tiene Piezas a las que apuntar
         events = [created(request_type="activo"), ev("ack", 1, DEST), ev("accept", 2, DEST, actor="person"),
-                  ev("deliver", 3, DEST, {"delivery": {"commit": "abc1234"}, "files": [file_("a", "73")]})]
+                  ev("deliver", 3, DEST, {"delivery": {"commit": COMMIT}, "files": [file_("a", "73")]})]
         self.assertEqual(self.rejected(*events)[1][0][0], core.BAD_CONTENT)
 
     def test_unsafe_file_paths_are_bad_content(self):
@@ -475,7 +476,7 @@ class Assets(unittest.TestCase):
 
     def test_bad_content_after_a_return_keeps_the_state(self):
         events = activo([file_("a")]) + [ev("return", 4, ORIGIN, {"reason": "r"}),
-                                         ev("deliver", 5, DEST, {"delivery": {"commit": "def5678"},
+                                         ev("deliver", 5, DEST, {"delivery": {"commit": AGAIN},
                                                                  "files": [file_("b"), file_("b")]})]
         m, ignored = self.rejected(*events)
         self.assertEqual(([c for c, _ in ignored], m.status, m.delivery, m.files, len(m.returns)),
@@ -487,13 +488,20 @@ class Assets(unittest.TestCase):
         self.assertEqual((r.messages, [i.code for i in r.ignored]), ({}, [core.BAD_CONTENT, core.NO_CREATED]))
         self.assertIn("'a'", r.ignored[0].text)
 
+    def test_files_need_the_whole_commit_id(self):
+        r = core.compute(activo([file_("a")], {"commit": "abc1234"}))
+        self.assertEqual([i.code for i in r.ignored], [core.INVALID])
+        self.assertIn("/data/delivery/commit", r.ignored[0].text)
+        self.assertEqual((r.messages[MSG].status, r.messages[MSG].files), ("accepted", []))
+        self.assertEqual(one(activo(None, {"commit": "abc1234"})).status, "delivered")
+
     def test_invalid_shapes_are_invalid_events(self):
         deliver = lambda data: ev("deliver", 3, DEST, data)
         for event in (
             deliver({"delivery": {"version": "0.4"}, "files": [file_("a")]}),   # solo con commit
             deliver({"delivery": {"file": "a"}, "files": [file_("a")]}),
-            deliver({"delivery": {"commit": "abc1234"}, "files": []}),
-            deliver({"delivery": {"commit": "abc1234"}, "files": [file_("a", candidate=True)]}),  # candidate sin piece
+            deliver({"delivery": {"commit": COMMIT}, "files": []}),
+            deliver({"delivery": {"commit": COMMIT}, "files": [file_("a", candidate=True)]}),  # candidate sin piece
             ev("return", 4, ORIGIN, {}),
             created(request_type="otro", pieces=PIECES),
             created(request_type="activo", pieces=[]),

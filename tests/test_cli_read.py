@@ -326,7 +326,7 @@ class ShowTest(ReadTestCase):
                   {"channel": "request", "to": "acme/gart", "title": "Assets", "request_type": "activo", "pieces": pieces})
         self.hand(ULID_A, "ack", "acme/gart", {})
         self.hand(ULID_A, "accept", "acme/gart", {}, actor="person")
-        self.hand(ULID_A, "deliver", "acme/gart", {"delivery": {"commit": "abc1234"}, "files": files})
+        self.hand(ULID_A, "deliver", "acme/gart", {"delivery": {"commit": "c" * 40}, "files": files})
         document = self.read_json("gvsd.message/1", "show", ULID_A[-6:].lower())
         self.assertEqual((document["pieces"], document["files"], "returns" in document), (pieces, files, False))
         code, out, err = self.run_cli("show", ULID_A[-6:].lower())
@@ -442,6 +442,18 @@ class CheckTest(ReadTestCase):
         problems = self.problems()
         self.assertEqual(sorted((p["code"], p["event"]) for p in problems),
                          [("duplicate_id", ULID_B), ("unregistered_repo", ULID_B)])
+
+    def test_a_delivery_of_files_with_a_short_commit(self):
+        self.hand(ULID_A, "created", "acme/galivelop-grun",
+                  {"channel": "request", "to": "acme/gart", "title": "Assets", "request_type": "activo"})
+        self.hand(ULID_A, "ack", "acme/gart", {})
+        self.hand(ULID_A, "accept", "acme/gart", {}, actor="person")
+        self.seed_event("short", "deliver", data={"delivery": {"commit": "abc1234"}, "files": [
+            {"path": "a", "size": 1, "sha256": "b" * 64}]})
+        [problem] = self.problems()
+        self.assertEqual((problem["event"], problem["code"]), (ULID_B, "invalid"))
+        self.assertIn("/data/delivery/commit: does not match", problem["message"])
+        self.assertEqual(self.read_json("gvsd.message/1", "show", ULID_A)["status"], "accepted")
 
     def test_invalid_event(self):
         self.seed_event("bad", "ack", data={"x": 1})

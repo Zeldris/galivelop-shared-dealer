@@ -63,11 +63,13 @@ def environment(base: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None = None,
         config: Sequence[str] = (), check: bool = True, text: bool = True,
-        git_dir: str | os.PathLike | None = None) -> GitResult:
+        git_dir: str | os.PathLike | None = None, without: Sequence[str] = ()) -> GitResult:
     """`git -c <config>... <args>`. Con `check`, una salida distinta de 0 lanza `GitError`.
 
     `git_dir` nombra el repositorio con `--git-dir` en vez de buscarlo desde `cwd`: un repo `--bare` lo necesita donde
     la persona tiene `safe.bareRepository=explicit`.
+
+    `without` son variables que, solo en esta llamada, git no hereda.
 
     Con `text=False`, `stdout` son los bytes tal cual (nombres que no son UTF-8); `stderr` sigue siendo texto.
     Pasado `timeout` (segundos) mata el grupo de procesos entero y lanza `GitError`, con o sin `check`.
@@ -76,12 +78,15 @@ def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None 
     for option in config:
         command += ["-c", option]
     command += args
+    env = environment()
+    for name in without:
+        env.pop(name, None)
     label = "git " + " ".join(args[:2])
     if cwd is not None and not os.path.isdir(cwd):
         raise GitError(f"{label}: no such directory: {os.fspath(cwd)}")
     try:
         process = subprocess.Popen(
-            command, cwd=cwd, env=environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, **_text_options(text), **_group_options(sys.platform))
     except OSError as exc:
         raise GitError(f"cannot run git: {exc}") from exc

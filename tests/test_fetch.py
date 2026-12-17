@@ -33,6 +33,17 @@ def can_link():
     return True
 
 
+def knows_sha256():
+    with tempfile.TemporaryDirectory() as folder:
+        return git.run("init", "-q", "--bare", "--object-format=sha256", folder, check=False).returncode == 0
+
+
+def remove_tree(folder):
+    """Borra un repo, también con sus objetos de solo lectura en Windows."""
+    shutil.rmtree(folder, onerror=lambda function, path, _: (os.chmod(path, stat.S_IWRITE), function(path)))
+
+
+SHA256 = unittest.skipUnless(knows_sha256(), "el git de esta máquina no hace repos sha256")
 LINKS = unittest.skipUnless(can_link(), "esta máquina no deja crear enlaces simbólicos")
 
 
@@ -194,7 +205,25 @@ class BringTest(FetchTestCase):
             self.fetch(message)
             message.delivery = {"commit": "1" * 64}
             self.refuses("not_available", "cannot fetch", message, into="other")
-        self.assertEqual(inits, [[], ["--object-format=sha256"]])
+        self.assertEqual(inits[0], [])
+        self.assertEqual(inits[-1], ["--object-format=sha256"])
+
+    def test_the_default_hash_of_the_environment_does_not_decide(self):
+        message = self.delivered({"a": b"x"})
+        with mock.patch.dict(os.environ, GIT_DEFAULT_HASH="sha256"):
+            self.assertEqual(self.statuses(self.fetch(message)), {"in/a": "written"})
+
+    @SHA256
+    def test_a_sha256_remote(self):
+        remove_tree(self.code)
+        git.run("init", "-q", "--bare", "--object-format=sha256", str(self.code))
+        git.run("config", "uploadpack.allowFilter", "true", cwd=self.code)
+        message = self.delivered({"e/a": b"x", "e/b": BINARY})
+        self.assertEqual(len(message.delivery["commit"]), 64)
+        for into, default in (("one", "sha1"), ("two", "sha256")):
+            with self.subTest(default=default), mock.patch.dict(os.environ, GIT_DEFAULT_HASH=default):
+                self.assertEqual(self.statuses(self.fetch(message, into=into)),
+                                 {f"{into}/a": "written", f"{into}/b": "written"})
 
 
 class NotAvailableTest(FetchTestCase):
@@ -220,7 +249,7 @@ class NotAvailableTest(FetchTestCase):
         message = self.delivered({"a": b"x"})
         message.delivery = {"commit": "1" * 40}
         self.refuses("not_available", "the commit is no longer there", message)
-        shutil.rmtree(self.code, onerror=lambda function, path, _: (os.chmod(path, stat.S_IWRITE), function(path)))
+        remove_tree(self.code)
         self.refuses("not_available", "cannot fetch the commit 1111111 of acme/gart", message)
 
     def test_an_object_that_is_not_a_commit(self):
@@ -262,6 +291,157 @@ class NotAvailableTest(FetchTestCase):
         message.files[1]["size"] = 10
         with mock.patch.object(git, "blob_digests", side_effect=AssertionError("a blob was copied")):
             self.assertNotIn("e/a", self.refuses("checksum", "e/big", message))
+
+
+class FilterSetUp:
+    """El mismo remoto, pero como los de verdad: deja pedir un commit sin sus archivos."""
+
+    def setUp(self):
+        super().setUp()
+        git.run("config", "uploadpack.allowFilter", "true", cwd=self.code)
+
+
+class FilterBringTest(FilterSetUp, BringTest):
+    """Todo lo de `BringTest`, con filtros."""
+
+
+class FilterNotAvailableTest(FilterSetUp, NotAvailableTest):
+    """Todo lo de `NotAvailableTest`, con filtros."""
+
+
+class OnlyListedTest(FilterSetUp, FetchTestCase):
+    """Lo que baja `fetch`: solo los archivos de la Entrega, y todo solo si no hay otra manera."""
+    FILES = {"e/a.bin": BINARY, "e/ñ o.txt": b"con espacio", "e/sub/c": b"c"}
+
+    def setUp(self):
+        super().setUp()
+        self.sha = commit_files(self.code, {**self.FILES, "e/big.bin": b"not delivered" * 100, "z/other": b"other",
+                                            "z/sub": b"", "z/link": b"../e/a.bin"},
+                                modes={"z/sub": "160000", "z/link": "120000"})
+        self.entries = [entry(path, data) for path, data in self.FILES.items()]
+        self.real = git.run
+
+    def oid(self, path):
+        return self.real("rev-parse", f"{self.sha}:{path}", cwd=self.code).stdout.strip()
+
+    def bring(self, change=lambda args, options: None):
+        """Los archivos llegan bien; devuelve los argumentos de cada `git fetch` y los blobs que bajaron, en todos los
+        repos temporales. `change` puede tocar las opciones de una llamada, o contestarla en vez de git."""
+        calls, blobs = [], set()
+        digests = git.blob_digests
+
+        def run(*args, **options):
+            if args[0] == "fetch":
+                calls.append(args)
+            answer = change(args, options)
+            return self.real(*args, **options) if answer is None else answer
+
+        def look(*args, **options):
+            for bare in self.tmp.glob("*/*.git"):
+                listed = self.real("cat-file", "--batch-all-objects", "--batch-check", cwd=bare).stdout
+                blobs.update(line.split()[0] for line in listed.splitlines() if " blob " in line)
+            return digests(*args, **options)
+        with mock.patch.object(git, "run", run), mock.patch.object(git, "blob_digests", look):
+            self.fetch(self.message(self.entries, self.sha))
+        self.assertEqual({path: (self.top / "in" / path[2:]).read_bytes() for path in self.FILES}, self.FILES)
+        return calls, blobs
+
+    def whole(self, calls):
+        return [call for call in calls if "--depth=1" in call and not any(arg.startswith("--filter") for arg in call)]
+
+    def test_a_blob_that_was_not_delivered_does_not_arrive(self):
+        calls, blobs = self.bring()
+        self.assertNotIn(self.oid("e/big.bin"), blobs, "a file that was not delivered was downloaded")
+        self.assertEqual(blobs, {self.oid(path) for path in self.FILES})
+        self.assertEqual((len(calls), self.whole(calls)), (2, []))
+
+    def test_a_remote_that_ignores_the_filter_is_asked_only_once(self):
+        git.run("config", "uploadpack.allowFilter", "false", cwd=self.code)
+        calls, blobs = self.bring()
+        self.assertIn(self.oid("e/big.bin"), blobs)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_remote_that_refuses_the_filter_sends_it_all(self):
+        git.run("config", "uploadpackfilter.allow", "false", cwd=self.code)
+        calls, _ = self.bring()
+        self.assertEqual((len(calls), len(self.whole(calls))), (2, 1))
+
+    def test_a_git_without_filters_gets_it_all(self):
+        def old(args, options):
+            if any(arg.startswith("--filter") for arg in args):
+                return git.GitResult(129, "", "error: unknown option `filter=blob:none'")
+        calls, _ = self.bring(old)
+        self.assertEqual(len(self.whole(calls)), 1)
+
+    def old_protocol(self, args, options):
+        """Con la versión 0 un remoto solo sirve lo que anuncia: las puntas de sus ramas."""
+        options["config"] = [option.replace("protocol.version=2", "protocol.version=0")
+                             for option in options.get("config", ())]
+
+    def test_a_remote_that_does_not_serve_a_loose_blob_sends_it_all(self):
+        calls, _ = self.bring(self.old_protocol)
+        self.assertEqual((len(calls), len(self.whole(calls))), (3, 1))
+
+    def test_a_remote_that_refuses_a_commit_that_is_not_a_tip(self):
+        commit_files(self.code, {"later": b"x"})
+        self.bring()  # con la versión 2 sí la sirve
+
+        def run(*args, **options):
+            self.old_protocol(args, options)
+            return self.real(*args, **options)
+        with mock.patch.object(git, "run", run):
+            self.assertIn("unadvertised object", self.refuses("not_available", "cannot fetch the commit",
+                                                              self.message(self.entries, self.sha), into="other"))
+
+    def test_folders_that_do_not_arrive_are_not_looked_for_later(self):
+        def no_folders(args, options):
+            if "--filter=blob:none" in args:
+                args = [arg.replace("blob:none", "tree:0") for arg in args]
+                return self.real(*args, **options)
+        calls, _ = self.bring(no_folders)  # si git las pidiera por su cuenta, no haría falta traerlo todo
+        self.assertEqual((len(calls), len(self.whole(calls))), (2, 1))
+
+    def test_the_remote_is_not_written_in_the_configuration_of_the_temporary_repos(self):
+        written = []
+
+        def look(args, options):
+            if args[0] == "cat-file":
+                written.append((Path(options["cwd"]) / "config").read_text(encoding="utf-8"))
+        self.bring(look)
+        self.assertEqual(len(written), 2)
+        self.assertIn("promisor", written[0])
+        self.assertNotIn("acme", "".join(written))
+        self.assertNotIn("url", "".join(written))
+
+    def test_many_files_are_asked_for_in_several_times(self):
+        with mock.patch.object(fetch, "_WANTS", 2):
+            calls, blobs = self.bring()
+        self.assertEqual([len(call) - call.index("--") - 2 for call in calls], [1, 2, 1])
+        self.assertEqual(blobs, {self.oid(path) for path in self.FILES})
+
+    def test_the_longest_list_fits_in_a_windows_command_line(self):
+        self.assertLess(fetch._WANTS * 65 + 2000, 32767)
+
+    def stop_at_the_files(self, error):
+        def run(*args, **options):
+            if args[0] == "fetch" and "--depth=1" not in args:
+                self.assertLessEqual(options["timeout"], 100)  # el plazo es uno para todo, no uno por vez
+                raise error
+            return self.real(*args, **options)
+        clock = mock.Mock(wraps=fetch.time, monotonic=mock.Mock(side_effect=[0.0, 1.0, fetch.FETCH_TIMEOUT - 100]))
+        return mock.patch.object(git, "run", run), mock.patch.object(fetch, "time", clock)
+
+    def test_no_answer_for_the_files_is_a_network_error_within_the_same_limit(self):
+        run, clock = self.stop_at_the_files(git.GitError("git fetch: timed out after 100 s", timed_out=True))
+        with run, clock:
+            self.refuses("network", "timed out", self.message(self.entries, self.sha))
+
+    def test_a_ctrl_c_while_the_files_arrive_leaves_nothing(self):
+        run, clock = self.stop_at_the_files(KeyboardInterrupt())
+        before = snapshot(self.top)
+        with run, clock, self.assertRaises(KeyboardInterrupt):
+            fetch.fetch(self.message(self.entries, self.sha), self.top, "in")
+        self.assertEqual((snapshot(self.top), list(self.tmp.iterdir())), (before, []))
 
 
 class CheckoutTest(FetchTestCase):
@@ -880,7 +1060,9 @@ class FetchCliTest(MessagesTestCase):
 
         def run(*args, **options):
             if "--depth=1" in args:
-                self.assertEqual(args[-2:], ("https://someone:s3cretpass@nowhere.invalid/acme/gart", self.sha))  # gw-allow-private: URL de ejemplo
+                self.assertEqual(args[-1], self.sha)
+                url = "https://someone:s3cretpass@nowhere.invalid/acme/gart"  # gw-allow-private: URL de ejemplo
+                self.assertIn(f"remote.{args[-2]}.url={url}", options["config"])
                 return stderr
             return real(*args, **options)
         with mock.patch.object(fetch.git, "run", run):
