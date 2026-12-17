@@ -18,9 +18,9 @@ Detalle de cada uno en `docs/records/pending.md` («ACT-2» y «Cierre v0.5»; s
 
 ## Acceptance
 
-- [ ] Un test por leve que falla sin su arreglo (`red-without-fix.sh`) y comprueba el motivo; el 3, además, probado en
+- [x] Un test por leve que falla sin su arreglo (`red-without-fix.sh`) y comprueba el motivo; el 3, además, probado en
   Windows o apuntado como pendiente de la persona.
-- [ ] El check completo en verde.
+- [x] El check completo en verde.
 
 ## Files
 
