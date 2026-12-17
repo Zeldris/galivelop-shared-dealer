@@ -931,28 +931,92 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-104
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: v0.6, forma: a) un Canal nuevo, un solo mensaje del dueño del contrato a todos sus consumidores, con un estado por consumidor; b) una Petición por consumidor, creadas de golpe y enlazadas entre sí; c) ampliar el Anuncio, sin respuesta de nadie
 - Recommendation: a: es un solo mensaje con una sola discusión, y se ve de un vistazo quién falta; con b hay que repetir el texto y reunir las respuestas a mano
+- Answer: a
+- Answered: 2026-12-17
 
 ## Q-105
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: v0.6, quién consume: a) cada Repo declara en el Repo de datos los contratos que consume, y una orden los busca en su checkout y propone la lista para confirmarla; b) solo la búsqueda automática, sin declarar nada; c) el dueño escribe los destinatarios a mano en cada Propuesta
 - Recommendation: a: es lo único que cubre las constantes en el código y las lecturas de --json; la búsqueda evita depender de la memoria
+- Answer: a
+- Answered: 2026-12-17
 
 ## Q-106
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: v0.6, qué se espera de cada consumidor: a) dos respuestas: antes del cambio, conforme u objeción con motivo, y después de publicarlo, adaptado; b) solo la de antes; c) solo la de después
 - Recommendation: a: son los dos fallos vistos: avisar tarde y copias que se quedan atrás sin que nadie lo note
+- Answer: a
+- Answered: 2026-12-17
 
 ## Q-107
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: v0.6, qué contratos: a) solo los que tienen identificador de gart (grun.lock/1, gvsd.inbox/1), y lo demás sigue como Petición de tipo contrato; b) también contratos con nombre libre (una variable de entorno, una orden de la CLI)
 - Recommendation: a: un identificador exacto permite saber quién es el dueño y quién consume; lo demás ya funciona como Petición
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-108
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, nombre del Canal nuevo: a) Cambio de contrato; b) Propuesta de contrato; c) otro
+- Recommendation: a: Cambio de contrato; «Propuesta» ya es del canal del flujo, y el Tipo de petición contrato (un consumidor pide al dueño que cambie algo) sigue igual
+
+## Q-109
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, qué lleva el mensaje: a) el identificador de ahora y el nuevo (grun.lock/1 a grun.lock/2, o el mismo si es compatible), qué cambia y el commit del remoto del dueño con el borrador del esquema; b) además, una copia del esquema dentro del Repo de datos; c) solo texto
+- Recommendation: a: cada repo tiene el esquema en su remoto y el Repo de datos sigue llevando solo mensajes (ADR 0007)
+
+## Q-110
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, cambios compatibles (un campo opcional nuevo): a) solo piden adaptado después de publicar; los que rompen piden las dos respuestas; b) todos piden las dos; c) los compatibles no piden nada
+- Recommendation: a: si es compatible nadie tiene que opinar antes, pero una copia vieja sigue siendo una copia vieja
+
+## Q-111
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, quién responde en el consumidor: a) conforme u objeción lo decide la persona, con lo que el agente haya mirado en el código; adaptado lo apunta el agente con un commit comprobado en el remoto; b) todo el agente; c) todo la persona
+- Recommendation: a: como las Peticiones (Q-4): la persona decide, el agente prepara; adaptado es un hecho comprobable
+
+## Q-112
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, una objeción: a) no bloquea, pero gvsd no deja marcar el cambio como publicado hasta que el dueño la conteste, y seguir adelante con ella lo decide la persona con un motivo; b) bloquea hasta que el consumidor la retire; c) es solo informativa
+- Recommendation: a: no para al dueño por un consumidor olvidado, y no deja pasar una objeción sin contestar
+
+## Q-113
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, un consumidor que no contesta: a) sin plazo; al publicar, gvsd enseña quién falta y pide confirmarlo; b) con una fecha límite en el mensaje; c) bloquea hasta que conteste
+- Recommendation: a: la lista de quién falta ya avisa; un plazo solo añade fechas que vigilar
+
+## Q-114
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, la app: a) el cambio sale en el Buzón con Conforme y Objetar, y su detalle enseña el estado de cada consumidor; crear y declarar, solo con la CLI; b) además crear cambios y declarar consumos desde la app; c) nada en la app
+- Recommendation: a: es donde ya decides las Peticiones; crear un cambio pide leer código y lo hace el agente
+
+## Q-115
+- Refs:
+- Status: open
+- Asked: 2026-12-17
+- Question: v0.6, caso real que cierra la versión: a) un cambio de grun.lock/1 (dueño galivelop-runtime; lo usan hoy voice-generator y worlds), con la versión para Windows como candidato si runtime la confirma; b) un cambio de gvsd.inbox/1, que es nuestro y solo lo lee el flujo; c) una prueba declarada
+- Recommendation: a: son consumidores de dos clases (copia en voice-generator, constante propia en worlds), justo lo que hoy no se ve
