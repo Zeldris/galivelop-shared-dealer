@@ -104,7 +104,7 @@ def _remote(*args: str, cwd: str | os.PathLike) -> git.GitResult:
         return git.run(*args, cwd=cwd, timeout=REMOTE_TIMEOUT, check=False)
     except git.GitError as exc:
         if exc.timed_out:
-            raise GvsdError("network", f"{exc.message}: cannot check the delivery against the remote") from exc
+            raise GvsdError("network", f"{exc.message}: cannot check it against the remote") from exc
         raise
 
 
@@ -190,6 +190,8 @@ def read_files(selection: Selection, sha: str, cwd: str | os.PathLike) -> List[D
 class Checker:
     """`ops.Confirm` de una Entrega: comprueba una vez (un reintento de la escritura no repite git ni el aviso)."""
 
+    what = "the delivery"  # qué se comprueba, para los mensajes (`gvsd/change.py` comprueba así un borrador)
+
     def __init__(self, delivery: Dict[str, str], cwd: str | os.PathLike, warn: Callable[[str], None],
                  selection: Optional[Selection] = None) -> None:
         self.delivery, self.cwd, self.warn = delivery, cwd, warn
@@ -216,7 +218,7 @@ class Checker:
             return self.delivery
         here = context.repo_of_origin(_raw_origin(self.cwd))
         if here != repo:
-            raise GvsdError("not_in_repo", f"the delivery is checked in a checkout of {repo}, and this folder is a "
+            raise GvsdError("not_in_repo", f"{self.what} is checked in a checkout of {repo}, and this folder is a "
                                            f"checkout of {here}: run it from {repo}")
         if "commit" not in self.delivery:
             return {"file": self._file()}

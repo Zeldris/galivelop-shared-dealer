@@ -62,7 +62,8 @@ def written_line(outcome: Mapping[str, Any], result: WriteResult) -> str:
     if outcome["event"] == "created" and outcome["channel"] == "announcement":
         return f"gvsd: {short} announced version {outcome['version']} (commit {commit})"
     if outcome["event"] == "created" and outcome["channel"] == "change":
-        return f"gvsd: {short} contract change sent to its consumers (now {status}, commit {commit})"
+        names = f": {', '.join(outcome['consumers'])}" if outcome.get("consumers") else ""
+        return f"gvsd: {short} contract change sent to its consumers{names} (now {status}, commit {commit})"
     if outcome["event"] == "created":
         what = "notice" if outcome["channel"] == "notice" else "request"
         return f"gvsd: {short} {what} sent to {outcome['to']} (now {status}, commit {commit})"
