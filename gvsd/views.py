@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from datetime import timedelta
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from gvsd import consumes as consumption, core, datarepo, ids, members
 from gvsd.datarepo import Snapshot, WriteResult
@@ -21,11 +21,26 @@ def _plain(text: str) -> str:
     comillas y escapado, como `consumes.show`; también los de control C1 y los separadores de línea de Unicode."""
     if not any(_is_control(char) for char in text):
         return text
+    return _quoted(text)
+
+
+def _quoted(text: str) -> str:
     return "".join(f"\\u{ord(char):04x}" if _is_control(char) else char for char in json.dumps(text, ensure_ascii=False))
 
 
+_BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
 def _is_control(char: str) -> bool:
-    return unicodedata.category(char) in ("Cc", "Zl", "Zp", "Cs")
+    return unicodedata.category(char) in ("Cc", "Zl", "Zp", "Cs") or char in _BIDI
+
+
+def _via(text: str) -> str:
+    """El `via` de un evento en `show`: tal cual si solo lleva letras, cifras, `-`, `_`, `.` y espacios; si no, entre
+    comillas y escapado, para que no pueda imitar la nota `[ignored: ...]` de su línea."""
+    if all(char.isalnum() or char in "-_. " for char in text):
+        return text
+    return _quoted(text)
 
 
 def _plain_lines(text: str, indent: str) -> List[str]:
@@ -129,7 +144,7 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
         "kind": "gvsd.message/1", "id": message.id, "short": ids.short_id(message.channel, message.id),
         "channel": message.channel, "status": message.effective_status, "from": message.origin,
         "title": message.title, "created": message.created, "updated": message.updated,
-        "replies": [{"repo": r.repo, "actor": r.actor, "at": r.at, "text": r.text} for r in message.replies]}
+        "replies": [_reply(r, message.channel) for r in message.replies]}
     if message.request_type is not None:
         document["request_type"] = message.request_type
     if message.to is not None:
@@ -155,15 +170,33 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
                                for r in message.returns]
     if message.channel == "change":
         document.update(_change_fields(message))
+        for event in ordered:
+            if event.get("event") == "close" and id(event) not in codes:
+                document["closed"] = {"at": event["at"], "reason": event["data"]["reason"]}
+                break
     document["events"] = [_event_entry(e, codes) for e in ordered]
     return document
+
+
+def _reply(reply: core.Reply, channel: str) -> Dict[str, Any]:
+    item: Dict[str, Any] = {"repo": reply.repo, "actor": reply.actor, "at": reply.at, "text": reply.text}
+    if channel == "change" and reply.objection is not None:
+        item["objection"] = reply.objection
+    return item
 
 
 def _change_fields(message: core.Message) -> Dict[str, Any]:
     """Lo propio de un Cambio de contrato en `gvsd.message/1`: `answered` solo va con una Objeción."""
     fields: Dict[str, Any] = {"contract": dict(message.contract), "draft": dict(message.draft)}
     if message.publication is not None:
-        fields["published"] = dict(message.publication.target, at=message.publication.at)
+        publication = message.publication
+        fields["published"] = dict(publication.target, at=publication.at)
+        if publication.without:
+            fields["published"]["without"] = list(publication.without)
+        if publication.despite:
+            fields["published"]["despite"] = list(publication.despite)
+        if publication.reason is not None:
+            fields["published"]["reason"] = publication.reason
     fields["consumers"] = []
     for consumer in message.consumers:
         entry: Dict[str, Any] = {"repo": consumer.repo, "response": consumer.response}
@@ -255,6 +288,14 @@ def _change_lines(document: Mapping[str, Any]) -> List[str]:
     if published:
         key = "commit" if "commit" in published else "version"
         lines.append(f"published: {key} {published[key]} at {published['at']}")
+        if published.get("without"):
+            lines.append(f"  without an answer from: {', '.join(published['without'])}")
+        if published.get("despite"):
+            lines.append(f"  despite the objection of: {', '.join(published['despite'])}")
+        if "reason" in published:
+            lines.append(f"  reason: {_plain(published['reason'])}")
+    if "closed" in document:
+        lines.append(f"closed at {document['closed']['at']}: {_plain(document['closed']['reason'])}")
     lines += [f"title: {_plain(document['title'])}", f"created {document['created']}, updated {document['updated']}"]
     if "body" in document:
         lines += ["", "body:", *_plain_lines(document["body"], "  ")]
@@ -264,14 +305,15 @@ def _change_lines(document: Mapping[str, Any]) -> List[str]:
         lines += ["", "thread:"]
         for reply in document["replies"]:
             first, *rest = _plain_lines(reply["text"], "      ")
-            lines += [f"  {reply['at']}  {reply['repo']} ({reply['actor']}): {first.strip()}", *rest]
+            answers = f" answering {reply['objection']}" if "objection" in reply else ""
+            lines += [f"  {reply['at']}  {reply['repo']} ({reply['actor']}){answers}: {first.strip()}", *rest]
     return lines
 
 
 def show_lines(document: Mapping[str, Any]) -> List[str]:
     """El texto de `show`: cabecera, cuerpo, Espera, Entrega, Hilo y eventos (con los ignorados y su motivo)."""
     if document["channel"] == "change":
-        return _change_lines(document) + _event_lines(document, _plain)
+        return _change_lines(document) + _event_lines(document)
     lines = [f"{document['short']}  {document['status']}  {_kind(document)}"]
     if document["channel"] == "announcement":
         lines.append(f"from {document['from']}, version {document['version']}")
@@ -311,10 +353,10 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     return lines + _event_lines(document)
 
 
-def _event_lines(document: Mapping[str, Any], clean: Callable[[str], str] = str) -> List[str]:
+def _event_lines(document: Mapping[str, Any]) -> List[str]:
     lines = ["", "events:"]
     for entry in document["events"]:
-        who = f"{entry['repo']} ({entry['actor']['kind']}, {clean(entry['actor']['via'])})" if "repo" in entry else "?"
+        who = f"{entry['repo']} ({entry['actor']['kind']}, {_via(entry['actor']['via'])})" if "repo" in entry else "?"
         note = "" if entry["applied"] else f"  [ignored: {entry['reason']}]"
         lines.append(f"  {entry.get('at', '?')}  {entry.get('event', '?'):<8}  {who}{note}")
     return lines

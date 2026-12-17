@@ -264,7 +264,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   `gvsd.list/1` (`kind`, `at`, `stale`, `items`), para que la app (H5) lea un contrato y no la salida de turno.
   `gvsd.repos/1` para `repo list`. Los cuatro, con el formato de gart y validados en los tests.
 - **Cambio de contrato (v0.6):** el documento lleva `contract`, `draft`, `consumers` y, publicado, `published`, y no `to`;
-  `answered` solo va con `response: objected`. `list --to <repo>` da los que tienen a ese Repo de Consumidor. `show` da en
+  `answered` solo va con `response: objected`; `published` lleva además `without`, `despite` y `reason` si los tiene, `closed` (`{at, reason}`) el `close` aplicado y cada respuesta `objection` si contesta una Objeción. `list --to <repo>` da los que tienen a ese Repo de Consumidor. `show` da en
   texto el identificador de ahora y el nuevo, el borrador, la publicación y una línea por Consumidor. Sus textos libres
   (título, cuerpo, motivos, Hilo, `via`) salen escapados si llevan caracteres de control, y los de varias líneas, con
   sangría: no pueden imitar otra línea.

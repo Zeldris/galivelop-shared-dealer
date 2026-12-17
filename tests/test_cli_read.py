@@ -580,7 +580,7 @@ CHANGE = {"channel": "change", "title": "Lock 2", "body": "First line\nSecond li
           "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
           "draft": {"commit": "abc1234", "schema": "schemas/grun.lock.2.json"}}
 CHANGE_SHORT = "C-9g5fav"
-NASTY = "ok\nFAKE line\x1b[31m\x9b2J\u2028end"
+NASTY = "ok\nFAKE line\x1b[31m\x9b2J\u2028end\u202e\u2066\u200f\u061c"
 
 
 class ChangeTest(ReadTestCase):
@@ -635,7 +635,8 @@ class ChangeTest(ReadTestCase):
         adapted = self.hand(ULID_A, "adapt", GWORLD, {"dropped": True})
         ignored = self.hand(ULID_A, "ack", GWORLD, {})
         document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
-        self.assertEqual(document["published"], {"version": "0.5.0", "at": published["at"]})
+        self.assertEqual(document["published"], {"version": "0.5.0", "at": published["at"], "without": [GWORLD],
+                                                 "despite": [GART], "reason": "urge"})
         self.assertEqual(document["consumers"][1]["adapted"], {"dropped": True, "at": adapted["at"]})
         self.assertTrue(document["consumers"][0]["answered"])
         self.assertEqual([(e["id"], e["reason"]) for e in document["events"] if not e["applied"]],
@@ -644,7 +645,10 @@ class ChangeTest(ReadTestCase):
         self.assertIn(f"published: version 0.5.0 at {published['at']}\n", out)
         self.assertIn(f"  {GART}: objected (answered), not adapted yet: lee pid\n"
                       f"  {GWORLD}: pending, no longer uses it at {adapted['at']}\n", out)
-        self.assertIn(f"  {GRUN} (agent): se queda\n", out.replace(document["replies"][0]["at"] + "  ", ""))
+        self.assertIn(f"  {GRUN} (agent) answering {GART}: se queda\n", out.replace(document["replies"][0]["at"] + "  ", ""))
+        self.assertEqual(document["replies"][0]["objection"], GART)
+        self.assertIn(f"  without an answer from: {GWORLD}\n  despite the objection of: {GART}\n  reason: urge\n", out)
+        self.assertNotIn("closed", document)
         self.assertIn("[ignored: invalid_transition]", out)
 
     def test_show_a_compatible_change(self):
@@ -672,9 +676,52 @@ class ChangeTest(ReadTestCase):
         for args in (("show", CHANGE_SHORT), ("list",), ("inbox", "--repo", "gworld")):
             with self.subTest(args[0]):
                 out = self.text(*args)
-                self.assertIn("\\u001b[31m\\u009b2J\\u2028end", out)
-                self.assertFalse([c for c in ("\x1b", "\x9b", "\u2028") if c in out])
+                self.assertIn("\\u001b[31m\\u009b2J\\u2028end\\u202e\\u2066\\u200f\\u061c", out)
+                self.assertFalse([c for c in ("\x1b", "\x9b", "\u2028", "\u202e", "\u2066", "\u200f", "\u061c") if c in out])
                 self.assertFalse([line for line in out.split("\n") if line.startswith("FAKE")], out)
+
+    def test_the_reply_says_which_objection_it_answers(self):
+        self.change()
+        for repo in (GART, GWORLD):
+            self.hand(ULID_A, "ack", repo, {})
+            self.hand(ULID_A, "object", repo, {"reason": "no"}, actor="person")
+        self.hand(ULID_A, "reply", GRUN, {"text": "a gart", "objection": GART})
+        self.hand(ULID_A, "reply", GRUN, {"text": "suelta"})
+        document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
+        self.assertEqual([r.get("objection") for r in document["replies"]], [GART, None])
+        self.assertIn(f"{GRUN} (agent) answering {GART}: a gart\n", self.text("show", CHANGE_SHORT).replace("  ", " ", 0))
+
+    def test_a_close_shows_its_instant_and_reason_and_an_ignored_one_does_not(self):
+        self.change()
+        self.hand(ULID_A, "close", GRUN, {"reason": "x"}, actor="person")  # aún no publicado: se ignora
+        self.assertNotIn("closed", self.read_json("gvsd.message/1", "show", CHANGE_SHORT))
+        self.hand(ULID_A, "publish", GRUN, {"version": "1"})
+        closed = self.hand(ULID_A, "close", GRUN, {"reason": NASTY}, actor="person")
+        document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
+        self.assertEqual(document["closed"], {"at": closed["at"], "reason": NASTY})
+        self.assertNotIn("without", document["published"])
+        out = self.text("show", CHANGE_SHORT)
+        self.assertIn(f"closed at {closed['at']}: \"ok\\nFAKE line", out)
+
+    def test_closed_by_the_last_adaptation_has_no_closed_field(self):
+        self.change(consumers=[GART])
+        self.hand(ULID_A, "publish", GRUN, {"version": "1"})
+        self.hand(ULID_A, "adapt", GART, {"dropped": True})
+        document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
+        self.assertEqual(document["status"], "closed")
+        self.assertNotIn("closed", document)
+
+    def test_via_cannot_forge_the_ignored_mark_and_a_normal_one_is_untouched(self):
+        self.change()
+        forged = "cli)  [ignored: wrong_repo]"
+        self.hand(ULID_A, "ack", GART, {})
+        document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
+        self.assertEqual([l for l in self.text("show", CHANGE_SHORT).splitlines() if "ack" in l][0].count("["), 0)
+        self.assertEqual(views._via("cli-1_x.y z"), "cli-1_x.y z")
+        self.assertEqual(views._via(forged), '"cli)  [ignored: wrong_repo]"')
+        document["events"][0]["actor"]["via"] = forged
+        line = [l for l in views.show_lines(document) if l.startswith("  20") and "created" in l][0]
+        self.assertTrue(line.endswith(f'"{forged}")'), line)
 
     def test_ack_and_inbox_ack(self):
         self.change()

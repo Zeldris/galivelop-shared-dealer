@@ -286,6 +286,17 @@ class ChangePermissions(unittest.TestCase):
                 self.assertEqual(self.judge(people, [change(1), intruder], ev("ack", 3, OTHER)),
                                  [f"{OTHER} no es el Dueño ni un Consumidor del Cambio de contrato"])
 
+    def test_a_publish_of_another_repo_in_the_same_millisecond_does_not_move_the_publication(self):
+        people = self.people(receives=[LATE], sends=[(OWNER, USER_A), (OWNER, USER_B)])
+        id_of = "01J0000000000000000000000".__add__
+        foreign = ev("publish", 2, OTHER, {"version": "1", "consumers": [LATE]}, id=id_of("1"))
+        early = ev("reply", 2, LATE, {"text": "x"}, id=id_of("2"))
+        real = ev("publish", 2, OWNER, {"version": "1", "consumers": [LATE]}, id=id_of("3"))
+        events = [signed(e, ADMIN) for e in (change(1), foreign)] + [signed(e, GUEST) for e in (early, real)]
+        problems = {p.event: p.message for p in members.audit(people, events)}
+        self.assertEqual(problems.get(early["id"]),
+                         f"{GUEST}: {LATE} no es el Dueño ni un Consumidor del Cambio de contrato")
+
     def test_an_owner_that_is_also_a_consumer(self):
         mine = change(1, consumers=[USER_A, OWNER])
         receives, sends = self.people(receives=[OWNER]), self.people(sends=[(OWNER, USER_A), (OWNER, OWNER)])

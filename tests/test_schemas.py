@@ -368,6 +368,22 @@ class ChangeMessageTest(unittest.TestCase):
             self.assertTrue(any("/consumers/0" in e for e in errors), (bad, errors))
         errors = schemas.validate(dict(self.CHANGE, published={"at": AT}))
         self.assertTrue(any("/published" in e for e in errors), errors)
+        for bad in ({"at": AT, "version": "1", "commit": "abc1234"}, {"at": AT, "version": "1", "without": ["x"]},
+                    {"at": AT, "version": "1", "reason": ""}):
+            self.assertTrue(any("/published" in e for e in schemas.validate(dict(self.CHANGE, published=bad))), bad)
+
+    def test_publication_reply_objection_and_closed(self):
+        published = {"commit": "abc1234", "at": AT, "without": ["a/c"], "despite": ["a/b"], "reason": "r"}
+        change = dict(self.CHANGE, published=published, closed={"at": AT, "reason": "r"},
+                      replies=[{"repo": "a/o", "actor": "agent", "at": AT, "text": "t", "objection": "a/b"}])
+        self.assertEqual(schemas.validate(change), [])
+        for key, value in (("closed", {"at": AT}), ("closed", {"at": AT, "reason": "r", "x": 1}),
+                           ("replies", [{"repo": "a/o", "actor": "agent", "at": AT, "text": "t", "objection": "no"}])):
+            self.assertTrue(any(f"/{key}" in e for e in schemas.validate(dict(change, **{key: value}))), key)
+        for other in (MESSAGE, ANNOUNCEMENT):
+            self.assertTrue(any("/closed" in e for e in schemas.validate(dict(other, closed=change["closed"]))))
+            reply = dict(other["replies"][0] if other["replies"] else MESSAGE["replies"][0], objection="a/b")
+            self.assertTrue(any("/replies/0" in e for e in schemas.validate(dict(other, replies=[reply]))))
 
 
 if __name__ == "__main__":

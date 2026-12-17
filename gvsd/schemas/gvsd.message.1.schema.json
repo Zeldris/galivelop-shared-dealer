@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.message/1",
-  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers y published (desde que se publica) solo van en el canal change, que no lleva to; answered, solo con response objected.",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected.",
   "type": "object",
   "required": [
     "kind",
@@ -144,6 +144,9 @@
           },
           "text": {
             "$ref": "#/$defs/text"
+          },
+          "objection": {
+            "$ref": "#/$defs/repo"
           }
         }
       }
@@ -309,8 +312,6 @@
       "required": [
         "at"
       ],
-      "minProperties": 2,
-      "maxProperties": 2,
       "additionalProperties": false,
       "properties": {
         "commit": {
@@ -321,7 +322,37 @@
         },
         "at": {
           "$ref": "#/$defs/instant"
+        },
+        "without": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repo"
+          }
+        },
+        "despite": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repo"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
         }
+      },
+      "if": {
+        "required": [
+          "commit"
+        ]
+      },
+      "then": {
+        "properties": {
+          "version": false
+        }
+      },
+      "else": {
+        "required": [
+          "version"
+        ]
       }
     },
     "consumers": {
@@ -398,6 +429,22 @@
           }
         }
       }
+    },
+    "closed": {
+      "type": "object",
+      "required": [
+        "at",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/instant"
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        }
+      }
     }
   },
   "additionalProperties": false,
@@ -472,7 +519,15 @@
           "contract": false,
           "draft": false,
           "published": false,
-          "consumers": false
+          "consumers": false,
+          "closed": false,
+          "replies": {
+            "items": {
+              "properties": {
+                "objection": false
+              }
+            }
+          }
         }
       }
     }
