@@ -162,30 +162,43 @@ def _into(into: str, cwd: str | os.PathLike, top: Path) -> Path:
         raise GvsdError("usage", f"cannot use --into {into!r}: {exc}") from exc
     except ValueError:
         raise GvsdError("usage", f"--into {into!r} is outside the checkout {top}") from None
-    if any(part.casefold() == ".git" for part in inside.parts) or _in_git(inside, _git_folders(top)):
+    if any(part.casefold() == ".git" for part in inside.parts) or _in_git(inside, top, _git_folders(top)):
         raise GvsdError("usage", f"--into {into!r} is inside the git folder of the checkout")
     return base
 
 
-def _git_folders(top: Path) -> List[Tuple[str, ...]]:
-    """Las carpetas de git que están dentro del checkout, relativas a `top` y en la forma que compara `_in_git`.
+def _git_folders(top: Path) -> List[Path]:
+    """Las carpetas de git que están dentro del checkout, relativas a `top` y sin repetir.
 
     Pueden no llamarse `.git`. Una que está fuera no cuenta, aunque contenga el checkout (un worktree dentro de un
     repo bare). `samefile`, y no los nombres, dice si está dentro: git puede dar la misma carpeta con otras mayúsculas.
     """
     found = git.run("rev-parse", "--absolute-git-dir", "--git-common-dir", cwd=top).stdout.splitlines()
-    inside = []
+    inside: List[Path] = []
     for folder in ((top / line).resolve() for line in found):
         root = next((parent for parent in (folder, *folder.parents) if os.path.samefile(parent, top)), None)
         if root is not None:
-            inside.append(_comparable(folder.relative_to(root)))
-    return inside
+            inside.append(folder.relative_to(root))
+    return list(dict.fromkeys(inside))
 
 
-def _in_git(path: Path, folders: Sequence[Tuple[str, ...]]) -> bool:
-    """Si `path`, relativa a la raíz del checkout, cae en una de `folders`."""
+def _in_git(path: Path, top: Path, folders: Sequence[Path]) -> bool:
+    """Si `path` cae en una de `folders`, las tres rutas vistas desde `top`: por el nombre o por ser la misma carpeta.
+
+    El nombre solo no basta: Windows da a `gitmetadata` otro corto (`GITMET~1`) que lleva al mismo sitio.
+    """
     parts = _comparable(path)
-    return any(parts[:len(folder)] == folder for folder in folders)
+    if any(parts[:len(folder.parts)] == _comparable(folder) for folder in folders):
+        return True
+    here = top
+    for part in path.parts if folders else ():
+        here = here / part
+        try:
+            if any(os.path.samefile(here, top / folder) for folder in folders):
+                return True
+        except OSError:  # no existe, y lo de debajo tampoco; si es que no se puede mirar, `_inspect` falla ahí
+            return False
+    return False
 
 
 def _comparable(path: Path) -> Tuple[str, ...]:
@@ -197,7 +210,7 @@ def _outside_git(items: Sequence[_Item], top: Path) -> None:
     """`unsafe_path` si un archivo caería en la carpeta de git, aunque `--into` esté fuera de ella."""
     folders = _git_folders(top)
     for item in items:
-        if _in_git(item.target.relative_to(top), folders):
+        if _in_git(item.target.relative_to(top), top, folders):
             raise GvsdError("unsafe_path", f"the delivered path {item.path!r} goes to {_shown(item.target, top)}, "
                                            f"inside the git folder of the checkout")
 
@@ -390,7 +403,7 @@ def _write(pending: Sequence[Tuple[_Item, Path]], top: Path) -> None:
             backup = None
             if item.status == "replaced":
                 backup = _beside(item.target, temps)
-                shutil.copy2(item.target, backup, follow_symlinks=False)
+                _back_up(item.target, backup)
             staged.append((item, temp, backup))
         for step in staged:
             item, temp, _ = step
@@ -462,11 +475,26 @@ def _permissions(path: Path) -> int:
 
 
 def _copy(source: Path, temp: Path, mode: Optional[int] = None) -> None:
-    # `open` y no `mkstemp`, que crea 0600: un archivo nuevo queda con los permisos normales de la persona.
-    with open(source, "rb") as reader, open(temp, "xb") as writer:
+    """Copia `source` en `temp`, que no puede existir; sin `mode`, con los permisos normales de la persona."""
+    # Con `mode`, nace 0600: quien lo abriera antes del `chmod` leería después todo lo que se escriba.
+    with open(source, "rb") as reader, open(temp, "xb", opener=None if mode is None else _private) as writer:
         if mode is not None:
-            os.chmod(temp, mode)  # antes del contenido: uno privado no se puede leer ni un momento
+            os.chmod(temp, mode)
         shutil.copyfileobj(reader, writer, _CHUNK)
+
+
+def _private(path: str, flags: int) -> int:
+    """El `opener` de un archivo 0600; `open` ya pone en `flags` la creación exclusiva y, en Windows, `O_BINARY`."""
+    return os.open(path, flags, 0o600)
+
+
+def _back_up(target: Path, backup: Path) -> None:
+    """Como `shutil.copy2`, que crea la copia con los permisos del umask, pero 0600 hasta tener los de `target`."""
+    if _kind(target) != "file":  # cambió después de `_inspect`: un enlace se copia como enlace y una tubería falla
+        shutil.copy2(target, backup, follow_symlinks=False)
+        return
+    _copy(target, backup, 0o600)
+    shutil.copystat(target, backup, follow_symlinks=False)
 
 
 def _discard(temps: Sequence[Path]) -> None:

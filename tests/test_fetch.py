@@ -341,7 +341,7 @@ class CheckoutTest(FetchTestCase):
         top = self.root / "separate"
         git.run("init", "-q", "--separate-git-dir", str(top / "meta"), str(top))
         os.symlink(top, self.root / "alias", target_is_directory=True)
-        self.assertEqual(set(fetch._git_folders(self.root / "alias")), {("meta",)})
+        self.assertEqual(fetch._git_folders(self.root / "alias"), [Path("meta")])
 
     def test_no_file_goes_to_a_git_folder_with_another_name(self):
         top = self.root / "separate"
@@ -359,6 +359,69 @@ class CheckoutTest(FetchTestCase):
         self.refuses("usage", "inside the git folder", message, cwd=top, into="meta/x")
         self.assertEqual(self.statuses(self.fetch(message, cwd=top, into="in")),
                          {"in/META/config": "written", "in/b": "written"})
+
+    def separate(self, name):
+        """Un checkout del Origen con su carpeta de git dentro y llamada `name`."""
+        top = self.root / "separate"
+        (top / name).parent.mkdir(parents=True)
+        git.run("init", "-q", "--separate-git-dir", str(top / name), str(top))
+        git.run("remote", "add", "origin", "https://github.com/acme/galivelop-grun.git", cwd=top)
+        return top
+
+    @LINKS
+    def test_no_file_goes_to_a_git_folder_under_an_alias_of_its_name(self):
+        # Un enlace hace de nombre corto 8.3: otro nombre, la misma carpeta. Con `_kind` de Windows (ahí no es enlace).
+        top = self.separate("gitmetadata")
+        os.symlink(top / "gitmetadata", top / "GITMET~1", target_is_directory=True)
+        real = fetch._kind
+        kind = mock.patch.object(fetch, "_kind", lambda path: "folder" if path.name == "GITMET~1" else real(path))
+        for path in ("GITMET~1/hooks/pre-commit", "GITMET~1/new/deep/file", "GITMET~1/config", "GITMET~1"):
+            for force in (False, True):
+                with self.subTest(path=path, force=force), self.no_network(), kind:
+                    self.refuses("unsafe_path", "inside the git folder", self.delivered({path: b"x", "b": b"y"}),
+                                 cwd=top, into=".", force=force)
+        self.assertFalse((top / "gitmetadata" / "hooks" / "pre-commit").exists())
+
+    @LINKS
+    def test_a_nested_git_folder_is_found_by_the_alias_of_a_folder_above(self):
+        top = self.separate("long-folder-name/gitmetadata")
+        os.symlink(top / "long-folder-name", top / "LONG-F~1", target_is_directory=True)
+        message = self.delivered({"LONG-F~1/gitmetadata/config": b"x", "b": b"y"})
+        with self.no_network():
+            self.refuses("unsafe_path", "inside the git folder", message, cwd=top, into=".")
+
+    def test_a_folder_that_only_looks_like_the_git_one_is_not_it(self):
+        top = self.separate("gitmetadata")
+        (top / "GITMET~2").mkdir()
+        message = self.delivered({"GITMET~2/a": b"x", "gitmetadata2/b": b"y"})
+        self.assertEqual(self.statuses(self.fetch(message, cwd=top, into=".")),
+                         {"GITMET~2/a": "written", "gitmetadata2/b": "written"})
+
+    @unittest.skipUnless(sys.platform == "win32", "los nombres cortos 8.3 son de Windows")
+    def test_the_real_short_name_of_the_git_folder_on_windows(self):
+        import ctypes
+        top = self.separate("gitmetadata")
+        buffer = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(str(top / "gitmetadata"), buffer, len(buffer))
+        short = Path(buffer.value).name
+        if not short or short.casefold() == "gitmetadata":
+            self.skipTest("este disco no crea nombres cortos 8.3")
+        message = self.delivered({f"{short}/hooks/pre-commit": b"x", "b": b"y"})
+        with self.no_network():
+            self.refuses("unsafe_path", "inside the git folder", message, cwd=top, into=".")
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0, "permisos de POSIX, sin root")
+    def test_a_folder_that_cannot_be_read_is_an_error_and_nothing_is_written(self):
+        closed = self.top / "in" / "closed"
+        closed.mkdir(parents=True)
+        (self.top / "in").chmod(0)
+        self.addCleanup((self.top / "in").chmod, 0o755)
+        with self.no_network(), self.assertRaises(GvsdError) as caught:
+            fetch.fetch(self.delivered({"closed/a": b"x", "b": b"y"}), self.top, "in")
+        self.assertEqual(caught.exception.code, "git")
+        self.assertIn("Permission denied", caught.exception.message)
+        (self.top / "in").chmod(0o755)
+        self.assertEqual(snapshot(self.top), {"in": None, "in/closed": None})
 
 
 class PathsTest(FetchTestCase):
@@ -472,6 +535,108 @@ class ExistsTest(FetchTestCase):
         self.assertEqual(snapshot(self.top), {"a": b"mine"})
 
 
+@unittest.skipIf(sys.platform == "win32", "los permisos son de POSIX")
+class PrivateTest(FetchTestCase):
+    """Con `--force`, ni el contenido nuevo ni la copia del viejo se pueden leer un momento con los permisos del umask."""
+
+    NEW, OLD = "0" * 16, "1" * 16  # el temporal del contenido nuevo y la copia de seguridad del viejo
+
+    def replaced(self, mode, umask=0):
+        """Sustituye un archivo `mode` con ese umask; los permisos de cada temporal vistos en cada línea que corre."""
+        previous = os.umask(umask)
+        self.addCleanup(os.umask, previous)
+        target = self.top / "f"
+        target.unlink(missing_ok=True)
+        target.write_bytes(b"old")
+        target.chmod(mode)
+        message = self.delivered({"f": b"new"})
+        seen = {self.NEW: [], self.OLD: []}
+
+        def trace(frame, event, _):
+            if frame.f_code.co_filename not in (fetch.__file__, shutil.__file__):
+                return None
+            for name, modes in seen.items():
+                with contextlib.suppress(FileNotFoundError):
+                    found = stat.S_IMODE(os.lstat(self.top / f".gvsd-{name}.tmp").st_mode)
+                    if modes[-1:] != [found]:
+                        modes.append(found)
+            return trace
+        tracer = sys.gettrace()
+        with mock.patch.object(fetch.secrets, "token_hex", side_effect=[self.NEW, self.OLD]):
+            sys.settrace(trace)
+            try:
+                document = self.fetch(message, into=".", force=True)
+            finally:
+                sys.settrace(tracer)
+        self.assertEqual(self.statuses(document), {"f": "replaced"})
+        self.assertEqual((target.read_bytes(), stat.S_IMODE(target.stat().st_mode)), (b"new", mode))
+        self.assertEqual(snapshot(self.top), {"f": b"new"})
+        return seen
+
+    def test_the_backup_of_a_private_file_is_never_open_to_others(self):
+        for umask in (0o000, 0o022, 0o077):
+            with self.subTest(umask=oct(umask)):
+                self.assertEqual(self.replaced(0o600, umask)[self.OLD], [0o600])
+
+    def test_the_new_content_of_a_private_file_is_never_open_to_others(self):
+        for umask in (0o000, 0o022, 0o077):
+            with self.subTest(umask=oct(umask)):
+                self.assertEqual(self.replaced(0o600, umask)[self.NEW], [0o600])
+
+    def test_other_permissions_are_set_on_a_file_that_was_born_private(self):
+        for mode in (0o644, 0o640, 0o755, 0o444, 0o400):
+            with self.subTest(mode=oct(mode)):
+                self.assertEqual(self.replaced(mode), {self.NEW: [0o600, mode], self.OLD: [0o600, mode]})
+
+    def test_a_new_file_has_the_permissions_of_the_umask(self):
+        previous = os.umask(0)
+        self.addCleanup(os.umask, previous)
+        message = self.delivered({"a": b"x"})
+        for umask, mode in ((0o000, 0o666), (0o022, 0o644), (0o077, 0o600)):
+            with self.subTest(umask=oct(umask)):
+                os.umask(umask)
+                self.fetch(message, into=oct(umask))
+                self.assertEqual(stat.S_IMODE((self.top / oct(umask) / "a").stat().st_mode), mode)
+
+    def test_the_backup_keeps_the_content_permissions_and_dates(self):
+        target, backup = self.top / "f", self.top / "copy"
+        target.write_bytes(BINARY)
+        target.chmod(0o640)
+        os.utime(target, ns=(10 ** 18, 10 ** 18))
+        fetch._back_up(target, backup)
+        found = backup.stat()
+        self.assertEqual((backup.read_bytes(), stat.S_IMODE(found.st_mode), found.st_mtime_ns),
+                         (BINARY, 0o640, 10 ** 18))
+
+    def test_the_backup_never_writes_on_something_that_is_already_there(self):
+        target, backup, away = self.top / "f", self.top / "copy", self.top / "away"
+        target.write_bytes(b"secret")
+        away.write_bytes(b"mine")
+        for put in (lambda: backup.write_bytes(b"mine"), lambda: os.symlink(away, backup)):
+            put()
+            with self.assertRaises(FileExistsError):
+                fetch._back_up(target, backup)
+            self.assertEqual((backup.read_bytes(), away.read_bytes()), (b"mine", b"mine"))
+            backup.unlink()
+
+    def test_a_link_or_a_pipe_that_appears_at_the_last_moment_is_not_read(self):
+        away, backup = self.top / "away", self.top / "copy"
+        away.write_bytes(b"secret")
+        os.symlink(away, self.top / "link")
+        fetch._back_up(self.top / "link", backup)
+        self.assertEqual(os.readlink(backup), str(away))
+        backup.unlink()
+        os.mkfifo(self.top / "pipe")
+        with self.assertRaisesRegex(shutil.SpecialFileError, "named pipe"):
+            fetch._back_up(self.top / "pipe", backup)
+
+    def test_the_other_name_of_a_hard_link_keeps_its_content(self):
+        (self.top / "f").write_bytes(b"old")
+        os.link(self.top / "f", self.top / "other")
+        self.fetch(self.delivered({"f": b"new"}), into=".", force=True)
+        self.assertEqual(snapshot(self.top), {"f": b"new", "other": b"old"})
+
+
 class UndoTest(FetchTestCase):
     """Un fallo en cualquier paso de la escritura deja el checkout como estaba."""
 
@@ -502,7 +667,7 @@ class UndoTest(FetchTestCase):
                 self.refuses("git", "disk full; nothing was changed", self.files_message, force=True)
 
     def test_a_copy_that_fails_is_undone(self):
-        for nth in range(1, 5):
+        for nth in range(1, 7):  # cuatro archivos y las copias de los dos que se sustituyen
             for after in (False, True):
                 with self.subTest(nth=nth, after=after), \
                         self.failing(fetch, "_copy", nth, OSError("disk full"), after):
@@ -511,7 +676,8 @@ class UndoTest(FetchTestCase):
     def test_ctrl_c_is_undone_in_every_step(self):
         before = snapshot(self.top)
         handler = signal.getsignal(signal.SIGINT)
-        steps = [(fetch, "_bring", 1), (fetch, "_copy", 2), (fetch.shutil, "copy2", 1), (fetch, "_make_folders", 3)]
+        steps = [(fetch, "_bring", 1), (fetch, "_copy", 2), (fetch, "_copy", 3), (fetch, "_back_up", 1),
+                 (fetch.shutil, "copystat", 1), (fetch, "_make_folders", 3)]
         steps += [(fetch.os, "replace", nth) for nth in range(1, 5)]
         for module, name, nth in steps:
             for after in (False, True):
