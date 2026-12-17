@@ -12,3 +12,11 @@ license = "MIT"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# DSK-1: menos disco. Solo tablas de líneas en el código propio (archivo y línea
+# en fallos y backtraces) y nada de depuración en las dependencias (casi todo el tamaño).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
