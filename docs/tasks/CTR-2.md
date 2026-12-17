@@ -39,6 +39,7 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
   `check` daría `not_permitted` a una respuesta legítima del Dueño); mira antes si está retirado (`withdrawn`, no un
   `clock` falso), porque el núcleo ignora la retirada si hay un `publish`; deja fuera al Dueño, como `change`.
 - `adapt`: pasa la declaración de `current` a `next` en la misma escritura.
+- `publish` incluye a quien se dé de alta antes de publicar aunque declarara antes del `created` (revisión de la 2b).
 - `tests-for.py` no elige `test_cli_messages`, `test_cli_delivery`, `test_cli_read` ni `test_cli_members` al tocar
   `cli.py` u `ops.py`: correrlos a mano.
 
@@ -51,3 +52,4 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 - 2026-12-17: tras la parte 2a, `gvsd.message/1` lleva también con qué se publicó (`without`, `despite`, `reason`), por
   qué se cerró (`closed`) y a qué Objeción contesta cada respuesta (`objection`); entra `v0.6.md` en los archivos.
 - 2026-12-17: entra `gvsd/errors.py`: `not_owner`, `no_consumers` y `wrong_schema` faltan en `CODES`.
+- 2026-12-17: parte 2b fusionada (`change`, `agree`, `object`, `reply --objection`, `close --person`); tras su revisión, `change` valida commit (7 cifras) y contrato (200 caracteres) antes de la red, y la contestación a una Objeción se rechaza (`clock`) si el Consumidor volvió a objetar entre lecturas.
