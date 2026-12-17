@@ -9,7 +9,8 @@ con las órdenes nuevas. Diseño: [`v0.6.md`](../design/v0.6.md). Va después de
 
 1. `gvsd-client`: el Canal, sus acciones y `consumers` en el contrato, con fixtures sacadas de la CLI real.
 2. Buzón con Conforme y Objetar (con motivo); Detalle con los dos identificadores, el commit del borrador y el estado de
-   cada Consumidor. La Notificación del Vigía nombra el Canal.
+   cada Consumidor. La Notificación del Vigía nombra el Canal. Lo que haga un Consumidor no notifica a
+   los demás: hoy `updated` y `last_by` del item son del mensaje entero (revisión de `CTR-2`, parte 1).
 3. Skills `gvsd-send` (`consumes scan`, `change`, `publish`) y `gvsd-inbox` (preparar la respuesta leyendo el código,
    `adapt`), en `gvsd/skills/` y en la copia de `.claude/skills/`.
 
