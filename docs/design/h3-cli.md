@@ -94,6 +94,43 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 - Las Suscripciones propuestas al dar de alta (ddd §Suscripciones) no entran en la v0.1: no hay de dónde deducirlas
   sin leer el repo Destino. **(por defecto)**
 
+### Consumos (v0.6, `docs/design/v0.6.md`, ADR 0008)
+
+| Orden | Qué hace |
+|---|---|
+| `consumes add <id>… [--where <ruta o nota>]` | el Repo que actúa declara que consume esos contratos; ya declarado con el mismo `where` (o sin él), no escribe nada; con otro, lo cambia |
+| `consumes remove <id>…` | deja de declararlos; lo que no estaba no escribe nada |
+| `consumes list [--contract <id>]` | lo declarado por cada Repo; con `--contract`, solo los Repos que lo declaran |
+| `consumes scan` | solo lectura: lo que encuentra en el checkout y lo que falta por declarar |
+
+- `<id>` es `<namespace>.<nombre>/<versión>` de galivelop-artifacts (`gart/kind_id.py`); mal formado, `usage`. Uno del
+  propio Repo (su namespace en `gart/namespaces.json`, comparando solo el nombre del Repo) es `not_allowed`; un
+  namespace que no está en la tabla se admite. El Repo que actúa tiene que estar dado de alta (`unknown_repo`).
+- Permisos: `add` y `remove` piden lo mismo que `subscribe` (`authorize_repo`). La escritura se rehace sobre el estado
+  nuevo si el remoto avanzó (ADR 0004): dos máquinas que declaran a la vez conservan las dos. Los contratos se guardan
+  ordenados por identificador; `added` es el instante de la primera declaración.
+- `--json` de `add` y `remove`: `{"repo", "action": "added"|"removed"|"unchanged", "changed", "unchanged", "contracts",
+  "commit", "attempts"}`. `list`: `gvsd.consumes.list/1` (`{"consumes": [<gvsd.consumes/1>…]}` por Repo, con `stale` y
+  `synced` si el refresco falló).
+- **`scan`** corre en el checkout (la raíz del repo de git de la carpeta actual), con el Repo de datos para saber lo
+  declarado. Lee los archivos con seguimiento de git (`git ls-files -s -z`: nombres con espacios, `ñ` o saltos de línea
+  llegan enteros; en un conflicto de merge, cada archivo una vez), sin seguir enlaces, sin submódulos, sin `gart/`
+  (copia ajena) y sin binarios (un NUL en los primeros 8 KiB); uno borrado del disco se salta, uno de más de 1 MiB se
+  salta y se dice en `skipped`, y uno que no se pudo leer se dice en `unreadable` (`{path, reason}`). Busca los
+  identificadores de los namespaces de la tabla que no son del propio Repo y los de los que el Repo ya declara (aunque
+  la tabla no los conozca), enteros: ni dentro de otro nombre
+  (`xgrun.lock/1`) ni con más versión (`grun.lock/1.5`, `gworld.pack/01`); `w3.org/2000` no sale porque `w3` no está en
+  la tabla.
+- `--json` de `scan`: `gvsd.consumes.scan/1`: `found` (`{id, paths, declared}`, en archivos que no son `.md`), `docs`
+  (`{id, paths}`: solo en `.md`, sin proponer), `gone` (declarado y no visto en los archivos con seguimiento, con su `where`: puede
+  que se lea de otra forma, sin nombrar el identificador, o en un archivo que no se leyó; `scan` no sugiere nunca
+  `remove`), `skipped` y `unreadable`, con `stale` y `synced` si el refresco falló. Siempre salida 0. La orden que
+  sugiere para declarar lo que falta lleva `--repo` y `--data` si se dieron, y el texto de `where` y de las rutas
+  nunca imprime un salto de línea ni un carácter de control sin comillas.
+- Un `consumes/` ilegible o inválido del propio Repo no se da por vacío: `add` y `remove` son `bad_write` (con la ruta
+  y el motivo), y `scan` y `list` avisan por stderr sin tocar el `--json` de stdout.
+- `check` informa de un `consumes/` ilegible o inválido y de uno cuyo Repo no está dado de alta (`unregistered_repo`).
+
 ### Crear
 
 | Orden | Qué escribe |
@@ -279,7 +316,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 
 ### `gvsd check`
 
-Informa de lo que no entra en el estado: `problems` del Snapshot (h2), eventos ignorados del núcleo con su motivo
+Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/`), eventos ignorados del núcleo con su motivo
 (h1), eventos inválidos y Repos de `to`, `wait` o `subscriptions` sin alta. `--json`, sin esquema propio
 **(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
 Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**
@@ -290,13 +327,14 @@ Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(p
 |---|---|
 | `gvsd/cli.py` | `main`, el parser, salida y errores (lo de `init` sigue aquí) |
 | `gvsd/context.py` | el Repo que actúa, nombrar Repos y mensajes, `actor` |
-| `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta y Suscripción; comprobación con el núcleo |
+| `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta, Suscripción y Consumos; comprobación con el núcleo |
+| `gvsd/consumes.py` | los Consumos: identificadores, nombre del archivo y `scan` |
 | `gvsd/delivery.py` | comprobar una Entrega en el repo de la carpeta actual |
 | `gvsd/paths.py` | qué rutas puede llevar una Entrega en cualquier plataforma; la usan `deliver` y `fetch` |
 | `gvsd/fetch.py` | `fetch`: traer los archivos de una Entrega, comprobarlos y escribirlos, todo o nada |
 | `gvsd/versions.py` | versiones publicadas por las etiquetas del remoto (consulta inyectable) |
 | `gvsd/views.py` | documentos de `list`, `show`, `repo list`, `check` y sus textos |
-| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1` |
+| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1`, `gvsd.consumes.1`, `gvsd.consumes.list.1`, `gvsd.consumes.scan.1` |
 
 ## Tests
 

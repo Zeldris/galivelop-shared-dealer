@@ -12,13 +12,14 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Union
 from urllib.parse import unquote
 
-from gvsd import __version__, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, consumes as consumption, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -174,6 +175,7 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.add_argument("target", metavar="repo", help="owner/name or short name of a registered repo")
     subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
     subscribe.set_defaults(run=_run_subscribe)
+    _add_consumes_commands(commands)
     _add_members_commands(commands)
     _add_message_commands(commands)
     _add_delivery_commands(commands)
@@ -222,6 +224,30 @@ def _add_read_commands(commands: Any) -> None:
     check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
                                 description="Report problems of the data repo; exit 1 if there are any.")
     check.set_defaults(run=_run_check)
+
+
+def _add_consumes_commands(commands: Any) -> None:
+    """`consumes add|remove|list|scan` (`docs/design/h3-cli.md`, «Consumos»)."""
+    group = commands.add_parser("consumes", help="the contracts a repo consumes",
+                                description="The contracts (galivelop-artifacts ids) each repo says it consumes.")
+    group_commands = group.add_subparsers(dest="subcommand", required=True, metavar="subcommand")
+    for name, help_text in (("add", "declare that the acting repo consumes contracts"),
+                            ("remove", "declare that the acting repo no longer consumes contracts")):
+        command = group_commands.add_parser(name, parents=[_common(read=False)], help=help_text,
+                                            description=f"{help_text[0].upper()}{help_text[1:]}.")
+        command.add_argument("contracts", metavar="contract", nargs="+", help="like grun.lock/1")
+        if name == "add":
+            command.add_argument("--where", metavar="TEXT", help="a path or a note on where it is read")
+        command.set_defaults(run=_run_consumes_change, remove=name == "remove")
+    listing = group_commands.add_parser("list", parents=[_common(read=True)], help="list what each repo consumes",
+                                        description="List the declared consumes of every repo.")
+    listing.add_argument("--contract", metavar="ID", help="only the repos that consume this contract")
+    listing.set_defaults(run=_run_consumes_list)
+    scanning = group_commands.add_parser(
+        "scan", parents=[_common(read=True)], help="look for contracts in this checkout",
+        description="Look in the tracked files of the current checkout for contract ids of other repos, and show what "
+                    "is not declared yet and what is declared but no longer found. Writes nothing.")
+    scanning.set_defaults(run=_run_consumes_scan)
 
 
 def _add_members_commands(commands: Any) -> None:
@@ -447,6 +473,96 @@ def _run_subscribe(call: _Call) -> Output:
     verb = "unsubscribed" if options.remove else "subscribed"
     preposition = "from" if options.remove else "to"
     return document, [f"gvsd: {outcome['repo']} {verb} {preposition} {outcome['target']} (commit {result.commit[:7]})"]
+
+
+def _run_consumes_change(call: _Call) -> Output:
+    options = call.options
+    acting = context.acting_reference(options.repo, call.cwd)
+    contracts = [consumption.parse_id(text) for text in options.contracts]
+    where = _text(getattr(options, "where", None), None, "--where", call)
+    outcome: Dict[str, Any] = {}
+    try:
+        result = call.repo.write(ops.consumes_change(acting, contracts, options.remove, where, outcome,
+                                                     email=lambda: _git_email(call)))
+    except ops.Unchanged as unchanged:
+        document = {"repo": outcome["repo"], "action": "unchanged", "changed": [], "unchanged": outcome["unchanged"],
+                    "contracts": consumption.declared(unchanged.document), **_written(None)}
+        return document, [f"gvsd: {unchanged.message}: nothing written"]
+    document = {"repo": outcome["repo"], "action": outcome["action"], "changed": outcome["changed"],
+                "unchanged": outcome["unchanged"], "contracts": consumption.declared(outcome["document"]),
+                **_written(result)}
+    verb = "now consumes" if outcome["action"] == "added" else "no longer consumes"
+    return document, [f"gvsd: {outcome['repo']} {verb} {', '.join(outcome['changed'])} (commit {result.commit[:7]})"]
+
+
+def _run_consumes_list(call: _Call) -> Output:
+    options = call.options
+    contract = consumption.parse_id(options.contract) if options.contract else None
+    snapshot = call.repo.read(refresh=not options.no_refresh)
+    if snapshot.stale:
+        _warn_stale(call, snapshot)
+    for file, reason in snapshot.problems:
+        if file.startswith(f"{consumption.FOLDER}/"):
+            call.warn(f"{file} is {reason} in the data repo, so it is not listed: see gvsd check")
+    document = views.with_stale(consumption.list_document(snapshot.consumes, contract), snapshot.stale,
+                                snapshot.synced)
+    lines = []
+    for entry in document["consumes"]:
+        for item in entry["contracts"]:
+            note = f"  ({consumption.show(item['where'])})" if "where" in item else ""
+            lines.append(f"{entry['repo']}  {item['id']}{note}")
+    return document, lines or ["gvsd: nothing declared" + (f" for {contract}" if contract else "")
+                               + ": run gvsd consumes scan, then gvsd consumes add"]
+
+
+def _run_consumes_scan(call: _Call) -> Output:
+    options = call.options
+    snapshot = call.repo.read(refresh=not options.no_refresh)
+    if snapshot.stale:
+        _warn_stale(call, snapshot)
+    repo = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
+    top = git.run("rev-parse", "--show-toplevel", cwd=call.cwd, check=False)
+    if top.returncode != 0 or not top.stdout.strip():
+        raise GvsdError("usage", f"{call.cwd} is not inside a git checkout: run gvsd consumes scan in the repo")
+    own_file = consumption.path(repo)
+    for file, reason in snapshot.problems:
+        if file == own_file:
+            call.warn(f"{file} is {reason} in the data repo: what {repo} declares cannot be read, so nothing is "
+                      f"marked as declared (see gvsd check)")
+    current = snapshot.consumes.get(repo)
+    result = consumption.scan(top.stdout.rstrip("\n"), repo, declared=consumption.declared(current))
+    document = views.with_stale(consumption.scan_document(repo, result, current), snapshot.stale, snapshot.synced)
+    lines = [f"gvsd: scan of {repo}"]
+    for item in document["found"]:
+        mark = "declared" if item["declared"] else "NOT declared"
+        lines.append(f"  {item['id']}  {mark}  {consumption.preview(item['paths'])}")
+    if not document["found"]:
+        lines.append("  no contract of another repo found in the tracked files")
+    todo = [item["id"] for item in document["found"] if not item["declared"]]
+    if todo:
+        lines.append("gvsd: to declare them: " + _shell_line(
+            ["gvsd", "consumes", "add", *todo, *_given(options, "repo", "data")]))
+    for item in document["docs"]:
+        lines.append(f"  {item['id']}  only in docs, not proposed  {consumption.preview(item['paths'])}")
+    for item in document["gone"]:
+        note = f" ({consumption.show(item['where'])})" if "where" in item else ""
+        lines.append(f"  {item['id']}  declared, not seen in the tracked files{note}")
+    for name in document["skipped"]:
+        lines.append(f"  skipped (too large): {consumption.show(name)}")
+    for item in document["unreadable"]:
+        lines.append(f"  could not be read ({item['reason']}): {consumption.show(item['path'])}")
+    if document["gone"] and (document["skipped"] or document["unreadable"]):
+        lines.append("gvsd: some files were not read, so what is declared and not seen may be in them")
+    return document, lines
+
+
+def _given(options: argparse.Namespace, *names: str) -> List[str]:
+    """Las opciones `--repo` y `--data` tal como se dieron, para una orden que se sugiere: sin ellas valdría para otro Repo."""
+    return [part for name in names if getattr(options, name, None) for part in (f"--{name}", getattr(options, name))]
+
+
+def _shell_line(words: Sequence[str]) -> str:
+    return subprocess.list2cmdline(list(words)) if os.name == "nt" else shlex.join(words)
 
 
 def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> Optional[str]:

@@ -15,12 +15,12 @@ Fuera: el Canal (`CTR-2`), la app y las skills (`CTR-3`).
 
 ## Acceptance
 
-- [ ] `scan` encuentra una copia del esquema y una constante, no propone lo que solo sale en `.md`, y no da falsos con
+- [x] `scan` encuentra una copia del esquema y una constante, no propone lo que solo sale en `.md`, y no da falsos con
   `w3.org/2000`, los namespaces propios, `gart/` ni binarios; enseña lo declarado que ya no está.
-- [ ] Declarar dos veces lo mismo no escribe nada; dos máquinas a la vez conservan las dos declaraciones.
-- [ ] Un archivo de `consumes/` ilegible sale en `check` y no impide leer lo demás.
-- [ ] Con permisos activos, quien no tiene `receives` ni `sends` sobre el Repo recibe `not_permitted`.
-- [ ] Un Repo de datos sin `consumes/` se lee igual; `h2-repo-datos.md` y `h3-cli.md` al día; check completo en verde.
+- [x] Declarar dos veces lo mismo no escribe nada; dos máquinas a la vez conservan las dos declaraciones.
+- [x] Un archivo de `consumes/` ilegible sale en `check` y no impide leer lo demás.
+- [x] Con permisos activos, quien no tiene `receives` ni `sends` sobre el Repo recibe `not_permitted`.
+- [x] Un Repo de datos sin `consumes/` se lee igual; `h2-repo-datos.md` y `h3-cli.md` al día; check completo en verde.
 
 ## Files
 

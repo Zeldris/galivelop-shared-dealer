@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from gvsd import core, datarepo, ids, members
+from gvsd import consumes as consumption, core, datarepo, ids, members
 from gvsd.datarepo import Snapshot, WriteResult
 
 _SHORT_COMMIT = 7
@@ -269,6 +269,10 @@ def check_document(snapshot: Snapshot, result: core.Result, stale: bool) -> Dict
                 problems.append({"path": datarepo.repo_path(repo), "code": UNREGISTERED,
                                  "message": f"{repo} is subscribed to {target}, which is not registered: "
                                             f"run `gvsd repo add {target}`"})
+    for repo, entry in sorted(snapshot.consumes.items()):
+        if repo not in snapshot.repos:
+            problems.append({"path": consumption.path(repo), "code": UNREGISTERED,
+                             "message": f"{repo} declares consumes but is not registered: run `gvsd repo add {repo}`"})
     document: Dict[str, Any] = {"ok": not problems, "problems": problems, "stale": stale}
     if stale and snapshot.synced:
         document["synced"] = snapshot.synced

@@ -1,0 +1,33 @@
+{
+  "$id": "gvsd.consumes.list/1",
+  "$comment": "Lo que gvsd consumes list --json devuelve: lo que declara cada Repo (con --contract, solo ese contrato). stale y synced solo van si el refresco fallo y se leyo el clon local.",
+  "type": "object",
+  "required": [
+    "kind",
+    "consumes"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.consumes.list/1"
+    },
+    "consumes": {
+      "type": "array",
+      "items": {
+        "$ref": "gvsd.consumes.1.schema.json"
+      }
+    },
+    "stale": {
+      "const": true
+    },
+    "synced": {
+      "$ref": "#/$defs/instant"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}
