@@ -114,5 +114,9 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - CTR-2 (leve): en Peticiones, Avisos y Anuncios, `show`, `list` e `inbox` en texto sacan título, cuerpo e Hilo sin escapar los caracteres de control (un `\r` o un ESC puede imitar o tapar una línea); el Cambio de contrato ya los escapa con `_plain` (`views.py`). `consumes.show` no escapa DEL, C1 ni los controles bidi.
 - CTR-2 (leve): `deliver --commit` acepta 4 a 6 cifras y falla tras leer el Repo de datos con `not_allowed` (`invalid`) y el texto del núcleo, en vez de `usage` antes de la red; `change` ya lo exige (`change.draft_commit`).
 - CTR-2 (leve): los errores de `change` sacan `--schema` sin escapar los caracteres de control, y los avisos de `_consumers` el nombre de un archivo de `consumes/` del Repo de datos (`change.py`).
-- CTR-2 (observación): v0.6.md cuenta como Consumidores a todos los que declaran; la CLI deja fuera, con aviso, a quien no está dado de alta (h3-cli.md). Decirlo también en v0.6.md. En la 2c, `publish` tiene que incluir al que se dé de alta antes de publicar aunque declarara antes del `created`.
+- CTR-2 (observación): v0.6.md cuenta como Consumidores a todos los que declaran; la CLI deja fuera, con aviso, a quien no está dado de alta (h3-cli.md). Decirlo también en v0.6.md.
 - CTR-2 (observación): sin test de que un reintento tras un push rechazado no repita el git del borrador de `change` (lo hace `Checker._done`).
+- CTR-2 (observación): `adapt` con dos Cambios abiertos del mismo contrato: adaptarse al segundo tras moverse al primero añade `next` y deja declarado el del primero (`change.py`, `_moved`); sin test.
+- CTR-2 (leve): `adapt` añade `next` a un `consumes/` con 500 contratos (`maxItems` de `gvsd.consumes/1`) y escribe un archivo que su esquema rechaza (`change.py`, `_moved`).
+- CTR-2 (leve): `publish --despite-objections --reason --person` sin Objeción mantenida se acepta y deja el actor `person` sin `despite` (`cli.py`, `_run_publish`); inocuo.
+- CTR-2 (leve): `nonlocal outcome` y `outcome = result` redundantes en `_run_publish` (`cli.py`).
