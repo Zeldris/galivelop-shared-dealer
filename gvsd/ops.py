@@ -13,7 +13,7 @@ import re
 import time
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
-from gvsd import context, core, datarepo, ids, inbox, members as team, schemas
+from gvsd import consumes as consumption, context, core, datarepo, ids, inbox, members as team, schemas
 from gvsd.datarepo import Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
@@ -153,6 +153,55 @@ def subscribe(acting: str, target: str, remove: bool, outcome: Dict[str, Any], *
         outcome.update(action="removed" if remove else "added", document=changed)
         verb = "unsubscribe" if remove else "subscribe"
         return Write({_repo_file(repo): changed}, f"{verb} {repo} {'from' if remove else 'to'} {goal}")
+    return op
+
+
+def consumes_change(acting: str, contracts: Sequence[str], remove: bool, where: Optional[str],
+                    outcome: Dict[str, Any], *, email: EmailSource = no_email, now: Clock = ids.now_instant) -> Op:
+    """`consumes add|remove`: el Repo que actúa declara, o deja de declarar, que consume `contracts`.
+
+    Los identificadores ya vienen bien formados (`consumption.parse_id`). Un contrato del propio Repo (su namespace en
+    `gart/namespaces.json`) es `not_allowed`. Con permisos activos, lo mismo que `subscribe` (`authorize_repo`); el
+    Repo que actúa tiene que estar dado de alta (`unknown_repo`). Se rehace sobre el estado de cada intento, así que
+    dos máquinas que declaran a la vez conservan las dos. Declarar lo ya declarado (con el mismo `where`, o sin él) o
+    quitar lo que no está no escribe nada: `Unchanged`. `add` con otro `where` lo cambia.
+    """
+    def op(snapshot: Snapshot) -> Write:
+        repo = context.resolve_repo(acting, snapshot.repos)
+        outcome.update(repo=repo)
+        authorize_repo(snapshot, repo, email, now(), "change the consumes of")
+        if repo not in snapshot.repos:
+            raise Refused("unknown_repo", f"{repo} is not registered: run `gvsd repo add {repo}` first")
+        owners = consumption.namespaces()
+        if not remove:
+            for contract in contracts:
+                if consumption.is_own(contract, repo, owners):
+                    raise Refused("not_allowed", f"{contract} belongs to {repo} itself: a repo does not consume its "
+                                                 f"own contracts")
+        existing = snapshot.consumes.get(repo)
+        entries = {entry["id"]: entry for entry in (existing["contracts"] if existing else [])}
+        stamp = now()
+        changed, same = [], []
+        for contract in dict.fromkeys(contracts):
+            current = entries.get(contract)
+            if remove:
+                (changed if current else same).append(contract)
+                entries.pop(contract, None)
+            elif current is None:
+                changed.append(contract)
+                entries[contract] = {"id": contract, "added": stamp, **({"where": where} if where else {})}
+            elif where and current.get("where") != where:
+                changed.append(contract)
+                entries[contract] = dict(current, where=where)
+            else:
+                same.append(contract)
+        document = {"kind": "gvsd.consumes/1", "repo": repo, "contracts": [entries[key] for key in sorted(entries)]}
+        outcome.update(action="removed" if remove else "added", changed=changed, unchanged=same, document=document)
+        if not changed:
+            state = "does not declare" if remove else "already declares"
+            raise Unchanged(f"{repo} {state} {', '.join(same)}", existing or document)
+        verb = "remove" if remove else "add"
+        return Write({consumption.path(repo): document}, f"consumes {verb} {repo}: {', '.join(changed)}")
     return op
 
 

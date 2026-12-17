@@ -1,0 +1,59 @@
+{
+  "$id": "gvsd.consumes/1",
+  "$comment": "Los contratos con identificador de galivelop-artifacts que consume un Repo, en consumes/<owner>__<nombre>.json del repo de datos. where es una ruta o una nota.",
+  "type": "object",
+  "required": [
+    "kind",
+    "repo",
+    "contracts"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.consumes/1"
+    },
+    "repo": {
+      "$ref": "#/$defs/repo"
+    },
+    "contracts": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/contract"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "repo": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+    },
+    "contract": {
+      "type": "object",
+      "required": [
+        "id",
+        "added"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_.]*/(0|[1-9][0-9]*)$",
+          "maxLength": 200
+        },
+        "added": {
+          "$ref": "#/$defs/instant"
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}
