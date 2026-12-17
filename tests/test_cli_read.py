@@ -3,7 +3,8 @@ import os
 import unittest
 from unittest import mock
 
-from gvsd import datarepo, ids, members
+from gvsd import datarepo, ids, members, ops, views
+from gvsd.datarepo import DataRepo
 from tests.test_cli_messages import SHORT, MessagesTestCase
 from tests.test_members import entry, member
 from tests.test_versions import recording
@@ -572,6 +573,165 @@ class StaleAndNoRefreshTest(ReadTestCase):
         self.assertEqual(len(self.succeeds("inbox", cwd=self.gart)["items"]), 1)
         self.assertEqual(self.succeeds("show", message, "--no-refresh")["status"], "waiting")
         self.assertIs(self.succeeds("check")["ok"], True)
+
+
+GRUN, GART, GWORLD = "acme/galivelop-grun", "acme/gart", "acme/gworld"
+CHANGE = {"channel": "change", "title": "Lock 2", "body": "First line\nSecond line", "consumers": [GART, GWORLD],
+          "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
+          "draft": {"commit": "abc1234", "schema": "schemas/grun.lock.2.json"}}
+CHANGE_SHORT = "C-9g5fav"
+NASTY = "ok\nFAKE line\x1b[31m\x9b2J\u2028end"
+
+
+class ChangeTest(ReadTestCase):
+    """El Cambio de contrato en las lecturas y en las órdenes genéricas; sus eventos se escriben a mano."""
+
+    def setUp(self):
+        super().setUp()
+        self.succeeds("repo", "add", GWORLD)
+        self.pushed = self.commits()
+
+    def change(self, **extra):
+        return self.hand(ULID_A, "created", GRUN, dict(CHANGE, **extra))
+
+    def text(self, *args, **kwargs):
+        code, out, err = self.run_cli(*args, **kwargs)
+        self.assertEqual((code, err), (0, ""), out)
+        return out
+
+    def op(self, kind, repo, actor="agent", **extra):
+        outcome = {}
+        written = DataRepo.open(self.remote, env=self.env, cwd=self.root, query=self.query).write(
+            ops.transition(repo, CHANGE_SHORT, kind, {"kind": actor, "via": "t"}, outcome, **extra))
+        self.pushed += 1
+        return outcome, written
+
+    def op_refused(self, reason_, text, *args, **extra):
+        with self.assertRaises(ops.NotAllowed) as caught:
+            self.op(*args, **extra)
+        self.assertEqual(caught.exception.reason, reason_, caught.exception.message)
+        self.assertIn(text, caught.exception.message)
+        self.assert_no_commit()
+
+    def test_show_before_and_after_publishing(self):
+        self.change()
+        self.hand(ULID_A, "ack", GART, {})
+        self.hand(ULID_A, "object", GART, {"reason": "lee pid"}, actor="person")
+        document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
+        self.assertEqual((document["contract"], document["draft"]), (CHANGE["contract"], CHANGE["draft"]))
+        self.assertEqual(document["consumers"], [
+            {"repo": GART, "response": "objected", "reason": "lee pid", "answered": False},
+            {"repo": GWORLD, "response": "pending"}])
+        self.assertFalse({"to", "published"} & set(document))
+        out = self.text("show", CHANGE_SHORT)
+        self.assertEqual(out.splitlines()[:5], [
+            f"{CHANGE_SHORT}  open  change", f"from {GRUN} to 2 consumer(s)", "contract grun.lock/1 -> grun.lock/2 (breaking)",
+            "draft: commit abc1234, schema schemas/grun.lock.2.json", "title: Lock 2"])
+        self.assertIn("\nbody:\n  First line\n  Second line\n", out)
+        self.assertIn(f"consumers:\n  {GART}: objected (not answered): lee pid\n  {GWORLD}: pending\n", out)
+        self.hand(ULID_A, "reply", GRUN, {"text": "se queda", "objection": GART})
+        published = self.hand(ULID_A, "publish", GRUN, {"version": "0.5.0", "without": [GWORLD], "despite": [GART],
+                                                         "reason": "urge"}, actor="person")
+        adapted = self.hand(ULID_A, "adapt", GWORLD, {"dropped": True})
+        ignored = self.hand(ULID_A, "ack", GWORLD, {})
+        document = self.read_json("gvsd.message/1", "show", CHANGE_SHORT)
+        self.assertEqual(document["published"], {"version": "0.5.0", "at": published["at"]})
+        self.assertEqual(document["consumers"][1]["adapted"], {"dropped": True, "at": adapted["at"]})
+        self.assertTrue(document["consumers"][0]["answered"])
+        self.assertEqual([(e["id"], e["reason"]) for e in document["events"] if not e["applied"]],
+                         [(ignored["id"], "invalid_transition")])
+        out = self.text("show", CHANGE_SHORT)
+        self.assertIn(f"published: version 0.5.0 at {published['at']}\n", out)
+        self.assertIn(f"  {GART}: objected (answered), not adapted yet: lee pid\n"
+                      f"  {GWORLD}: pending, no longer uses it at {adapted['at']}\n", out)
+        self.assertIn(f"  {GRUN} (agent): se queda\n", out.replace(document["replies"][0]["at"] + "  ", ""))
+        self.assertIn("[ignored: invalid_transition]", out)
+
+    def test_show_a_compatible_change(self):
+        self.change(contract={"current": "grun.lock/1", "next": "grun.lock/1", "breaking": False})
+        out = self.text("show", CHANGE_SHORT)
+        self.assertIn("contract grun.lock/1 -> grun.lock/1 (compatible)", out)
+        self.assertIn(f"  {GART}: no answer needed\n", out)
+
+    def test_list_and_its_filters(self):
+        self.send()
+        self.change()
+        for filters, count in (((), 2), (("--channel", "change"), 1), (("--channel", "notice"), 0), (("--to", "gworld"), 1),
+                               (("--to", "gart"), 2), (("--to", "grun"), 0), (("--from", "grun"), 2),
+                               (("--status", "published"), 0)):
+            with self.subTest(filters=filters):
+                self.assertEqual(len(self.read_json("gvsd.list/1", "list", *filters)["items"]), count)
+        self.assertEqual(self.text("list", "--channel", "change"),
+                         f"{CHANGE_SHORT}  open       change                {GRUN} grun.lock/1 -> grun.lock/2  Lock 2\n")
+
+    def test_free_text_cannot_forge_lines_or_escapes(self):
+        self.change(title=NASTY, body=NASTY, draft={"commit": "abc1234", "schema": NASTY})
+        self.hand(ULID_A, "ack", GART, {})
+        self.hand(ULID_A, "object", GART, {"reason": NASTY}, actor="person")
+        self.hand(ULID_A, "reply", GART, {"text": NASTY})
+        for args in (("show", CHANGE_SHORT), ("list",), ("inbox", "--repo", "gworld")):
+            with self.subTest(args[0]):
+                out = self.text(*args)
+                self.assertIn("\\u001b[31m\\u009b2J\\u2028end", out)
+                self.assertFalse([c for c in ("\x1b", "\x9b", "\u2028") if c in out])
+                self.assertFalse([line for line in out.split("\n") if line.startswith("FAKE")], out)
+
+    def test_ack_and_inbox_ack(self):
+        self.change()
+        document = self.succeeds("ack", CHANGE_SHORT, cwd=self.gart)
+        self.assertEqual((document["short"], document["event"], document["status"]), (CHANGE_SHORT, "ack", "open"))
+        self.pushed += 1
+        self.assertIn("the answer of acme/gart is seen", self.refused("invalid_transition", "ack", CHANGE_SHORT,
+                                                                       cwd=self.gart))
+        self.refused("wrong_repo", "ack", CHANGE_SHORT, cwd=self.grun)
+        document = self.read_json("gvsd.inbox/1", "inbox", "--ack", "--repo", "gworld")
+        self.assertEqual([m["short"] for m in document["ack"]["messages"]], [CHANGE_SHORT])
+        self.assertEqual([(i["action"], i["to"]) for i in document["items"]], [("decide", GWORLD)])
+
+    def test_messages_of_what_is_not_allowed(self):
+        self.change()
+        self.op_refused("wrong_repo", f"{GRUN} cannot ack it: it is not a consumer", "ack", GRUN)
+        self.op_refused("wrong_repo", f"only the owner of the contract, {GRUN}, can withdraw it", "withdraw", GART)
+        self.op_refused("invalid_transition", "close is not valid from open", "close", GRUN, "person", reason="x")
+        self.op_refused("not_person", "the person's decision", "close", GRUN, reason="x")
+        self.hand(ULID_A, "publish", GRUN, {"version": "1"})
+        self.op_refused("invalid_transition", "ack is not valid from published", "ack", GART)
+        self.op_refused("invalid_transition", "withdraw is not valid from published", "withdraw", GRUN)
+        self.op_refused("bad_content", "closing a contract change needs a reason (--reason)", "close", GRUN, "person")
+
+    def test_ack_of_a_compatible_change(self):
+        self.change(contract={"current": "grun.lock/1", "next": "grun.lock/1", "breaking": False})
+        self.op_refused("invalid_transition", "a compatible change asks for no answer", "ack", GART)
+
+    def test_close_and_withdraw(self):
+        self.change()
+        self.hand(ULID_A, "publish", GRUN, {"version": "1"})
+        outcome, written = self.op("close", GRUN, "person", reason="enough")
+        self.assertEqual((outcome["to"], views.written_document(outcome, written)["status"]), (None, "closed"))
+        self.assertRegex(views.written_line(outcome, written),
+                         rf"^gvsd: {CHANGE_SHORT} close written \(now closed, commit [0-9a-f]{{7}}\)$")
+        created = dict(outcome, event="created", status="open")
+        self.assertRegex(views.written_line(created, written), r"contract change sent to its consumers \(now open")
+
+    def test_withdraw_by_the_cli(self):
+        self.change()
+        self.assertEqual(self.succeeds("withdraw", CHANGE_SHORT, cwd=self.grun)["status"], "withdrawn")
+
+    def test_check_names_the_consumers_without_registration(self):
+        self.change(consumers=[GART, "acme/ghost"])
+        event = self.hand(ULID_A, "publish", GRUN, {"version": "1", "consumers": ["acme/late"]})
+        code, out, err = self.run_cli("check", "--json")
+        problems = json.loads(out)["problems"]
+        self.assertEqual([p["code"] for p in problems], ["unregistered_repo"] * 2)
+        self.assertIn("the consumer acme/ghost is not registered", problems[0]["message"])
+        self.assertEqual(problems[1]["event"], event["id"])
+
+    def test_an_invalid_created_is_no_message_and_check_says_why(self):
+        self.change(consumers=[GART, GART])
+        self.error("unknown_message", "show", CHANGE_SHORT)
+        self.assertEqual(self.succeeds("list")["items"], [])
+        code, out, err = self.run_cli("check", "--json")
+        self.assertEqual([p["code"] for p in json.loads(out)["problems"]], ["bad_content"])
 
 
 if __name__ == "__main__":

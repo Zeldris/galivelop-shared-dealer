@@ -337,5 +337,38 @@ class SchemasTest(unittest.TestCase):
         self.rejects(inbox(ITEM, status="published"), "must be one of")
         self.rejects(inbox(ITEM, action="adapt"), "must be one of")
 
+class ChangeMessageTest(unittest.TestCase):
+    CHANGE = {"kind": "gvsd.message/1", "id": U1, "short": "C-9g5fav", "channel": "change", "status": "published",
+              "from": "zeldris/grun", "title": "t", "body": "b", "created": AT, "updated": AT, "replies": [], "events": [],
+              "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
+              "draft": {"commit": "abc1234", "schema": "s.json"}, "published": {"version": "1", "at": AT},
+              "consumers": [{"repo": "a/b", "response": "objected", "reason": "x", "answered": False},
+                            {"repo": "a/c", "response": "pending", "adapted": {"dropped": True, "at": AT}}]}
+
+    def test_valid_alone_and_in_a_list(self):
+        self.assertEqual(schemas.validate(self.CHANGE), [])
+        self.assertEqual(schemas.validate(dict(LIST, items=[self.CHANGE, MESSAGE])), [])
+
+    def test_each_field_belongs_to_its_channel(self):
+        for key in ("contract", "draft", "consumers"):
+            self.assertTrue(any(key in e for e in schemas.validate({k: v for k, v in self.CHANGE.items() if k != key})))
+        self.assertTrue(any("/to" in e for e in schemas.validate(dict(self.CHANGE, to="a/b"))))
+        for key in ("contract", "draft", "published", "consumers"):
+            for other in (MESSAGE, ANNOUNCEMENT):
+                errors = schemas.validate(dict(other, **{key: self.CHANGE[key]}))
+                self.assertTrue(any(f"/{key}" in e for e in errors), (key, errors))
+        without_to = {k: v for k, v in MESSAGE.items() if k != "to"}
+        self.assertTrue(any("to" in e for e in schemas.validate(without_to)))
+
+    def test_rejects_bad_consumers_and_publication(self):
+        for bad in ({"repo": "a/b", "response": "objected", "reason": "x"},
+                    {"repo": "a/b", "response": "agreed", "answered": True}, {"repo": "a/b", "response": "maybe"},
+                    {"repo": "a/b", "response": "seen", "adapted": {"commit": "abc1234", "version": "1", "at": AT}}):
+            errors = schemas.validate(dict(self.CHANGE, consumers=[bad]))
+            self.assertTrue(any("/consumers/0" in e for e in errors), (bad, errors))
+        errors = schemas.validate(dict(self.CHANGE, published={"at": AT}))
+        self.assertTrue(any("/published" in e for e in errors), errors)
+
+
 if __name__ == "__main__":
     unittest.main()

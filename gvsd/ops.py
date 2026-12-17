@@ -335,7 +335,8 @@ def restrict(snapshot: Snapshot, email: Optional[str], at: str) -> Snapshot:
     if perms is not None:
         subscribers = _subscribers(snapshot)
         visible = {m.id for m in core.compute(snapshot.events).messages.values()
-                   if team.can_see(perms, m.channel, m.origin, m.to, subscribers.get(m.origin, ()))}
+                   if team.can_see(perms, m.channel, m.origin, m.to, subscribers.get(m.origin, ()),
+                                   [c.repo for c in m.consumers])}
     return dataclasses.replace(snapshot, events=[e for e in snapshot.events if e["message"] in visible])
 
 
@@ -537,6 +538,8 @@ def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
     """El motivo del núcleo, en inglés y con los datos del mensaje (el texto del núcleo no sale tal cual)."""
     if code == core.AFTER_FINAL:
         return f"the message is already {message.status}"
+    if message.channel == "change" and code in (core.WRONG_REPO, core.INVALID_TRANSITION):
+        return _explain_change(code, kind, message, repo)
     if code == core.WRONG_REPO:
         to = f" to {message.to}" if message.to else ""
         return f"{repo} cannot {kind} it: the message is from {message.origin}{to}"
@@ -553,9 +556,33 @@ def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
     return code
 
 
+def _explain_change(code: str, kind: str, message: core.Message, repo: str) -> str:
+    """`_explain` de lo que depende del Consumidor en un Cambio de contrato, en el orden en que lo mira el núcleo."""
+    consumer = message.consumer(repo)
+    if code == core.WRONG_REPO:
+        if kind in ("publish", "close", "withdraw"):
+            return f"only the owner of the contract, {message.origin}, can {kind} it"
+        if consumer is not None:
+            return f"only the owner of the contract, {message.origin}, answers an objection"
+        if kind == "reply":
+            return f"{repo} is neither the owner ({message.origin}) nor a consumer of this contract change"
+        return f"{repo} cannot {kind} it: it is not a consumer of this contract change"
+    if kind == "adapt" and consumer is not None and consumer.adapted is not None:
+        return f"{repo} has already adapted"
+    if kind in ("ack", "agree", "object") and consumer is not None:
+        if not message.contract["breaking"]:
+            return f"{kind} is not valid: a compatible change asks for no answer, only to adapt once it is published"
+        if message.status == "open":
+            return f"{kind} is not valid: the answer of {repo} is {consumer.response}"
+    return f"{kind} is not valid from {message.status}"
+
+
 def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Message]) -> str:
-    """Qué pieza o archivo hace que el núcleo ignore un `created` o un `deliver` con `bad_content`."""
+    """Qué pieza o archivo hace que el núcleo ignore un `created` o un `deliver` con `bad_content`, o qué le
+    falta a un `close`."""
     data = event["data"]
+    if event["event"] == "close" and "reason" not in data:
+        return "closing a contract change needs a reason (--reason)"
     pieces = data.get("pieces") or ()
     repeated = core._first_repeated(p["key"] for p in pieces)
     if repeated is not None:
@@ -690,7 +717,7 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         elif reason is not None:
             data["reason"] = reason
         event = _event(event_id, found.id, kind, now(), repo, actor, data)
-        authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
+        authorize(snapshot, event, team.message_data(found), found.origin)
         result = _check(snapshot, event, versions, found, short)
         if kind == "deliver" and files is not None:
             _check_pieces(found, short, piece_keys or {}, without)
@@ -764,7 +791,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
             event = _event(chosen.get(item["id"]) or ids.new_ulid(), item["id"], "ack", at, repo, actor, {})
             found = before.messages[item["id"]]
             try:
-                authorize(snapshot, event, {"channel": found.channel, "to": found.to}, found.origin)
+                authorize(snapshot, event, team.message_data(found), found.origin)
             except Refused as refused:
                 if refused.code != team.NOT_PERMITTED:
                     raise
