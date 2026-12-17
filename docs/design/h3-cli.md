@@ -183,10 +183,12 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - **Qué vale:** una Petición `delivered` o `closed` cuya Entrega lleva archivos; si no, `not_available`. `--piece` trae
   solo esas Piezas y sus candidatas; una clave sin archivos en la Entrega, `usage`.
 - **De dónde:** del `origin` del checkout con el dueño y el nombre del Destino (`home.complete_short`), con el git de la
-  máquina y sus credenciales. Se trae solo el commit entregado (`fetch --depth=1 --no-tags`, por su sha entero) a un repo
-  `--bare` temporal, sin plantilla ni ganchos de la máquina y nombrado con `--git-dir` (vale con
-  `safe.bareRepository=explicit`). Cualquier fallo es `not_available`; sin respuesta en 600 s,
-  `network`. La configuración de git propia del checkout (`.git/config`) no llega a ese repo temporal: un alias o unas
+  máquina y sus credenciales. Se trae solo el commit entregado (`fetch --depth=1 --no-tags`, por su sha entero) a repos
+  `--bare` temporales, sin plantilla ni ganchos de la máquina y nombrados con `--git-dir` (vale con
+  `safe.bareRepository=explicit`). Primero solo sus carpetas (`--filter=blob:none`) y luego, por su id, solo los blobs de
+  los archivos pedidos; si el remoto o el git de la máquina no lo permiten, el commit con todos sus archivos. Las
+  credenciales del remoto no se escriben en esos repos. Cualquier fallo es `not_available`; sin respuesta en 600 s entre
+  todas las llamadas, `network`. La configuración de git propia del checkout (`.git/config`) no llega a ese repo temporal: un alias o unas
   credenciales tienen que estar en la global.
 - **Dónde caen:** en `--into` (relativa a la carpeta actual; se crea), sin la carpeta común de **todas** las rutas de la
   Entrega, también con `--piece`: un archivo cae siempre en el mismo sitio. `--into` fuera del checkout o dentro de su

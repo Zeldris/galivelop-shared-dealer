@@ -88,9 +88,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - ACT-1 (observación): `reason: " "` en un `return` vale en el esquema (la CLI sí lo rechaza), y los textos de una Pieza se aceptan sin recortar y con NUL.
 - ACT-1 (observación): `ops.py` y `delivery.py` usan ayudantes privados de `core.py` (`_is_relative_path`).
 - ACT-1 sin probar en Windows: `git.blob_digests` (hilos y `taskkill`); lo comprueba la persona con un `deliver --files` real.
-- ACT-2 (leve): el esquema del evento admite un `delivery.commit` de 7 a 64 hexadecimales junto a `files`, y `fetch` pide el sha entero (40 o 64). `deliver` siempre escribe el entero; solo pasaría con un evento hecho a mano. Exigirlo en el núcleo cuando hay `files`.
-- ACT-2 (leve): `fetch` baja el árbol entero del commit entregado, no solo los archivos de la Entrega; con un Destino grande se notará (mirar `--filter=blob:none`).
-- ACT-2 (observación): con `GIT_DEFAULT_HASH=sha256` en el entorno, `fetch` de un commit sha1 fallaría (por lectura).
 - ACT-2 (observación): `show` y otras lecturas tapan con `***` una ruta que contenga el usuario del remoto (8 letras o más); solo `fetch` enseña las suyas tal cual. `fetch.py` usa la privada `delivery._raw_origin`.
 - ACT-2 sin probar en Windows ni macOS (junctions, borrado de los objetos de git de solo lectura, Ctrl-C) ni contra GitHub real: lo comprueba la persona con un `gvsd fetch` de verdad.
 - ACT-3 (leve): el cliente Rust lee enteros que el esquema rechaza: `size` por encima de 2^53−1 escrito como entero, y `width` o `height` a 0 (`contract.rs`, `visit_u64`). Solo con un documento que no pasó por el esquema.
@@ -104,10 +101,13 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - LEV-3 (leve, anterior): `skillsinstall.py` `_backup` crea `SKILL.md.bak` con los permisos del umask, sin copiar los del original.
 - Cierre v0.5 (observación): `fetch.py`, un segundo Ctrl-C en los microsegundos entre un fallo y `_uninterrupted` se salta el deshacer.
 - Cierre v0.5 (observación): `paths.check_paths` no mira la longitud: `deliver` acepta un nombre de más de 255 bytes en UTF-8, que Linux no admite.
-- Cierre v0.5 (nota al `--filter=blob:none` de ACT-2): `ls-tree -r -l` pide el tamaño de todos los blobs, así que el filtro solo no ahorra nada.
 - Cierre v0.5 (por comprobar, la persona): la primera Petición de activos nacida de una necesidad real del Portal. La v0.5 se cerró con una prueba declarada (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas). Si la prueba ya no hace falta, borrar `src/img/prueba-gvsd/` del Portal.
 - CTR-1 (leve): `consumes.tracked()` lee git en modo texto: un archivo cuyo nombre no es UTF-8 o lleva `\r` no se busca en `scan`. Usar `git.run(..., text=False)` y `os.fsdecode`, con las salidas a salvo de surrogates.
 - CTR-1 (leve): `scan` solo se salta `gart/` en la raíz: una copia en otra carpeta (`third_party/gart/`) propone ids que no se consumen. Saltar toda carpeta `gart` con su `VENDOR.json`.
 - CTR-1 (leve): `scan` solo mira si el archivo es un enlace, no sus carpetas: una carpeta con seguimiento cambiada en el disco por un enlace se lee fuera del checkout (salen el id y la ruta, no el contenido).
 - CTR-1 (leve): un `--where` de más de 500 caracteres o un id de más de 200 fallan con `bad_write` en vez de `usage` (`consumes.py`, `cli.py`).
 - CTR-1 (observación): `scan` propone también lo que solo nombran los tests y las copias de otros paquetes (`grun/` en voice-generator: 8 ids casi todos internos). Tenerlo en cuenta al declarar los Consumos reales para cerrar la v0.6.
+- LEV-3 (leve): `gvsd.message/1` (`gvsd/schemas/gvsd.message.1.schema.json`, `delivery.commit`) sigue admitiendo un sha corto junto a `files`; el evento ya no. Poner la misma condición, con su test.
+- LEV-3 (observación): `fetch` abre 2 conexiones en el caso normal (antes 1) y repite el primer intento si falla: con una llave SSH que pida toque o un gestor de credenciales con ventana, la persona lo ve más de una vez. Mirarlo en la prueba contra GitHub real.
+- LEV-3 (observación): el tamaño de los archivos de la Entrega se comprueba con los blobs ya descargados; un archivo mayor de lo declarado se baja antes de rechazarse.
+- LEV-3 (por comprobar, la persona): la descarga parcial de `fetch` contra GitHub real, en Windows y en macOS; y con un git antiguo de verdad (los tests lo simulan).

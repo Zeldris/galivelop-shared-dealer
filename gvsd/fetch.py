@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import math
 import os
 import re
 import secrets
@@ -16,6 +17,7 @@ import signal
 import stat
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
@@ -23,11 +25,12 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 from gvsd import context, core, delivery, git, home as homes, ids, paths
 from gvsd.errors import GvsdError
 
-FETCH_TIMEOUT = 600.0  # traer el commit entregado, con su árbol entero
+FETCH_TIMEOUT = 600.0  # traer del Destino, entre todas las veces que haga falta
 READ_TIMEOUT = 600.0  # leer sus blobs
 STATUSES = ("delivered", "closed")
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _CHUNK = 1 << 16
+_WANTS = 400  # blobs que se piden de una vez: más no caben en una línea de órdenes de Windows
 _LINK_TAGS = (0xA000000C, 0xA0000003)  # enlace simbólico y junction de Windows
 
 
@@ -312,39 +315,115 @@ def _uninterrupted() -> Iterator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
+@dataclass(frozen=True)
+class _Source:
+    """El remoto del Destino, para traer de él a repos temporales dentro de `work`, con un solo plazo para todo."""
+    remote: str
+    sha: str
+    what: str
+    work: Path
+    config: Tuple[str, ...]
+    deadline: float
+
+    def repo(self, name: str) -> Path:
+        bare = self.work / name
+        # `--object-format` pide git 2.29: solo con sha256. Sin ella, que no mande el formato por defecto de la máquina,
+        # ni por su configuración ni por el entorno, que puede más.
+        wide = ["--object-format=sha256"] if len(self.sha) == 64 else []
+        git.run("init", "--quiet", "--bare", "--template=", *wide, str(bare),
+                config=(*self.config, "init.defaultObjectFormat=sha1"), without=("GIT_DEFAULT_HASH",))
+        return bare
+
+    def fetch(self, bare: Path, *options: str, wants: Sequence[str]) -> git.GitResult:
+        # El remoto va con nombre (el de la carpeta, al azar) y no por su URL: con `--filter`, git apunta el remoto en la
+        # configuración del repo. Así no queda escrita una URL con credenciales, y un git que más tarde quisiera traer
+        # por su cuenta un objeto que falta no sabe de dónde: falla sin salir a la red.
+        name = self.work.name
+        try:
+            return git.run("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", *options, "--", name, *wants,
+                           cwd=bare, git_dir=bare, config=(*self.config, f"remote.{name}.url={self.remote}"),
+                           timeout=max(1, math.ceil(self.deadline - time.monotonic())), check=False)
+        except git.GitError as exc:
+            if exc.timed_out:
+                raise GvsdError("network", f"{exc.message}: cannot fetch the {self.what}") from exc
+            raise
+
+
 def _bring(remote: str, repo: str, sha: str, items: Sequence[_Item], work: Path) -> Dict[str, Path]:
-    """Trae el commit a un repo temporal y deja en `work` los bytes de cada archivo, ya comprobados."""
-    bare, hooks, blobs = work / "repo.git", work / "no-hooks", work / "blobs"
+    """Trae los archivos del commit a un repo temporal y deja en `work` los bytes de cada uno, ya comprobados."""
+    hooks, blobs = work / "no-hooks", work / "blobs"
     hooks.mkdir()
     blobs.mkdir()
+    what = f"commit {sha[:7]} of {repo}"
     # Ni plantilla ni `core.hooksPath` de la máquina: ningún gancho corre aquí.
     config = (f"core.hooksPath={hooks}", "protocol.version=2", *git.NO_MAINTENANCE)
-    # `--object-format` pide git 2.29: solo con sha256. Sin ella, que no mande el formato por defecto de la máquina.
-    wide = ["--object-format=sha256"] if len(sha) == 64 else []
-    git.run("init", "--quiet", "--bare", "--template=", *wide, str(bare),
-            config=(*config, "init.defaultObjectFormat=sha1"))
-    what = f"commit {sha[:7]} of {repo}"
-    try:
-        found = git.run("fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", remote, sha,
-                        cwd=bare, git_dir=bare, config=config, timeout=FETCH_TIMEOUT, check=False)
-    except git.GitError as exc:
-        if exc.timed_out:
-            raise GvsdError("network", f"{exc.message}: cannot fetch the {what}") from exc
-        raise
-    if found.returncode != 0:
-        raise GvsdError("not_available", f"cannot fetch the {what}: the repo does not answer, you have no access to "
-                                         f"it or the commit is no longer there: {found.stderr.strip()}")
-    commit = git.run("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", cwd=bare, git_dir=bare,
-                     check=False)
-    if commit.returncode != 0 or commit.stdout.strip() != sha:
-        raise GvsdError("not_available", f"{sha[:7]} is not a commit of {repo}")
-    entries = _entries(bare, sha, repo, [item.path for item in items])
+    source = _Source(remote, sha, what, work, config, time.monotonic() + FETCH_TIMEOUT)
+    wanted = [item.path for item in items]
+    bare, entries, sizes = _only_listed(source, repo, wanted) or _whole(source, repo, wanted)
     # El tamaño, antes de volcar nada: un blob mucho mayor de lo que dice la Entrega llenaría el disco.
-    _same(what, [item.path for item in items if entries[item.path].size != item.file["size"]])
+    _same(what, [item.path for item in items if sizes.get(entries[item.path].oid) != item.file["size"]])
     digests = git.blob_digests([entry.oid for entry in entries.values()], cwd=bare, git_dir=bare,
                                timeout=READ_TIMEOUT, into=blobs)
     _same(what, [item.path for item in items if digests[entries[item.path].oid].sha256 != item.file["sha256"]])
     return {path: blobs / entry.oid for path, entry in entries.items()}
+
+
+# El repo con los blobs, lo que hay en cada ruta y lo que ocupa cada blob del repo.
+_Brought = Tuple[Path, Dict[str, "_Entry"], Dict[str, int]]
+
+
+def _only_listed(source: _Source, repo: str, wanted: Sequence[str]) -> Optional[_Brought]:
+    """Trae las carpetas del commit y luego, por su id, solo los blobs de `wanted`.
+
+    `None` si el remoto o el git de la máquina no dan para tanto (sin filtros, o sin servir un blob suelto). Un remoto
+    que no conoce los filtros los pasa por alto y lo manda todo: entonces no hay nada más que traer.
+    """
+    trees = source.repo("trees.git")
+    if source.fetch(trees, "--depth=1", "--filter=blob:none", wants=[source.sha]).returncode != 0:
+        return None
+    _check_commit(trees, source.sha, repo)
+    try:
+        entries = _entries(trees, source.sha, repo, wanted)
+    except git.GitError as exc:
+        if exc.timed_out:
+            raise
+        return None  # faltan carpetas: el remoto filtró más de lo pedido
+    oids = list(dict.fromkeys(entry.oid for entry in entries.values()))
+    sizes = _blob_sizes(trees)
+    if all(oid in sizes for oid in oids):
+        return trees, entries, sizes
+    # En otro repo, vacío: en el de las carpetas, git diría al remoto que ya tiene el commit y con él sus blobs.
+    files = source.repo("files.git")
+    for start in range(0, len(oids), _WANTS):
+        if source.fetch(files, wants=oids[start:start + _WANTS]).returncode != 0:
+            return None
+    sizes = _blob_sizes(files)
+    return (files, entries, sizes) if all(oid in sizes for oid in oids) else None
+
+
+def _whole(source: _Source, repo: str, wanted: Sequence[str]) -> _Brought:
+    """Trae el commit con todos sus archivos, lo que sabe hacer cualquier remoto."""
+    bare = source.repo("repo.git")
+    found = source.fetch(bare, "--depth=1", wants=[source.sha])
+    if found.returncode != 0:
+        raise GvsdError("not_available", f"cannot fetch the {source.what}: the repo does not answer, you have no "
+                                         f"access to it or the commit is no longer there: {found.stderr.strip()}")
+    _check_commit(bare, source.sha, repo)
+    return bare, _entries(bare, source.sha, repo, wanted), _blob_sizes(bare)
+
+
+def _check_commit(bare: Path, sha: str, repo: str) -> None:
+    commit = git.run("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", cwd=bare, git_dir=bare,
+                     check=False)
+    if commit.returncode != 0 or commit.stdout.strip() != sha:
+        raise GvsdError("not_available", f"{sha[:7]} is not a commit of {repo}")
+
+
+def _blob_sizes(bare: Path) -> Dict[str, int]:
+    """Lo que ocupa cada blob que está de verdad en `bare`; preguntar por uno que falta haría que git saliera a por él."""
+    listed = git.run("cat-file", "--batch-all-objects", "--batch-check", cwd=bare, git_dir=bare, timeout=READ_TIMEOUT)
+    records = (line.split() for line in listed.stdout.splitlines())
+    return {oid: int(size) for oid, kind, size in records if kind == "blob"}
 
 
 def _same(what: str, wrong: Sequence[str]) -> None:
@@ -355,24 +434,24 @@ def _same(what: str, wrong: Sequence[str]) -> None:
 
 @dataclass(frozen=True)
 class _Entry:
-    """Un archivo del commit: su modo, su blob y lo que ocupa (`None` si no es un blob)."""
+    """Un archivo del commit: su modo y su objeto."""
     mode: str
     oid: str
-    size: Optional[int]
 
 
 def _entries(bare: Path, sha: str, repo: str, wanted: Sequence[str]) -> Dict[str, _Entry]:
     """Lo que hay en cada ruta del commit; `not_available` si alguna no es en él un archivo normal."""
-    # El árbol entero y no `-- <rutas>`: mil rutas no caben en una línea de órdenes de Windows.
-    listed = git.run("ls-tree", "-r", "-l", "-z", "--full-tree", sha, cwd=bare, git_dir=bare, timeout=READ_TIMEOUT,
+    # Sin `-l`: pediría al remoto cada blob que falta. El árbol entero y no `-- <rutas>`: mil rutas no caben en una
+    # línea de órdenes de Windows.
+    listed = git.run("ls-tree", "-r", "-z", "--full-tree", sha, cwd=bare, git_dir=bare, timeout=READ_TIMEOUT,
                      text=False)
     names = {path.encode("utf-8"): path for path in wanted}
     found: Dict[str, _Entry] = {}
     for record in filter(None, listed.stdout.split(b"\0")):
         meta, _, raw = record.partition(b"\t")
         if raw in names:
-            mode, _, oid, size = meta.decode("ascii").split()
-            found[names[raw]] = _Entry(mode, oid, int(size) if size.isdigit() else None)
+            mode, _, oid = meta.decode("ascii").split()
+            found[names[raw]] = _Entry(mode, oid)
     links = {"120000": "is a symbolic link", "160000": "is a submodule"}
     for path in wanted:
         mode = found[path].mode if path in found else None

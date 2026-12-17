@@ -166,14 +166,15 @@ class SchemasTest(unittest.TestCase):
                                           pieces=[{"key": "a" * 64, "description": "x"}])),
                     event("created", dict(REQUEST, request_type="activo",
                                           pieces=[{"key": "a", "description": "x"}] * 1000)),
-                    event("deliver", {"delivery": {"commit": "abc1234"}, "files": files}),
+                    event("deliver", {"delivery": {"commit": "c" * 40}, "files": files}),
+                    event("deliver", {"delivery": {"commit": "c" * 64}, "files": files}),
                     event("return", {"reason": "no vale"})):
             self.assertEqual(schemas.validate(doc), [])
 
     def test_assets_rejections(self):
         ok = {"path": "a", "size": 1, "sha256": "a" * 64}
         pieces = lambda items, **kw: event("created", dict(REQUEST, request_type=kw.get("t", "activo"), pieces=items))
-        deliver = lambda files, delivery=None: event("deliver", {"delivery": delivery or {"commit": "abc1234"},
+        deliver = lambda files, delivery=None: event("deliver", {"delivery": delivery or {"commit": "c" * 40},
                                                                   "files": files})
         piece = {"key": "a", "description": "x"}
         self.rejects(pieces([piece], t="otro"), "no value is allowed here")
@@ -187,6 +188,9 @@ class SchemasTest(unittest.TestCase):
         self.rejects(deliver([ok] * 1001), "at most 1000")
         self.rejects(deliver([ok], {"version": "0.4"}), "no value is allowed here")
         self.rejects(deliver([ok], {"file": "x"}), "no value is allowed here")
+        for size in (7, 39, 41, 63):
+            self.rejects(deliver([ok], {"commit": "c" * size}), "does not match")
+            self.assertEqual(schemas.validate(event("deliver", {"delivery": {"commit": "c" * size}})), [])
         self.rejects(deliver([dict(ok, size=-1)]), "must be at least 0")
         self.rejects(deliver([dict(ok, size=True)]), "integer")
         self.rejects(deliver([dict(ok, size=1.5)]), "integer")
@@ -206,7 +210,7 @@ class SchemasTest(unittest.TestCase):
         big, over = 9007199254740991, 9007199254740992
         piece = lambda **kw: event("created", dict(REQUEST, request_type="activo",
                                                    pieces=[dict({"key": "a", "description": "x"}, **kw)]))
-        file_ = lambda n: event("deliver", {"delivery": {"commit": "abc1234"},
+        file_ = lambda n: event("deliver", {"delivery": {"commit": "c" * 40},
                                             "files": [{"path": "a", "size": n, "sha256": "a" * 64}]})
         for doc in (piece(width=big, height=big), file_(big)):
             self.assertEqual(schemas.validate(doc), [])

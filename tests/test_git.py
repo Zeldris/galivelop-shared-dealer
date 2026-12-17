@@ -65,6 +65,12 @@ class RunTest(GitTestCase):
             out = git.run("zz", config=['alias.zz=!echo "$GIT_TERMINAL_PROMPT $LC_ALL $LANGUAGE"'], cwd=self.repo)
         self.assertEqual(out.stdout, "0 C C\n")
 
+    def test_a_variable_is_kept_out_of_one_call(self):
+        options = dict(config=['alias.zz=!echo "[$GVSD_TEST]"'], cwd=self.repo)
+        with mock.patch.dict(os.environ, dict(GVSD_TEST="x")):
+            self.assertEqual(git.run("zz", without=("GVSD_TEST", "GVSD_NOT_SET"), **options).stdout, "[]\n")
+            self.assertEqual(git.run("zz", **options).stdout, "[x]\n")
+
     def test_failure_carries_stderr_and_exit_code(self):
         with self.assertRaises(git.GitError) as caught:
             git.run("rev-parse", "--verify", "nothing", cwd=self.repo)

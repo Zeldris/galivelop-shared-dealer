@@ -53,7 +53,7 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 | `created` | todos | `channel` (`request`, `notice`, `announcement`), `to` (Destino; no en Anuncio), `title`, `body` (opcional); en Petición `request_type` (Tipo de petición), `wait` (opcional) y, solo con `request_type` `activo`, `pieces` (Piezas); en Anuncio `version` |
 | `ack` | Petición, Aviso | — |
 | `accept`, `reject` | Petición | `reason` (opcional) |
-| `deliver` | Petición | `delivery`: un objeto con una sola clave, `{"commit": "<sha>"}`, `{"version": "0.4"}` o `{"file": "<ruta>"}`; `files` (opcional, solo con `delivery.commit`): los archivos entregados |
+| `deliver` | Petición | `delivery`: un objeto con una sola clave, `{"commit": "<sha>"}`, `{"version": "0.4"}` o `{"file": "<ruta>"}`; `files` (opcional, solo con `delivery.commit`, que entonces es el sha entero, de 40 o 64 hexadecimales; sin `files`, de 7 a 64): los archivos entregados |
 | `return` | Petición | `reason` (obligatorio): la Devolución |
 | `close`, `withdraw` | Petición (`withdraw` también Aviso) | `reason` (opcional) |
 | `reply` | Petición | `text` (mensaje del Hilo) |

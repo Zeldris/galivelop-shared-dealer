@@ -371,6 +371,24 @@
                     "files": false
                   }
                 }
+              },
+              {
+                "if": {
+                  "required": [
+                    "files"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "delivery": {
+                      "properties": {
+                        "commit": {
+                          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
