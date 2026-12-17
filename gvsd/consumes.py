@@ -81,6 +81,7 @@ class Scan:
     found: Dict[str, List[str]]  # identificador -> rutas (no .md)
     docs: Dict[str, List[str]]  # identificador -> rutas, solo .md y solo los que no están en `found`
     skipped: List[str]  # demasiado grandes
+    unreadable: List[Tuple[str, str]]  # (ruta, motivo): con seguimiento, en el disco y que no se pudo leer
 
 
 def pattern(owners: Iterable[str]) -> "re.Pattern[bytes]":
@@ -96,26 +97,35 @@ def tracked(root: str | os.PathLike) -> List[Tuple[str, str]]:
     saltos de línea o que no es ASCII llega entero."""
     out = git.run("ls-files", "-s", "-z", cwd=root).stdout
     entries = []
+    seen = set()
     for entry in out.split("\0"):
         if entry:
             info, _, name = entry.partition("\t")
-            entries.append((info.split(" ", 1)[0], name))
+            if name not in seen:  # en un conflicto de merge, `ls-files -s` da una entrada por versión
+                seen.add(name)
+                entries.append((info.split(" ", 1)[0], name))
     return entries
 
 
-def scan(root: str | os.PathLike, repo: str, *, owners: Optional[Mapping[str, str]] = None) -> Scan:
+def scan(root: str | os.PathLike, repo: str, *, owners: Optional[Mapping[str, str]] = None,
+         declared: Iterable[str] = ()) -> Scan:
     """Los identificadores de namespaces ajenos a `repo` que salen en los archivos con seguimiento de `root`.
 
+    También busca los de los namespaces de `declared` (lo que `repo` ya declara), estén o no en la tabla de gart: lo
+    declarado de un namespace que la tabla no conoce no puede darse por perdido solo porque no se buscó.
+
     No sigue enlaces ni entra en submódulos ni en `gart/`; salta lo binario y lo que pasa de `MAX_BYTES`, y un archivo
-    que ya no está en el disco (borrado sin `git rm`) no es un fallo.
+    que ya no está en el disco (borrado sin `git rm`) no es un fallo; el que no se pudo leer sale en `unreadable`.
     """
     owners = namespaces() if owners is None else owners
     others = [name for name, owner in owners.items() if owner != repo.split("/", 1)[1]]
     found: Dict[str, set] = {}
     docs: Dict[str, set] = {}
     skipped: List[str] = []
+    unreadable: List[Tuple[str, str]] = []
+    others = sorted({*others, *(namespace_of(contract) for contract in declared)})
     if not others:
-        return Scan({}, {}, [])
+        return Scan({}, {}, [], [])
     regex = pattern(others)
     base = Path(root)
     for mode, name in tracked(root):
@@ -131,7 +141,10 @@ def scan(root: str | os.PathLike, repo: str, *, owners: Optional[Mapping[str, st
                 continue
             with open(target, "rb") as handle:
                 content = handle.read(MAX_BYTES + 1)
-        except OSError:
+        except FileNotFoundError:
+            continue  # borrado del disco sin `git rm`
+        except OSError as exc:
+            unreadable.append((name, exc.strerror or type(exc).__name__))
             continue
         if b"\0" in content[:_BINARY_PROBE]:
             continue
@@ -140,7 +153,7 @@ def scan(root: str | os.PathLike, repo: str, *, owners: Optional[Mapping[str, st
             bucket.setdefault(match.group(1).decode("ascii"), set()).add(name)
     return Scan({key: sorted(value) for key, value in sorted(found.items())},
                 {key: sorted(value) for key, value in sorted(docs.items()) if key not in found},
-                sorted(skipped))
+                sorted(set(skipped)), sorted(set(unreadable)))
 
 
 def scan_document(repo: str, result: Scan, current: Optional[Mapping]) -> Dict[str, object]:
@@ -155,7 +168,8 @@ def scan_document(repo: str, result: Scan, current: Optional[Mapping]) -> Dict[s
     return {"kind": "gvsd.consumes.scan/1", "repo": repo,
             "found": [{"id": key, "paths": paths, "declared": key in have} for key, paths in result.found.items()],
             "docs": [{"id": key, "paths": paths} for key, paths in result.docs.items()],
-            "gone": gone, "skipped": result.skipped}
+            "gone": gone, "skipped": result.skipped,
+            "unreadable": [{"path": name, "reason": reason} for name, reason in result.unreadable]}
 
 
 def list_document(consumes: Mapping[str, Mapping], contract: Optional[str] = None) -> Dict[str, object]:

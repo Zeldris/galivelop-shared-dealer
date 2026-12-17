@@ -1,11 +1,14 @@
 """Los Consumos (CTR-1): `gvsd.consumes/1`, su lectura y escritura y `gvsd consumes add|remove|list|scan`."""
 
+import io
 import json
 import os
+import shlex
+import subprocess
 import unittest
 from unittest import mock
 
-from gvsd import consumes, core, git, schemas
+from gvsd import cli, consumes, core, git, schemas
 from gvsd.datarepo import Write
 from tests import test_datarepo
 from tests.test_cli_members import ALICE, BOB, MembersTestCase
@@ -266,13 +269,71 @@ class ListTest(ConsumesCli):
         self.assertEqual(checked[0], 1)
         problems = json.loads(checked[1])["problems"]
         self.assertEqual([(p["path"], p["code"]) for p in problems], [("consumes/acme__gart.json", "bad_json")])
-        self.assertEqual(len(self.succeeds("consumes", "list")["consumes"]), 1)
+        code, out, err = self.run_cli("consumes", "list", "--json")
+        self.assertEqual((code, len(json.loads(out)["consumes"])), (0, 1))
+        self.assertIn("consumes/acme__gart.json is bad_json", err)  # y lo dice, aparte del documento
         self.assertEqual(len(self.succeeds("list")["items"]), 0)  # lo demás se lee
 
     def test_check_reports_a_consumer_that_is_not_registered(self):
         self.seed({"consumes/acme__ghost.json": document("acme/ghost", LOCK)})
         problems = json.loads(self.run_cli("check", "--json")[1])["problems"]
         self.assertEqual([(p["path"], p["code"]) for p in problems], [("consumes/acme__ghost.json", "unregistered_repo")])
+
+
+class TwoMachinesTest(ConsumesCli):
+    def test_a_push_rejected_by_another_machine_keeps_both_declarations(self):
+        """Por la CLI: otra máquina declara otro contrato justo antes del push; el `add` se rehace sobre ese estado."""
+        real = subprocess.Popen
+        hooks = []
+
+        def other_machine():
+            env = {"GVSD_HOME": str(self.root / "other"), "HOME": str(self.root)}
+            out, err = io.StringIO(), io.StringIO()
+            code = cli.main(["consumes", "add", "gworld.pack/1", "--data", self.remote, "--json"], env=env,
+                            cwd=self.grun, query=self.query, gh=self.gh, stdout=out, stderr=err)
+            self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+
+        hooks.append(other_machine)
+
+        def popen(args, *positional, **options):
+            if "push" in args and hooks:
+                hooks.pop()()
+            return real(args, *positional, **options)
+
+        with mock.patch("gvsd.git.subprocess.Popen", popen):
+            document = self.add(LOCK)
+        self.pushed += 2
+        self.assertEqual((document["attempts"], document["changed"]), (2, [LOCK]))
+        self.assertEqual([entry["id"] for entry in self.declared()["contracts"]], [LOCK, "gworld.pack/1"])
+        self.assertEqual(document["contracts"], [LOCK, "gworld.pack/1"])
+
+
+class BrokenOwnFileTest(ConsumesCli):
+    PATH = "consumes/acme__galivelop-grun.json"
+
+    def broken(self):
+        self.seed({self.PATH: document("acme/galivelop-grun", LOCK, LOCK)})
+        self.pushed = self.commits()
+
+    def test_add_and_remove_are_refused_and_say_which_file_and_why(self):
+        self.broken()
+        for verb in ("add", "remove"):
+            with self.subTest(verb):
+                message = self.error("bad_write", "consumes", verb, "gworld.pack/1", cwd=self.grun)
+                self.assertIn(self.PATH, message)
+                self.assertIn("invalid", message)
+                self.assert_no_commit()
+
+    def test_scan_and_list_warn_on_stderr_and_keep_stdout_json(self):
+        self.broken()
+        for args in (("consumes", "scan"), ("consumes", "list")):
+            with self.subTest(args[1]):
+                code, out, err = self.run_cli(*args, "--json", cwd=self.grun)
+                self.assertEqual(code, 0)
+                json.loads(out)  # solo el documento
+                self.assertIn(f"{self.PATH} is invalid", err)
+                self.assertTrue(err.startswith("gvsd: warning:"), err)
+        self.assertEqual(self.run_cli("consumes", "scan", cwd=self.gart)[2], "")  # otro Repo: nada que avisar
 
 
 class PermissionsTest(MembersTestCase):
@@ -309,7 +370,10 @@ class PermissionsTest(MembersTestCase):
         self.activate("--receives", "acme/gart")
         self.seed({"consumes/acme__zzz.json": "{"})
         self.succeeds("consumes", "add", LOCK, "--repo", "acme/galivelop-grun", cwd=self.admin)
-        self.assertEqual(len(self.succeeds("consumes", "list", cwd=self.admin)["consumes"]), 1)
+        code, out, err = self.run_cli("consumes", "list", "--json", cwd=self.admin)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(json.loads(out)["consumes"]), 1)
+        self.assertIn("consumes/acme__zzz.json is bad_json", err)
         self.assertEqual(self.succeeds("members", "list", cwd=self.admin)["active"], True)
 
     def consumes_file(self, repo):
@@ -373,8 +437,9 @@ class ScanTest(ConsumesCli):
         self.assertEqual(document["gone"], [{"id": "gworld.pack/1", "where": "somewhere"}])
         self.assertEqual(self.declared()["contracts"][1]["id"], "gworld.pack/1")  # no se quita
         self.assert_no_commit()
-        self.assertIn("declared but no longer found (somewhere): gvsd consumes remove gworld.pack/1",
-                      self.run_cli("consumes", "scan", cwd=self.grun)[1])
+        text = self.run_cli("consumes", "scan", cwd=self.grun)[1]
+        self.assertIn("gworld.pack/1  declared, not seen in the tracked files (somewhere)", text)
+        self.assertNotIn("remove", text)  # lo que no se vio no es lo que ya no se usa: quitarlo no se sugiere nunca
 
     def test_a_declared_id_that_only_stays_in_docs_is_gone(self):
         self.add(LOCK)
@@ -443,11 +508,76 @@ class ScanTest(ConsumesCli):
 
         def deny(file, *args, **kwargs):
             if os.fspath(file).endswith("a.py"):
-                raise PermissionError("no")
+                raise PermissionError(13, "Permission denied")
             return real(file, *args, **kwargs)
 
         with mock.patch("gvsd.consumes.open", deny, create=True):
-            self.assertEqual([item["id"] for item in self.scan()["found"]], ["gworld.pack/1"])
+            document = self.scan()
+        self.assertEqual([item["id"] for item in document["found"]], ["gworld.pack/1"])
+        self.assertEqual(document["unreadable"], [{"path": "a.py", "reason": "Permission denied"}])  # y no se queda sin decir
+        with mock.patch("gvsd.consumes.open", deny, create=True):
+            text = self.run_cli("consumes", "scan", cwd=self.grun)[1]
+        self.assertIn("could not be read (Permission denied): a.py", text)
+
+    def test_a_namespace_outside_the_table_is_searched_when_declared(self):
+        self.add("zzz.thing/3", "--where", "app.py")
+        self.pushed = self.commits()
+        self.put({"app.py": 'X = "zzz.thing/3"', "other.py": 'Y = "zzy.thing/3"'})
+        document = self.scan()
+        self.assertEqual(document["found"], [{"id": "zzz.thing/3", "paths": ["app.py"], "declared": True}])
+        self.assertEqual(document["gone"], [])
+
+    def test_what_could_not_be_searched_is_not_called_gone_nor_removable(self):
+        self.add("gvsd.inbox/1", "--where", "lo lee gvsd.py, por --json")
+        self.put({"big.txt": b"x" * (consumes.MAX_BYTES + 1)})
+        text = self.run_cli("consumes", "scan", cwd=self.grun)[1]
+        self.assertIn("gvsd.inbox/1  declared, not seen in the tracked files (lo lee gvsd.py, por --json)", text)
+        self.assertIn("skipped (too large): big.txt", text)
+        self.assertIn("some files were not read", text)
+        self.assertNotIn("remove", text)
+        self.assertNotIn("no longer", text)
+
+    def test_a_file_in_a_merge_conflict_is_listed_once(self):
+        self.put({"c.txt": "x", "big.txt": b"x" * (consumes.MAX_BYTES + 1)})
+        for name in ("c.txt", "big.txt"):
+            blob = git.run("rev-parse", f":{name}", cwd=self.grun).stdout.strip()
+            git.run("rm", "-q", "--cached", name, cwd=self.grun)
+            index = "".join(f"100644 {blob} {stage}\t{name}\n" for stage in (1, 2, 3))
+            subprocess.run(["git", "update-index", "--index-info"], input=index, text=True, cwd=self.grun, check=True)
+        self.assertEqual(sorted(name for _, name in consumes.tracked(self.grun)), ["big.txt", "c.txt"])
+        self.assertEqual(self.scan()["skipped"], ["big.txt"])
+
+    def test_suggested_command_keeps_repo_and_data_quoted(self):
+        self.put({"a.py": "grun.lock/1"})
+        text = self.run_cli("consumes", "scan", "--repo", "acme/galivelop-grun", "--data", self.remote,
+                            cwd=self.grun)[1]
+        self.assertIn(cli._shell_line(["gvsd", "consumes", "add", LOCK, "--repo", "acme/galivelop-grun", "--data",
+                                       self.remote]), text)
+        self.assertIn("gvsd consumes add grun.lock/1\n", self.run_cli("consumes", "scan", cwd=self.grun)[1])
+        if os.name != "nt":
+            self.assertEqual(shlex.split(cli._shell_line(["a b", "$x"])), ["a b", "$x"])
+
+    def test_scan_json_says_when_the_copy_is_stale(self):
+        self.put({"a.py": "grun.lock/1"})
+        self.unplug()
+        code, out, err = self.run_cli("consumes", "scan", "--json", cwd=self.grun)
+        document = json.loads(out)
+        self.assertEqual((code, schemas.validate(document), document["stale"]), (0, [], True))
+        self.assertRegex(document["synced"], r"^\d{4}-")
+        self.assertIn("could not refresh", err)
+        self.plug()
+        self.assertNotIn("stale", self.scan())
+
+    def test_where_with_control_characters_cannot_forge_lines_or_escapes(self):
+        self.add(LOCK, "gworld.pack/1", "--where", "ok\nFAKE line\x1b[31m")
+        self.pushed = self.commits()
+        self.put({"a.py": "grun.lock/1"})
+        for args in (("scan",), ("list",)):
+            with self.subTest(args[0]):
+                text = self.run_cli("consumes", *args, cwd=self.grun)[1]
+                self.assertNotIn("\x1b", text)
+                self.assertFalse(any(line.startswith("FAKE") for line in text.splitlines()), text)
+                self.assertIn('"ok\\nFAKE line\\u001b[31m"', text)
 
     def test_outside_a_checkout_is_usage(self):
         folder = self.root / "plain"

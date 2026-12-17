@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -500,12 +501,15 @@ def _run_consumes_list(call: _Call) -> Output:
     snapshot = call.repo.read(refresh=not options.no_refresh)
     if snapshot.stale:
         _warn_stale(call, snapshot)
+    for file, reason in snapshot.problems:
+        if file.startswith(f"{consumption.FOLDER}/"):
+            call.warn(f"{file} is {reason} in the data repo, so it is not listed: see gvsd check")
     document = views.with_stale(consumption.list_document(snapshot.consumes, contract), snapshot.stale,
                                 snapshot.synced)
     lines = []
     for entry in document["consumes"]:
         for item in entry["contracts"]:
-            note = f"  ({item['where']})" if "where" in item else ""
+            note = f"  ({consumption.show(item['where'])})" if "where" in item else ""
             lines.append(f"{entry['repo']}  {item['id']}{note}")
     return document, lines or ["gvsd: nothing declared" + (f" for {contract}" if contract else "")
                                + ": run gvsd consumes scan, then gvsd consumes add"]
@@ -520,8 +524,14 @@ def _run_consumes_scan(call: _Call) -> Output:
     top = git.run("rev-parse", "--show-toplevel", cwd=call.cwd, check=False)
     if top.returncode != 0 or not top.stdout.strip():
         raise GvsdError("usage", f"{call.cwd} is not inside a git checkout: run gvsd consumes scan in the repo")
-    result = consumption.scan(top.stdout.rstrip("\n"), repo)
-    document = consumption.scan_document(repo, result, snapshot.consumes.get(repo))
+    own_file = consumption.path(repo)
+    for file, reason in snapshot.problems:
+        if file == own_file:
+            call.warn(f"{file} is {reason} in the data repo: what {repo} declares cannot be read, so nothing is "
+                      f"marked as declared (see gvsd check)")
+    current = snapshot.consumes.get(repo)
+    result = consumption.scan(top.stdout.rstrip("\n"), repo, declared=consumption.declared(current))
+    document = views.with_stale(consumption.scan_document(repo, result, current), snapshot.stale, snapshot.synced)
     lines = [f"gvsd: scan of {repo}"]
     for item in document["found"]:
         mark = "declared" if item["declared"] else "NOT declared"
@@ -530,15 +540,29 @@ def _run_consumes_scan(call: _Call) -> Output:
         lines.append("  no contract of another repo found in the tracked files")
     todo = [item["id"] for item in document["found"] if not item["declared"]]
     if todo:
-        lines.append(f"gvsd: to declare them: gvsd consumes add {' '.join(todo)}")
+        lines.append("gvsd: to declare them: " + _shell_line(
+            ["gvsd", "consumes", "add", *todo, *_given(options, "repo", "data")]))
     for item in document["docs"]:
         lines.append(f"  {item['id']}  only in docs, not proposed  {consumption.preview(item['paths'])}")
     for item in document["gone"]:
-        note = f" ({item['where']})" if "where" in item else ""
-        lines.append(f"  {item['id']}  declared but no longer found{note}: gvsd consumes remove {item['id']}")
+        note = f" ({consumption.show(item['where'])})" if "where" in item else ""
+        lines.append(f"  {item['id']}  declared, not seen in the tracked files{note}")
     for name in document["skipped"]:
         lines.append(f"  skipped (too large): {consumption.show(name)}")
+    for item in document["unreadable"]:
+        lines.append(f"  could not be read ({item['reason']}): {consumption.show(item['path'])}")
+    if document["gone"] and (document["skipped"] or document["unreadable"]):
+        lines.append("gvsd: some files were not read, so what is declared and not seen may be in them")
     return document, lines
+
+
+def _given(options: argparse.Namespace, *names: str) -> List[str]:
+    """Las opciones `--repo` y `--data` tal como se dieron, para una orden que se sugiere: sin ellas valdría para otro Repo."""
+    return [part for name in names if getattr(options, name, None) for part in (f"--{name}", getattr(options, name))]
+
+
+def _shell_line(words: Sequence[str]) -> str:
+    return subprocess.list2cmdline(list(words)) if os.name == "nt" else shlex.join(words)
 
 
 def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> Optional[str]:

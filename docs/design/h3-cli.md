@@ -114,14 +114,21 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   `synced` si el refresco falló).
 - **`scan`** corre en el checkout (la raíz del repo de git de la carpeta actual), con el Repo de datos para saber lo
   declarado. Lee los archivos con seguimiento de git (`git ls-files -s -z`: nombres con espacios, `ñ` o saltos de línea
-  llegan enteros), sin seguir enlaces, sin submódulos, sin `gart/` (copia ajena) y sin binarios (un NUL en los primeros
-  8 KiB); uno borrado del disco o ilegible se salta, y uno de más de 1 MiB se salta y se dice en `skipped`. Busca los
-  identificadores de los namespaces de la tabla que no son del propio Repo, enteros: ni dentro de otro nombre
+  llegan enteros; en un conflicto de merge, cada archivo una vez), sin seguir enlaces, sin submódulos, sin `gart/`
+  (copia ajena) y sin binarios (un NUL en los primeros 8 KiB); uno borrado del disco se salta, uno de más de 1 MiB se
+  salta y se dice en `skipped`, y uno que no se pudo leer se dice en `unreadable` (`{path, reason}`). Busca los
+  identificadores de los namespaces de la tabla que no son del propio Repo y los de los que el Repo ya declara (aunque
+  la tabla no los conozca), enteros: ni dentro de otro nombre
   (`xgrun.lock/1`) ni con más versión (`grun.lock/1.5`, `gworld.pack/01`); `w3.org/2000` no sale porque `w3` no está en
   la tabla.
 - `--json` de `scan`: `gvsd.consumes.scan/1`: `found` (`{id, paths, declared}`, en archivos que no son `.md`), `docs`
-  (`{id, paths}`: solo en `.md`, sin proponer), `gone` (declarado y ya no encontrado fuera de `.md`, con su `where`; no
-  se quita) y `skipped`. Siempre salida 0.
+  (`{id, paths}`: solo en `.md`, sin proponer), `gone` (declarado y no visto en los archivos con seguimiento, con su `where`: puede
+  que se lea de otra forma, sin nombrar el identificador, o en un archivo que no se leyó; `scan` no sugiere nunca
+  `remove`), `skipped` y `unreadable`, con `stale` y `synced` si el refresco falló. Siempre salida 0. La orden que
+  sugiere para declarar lo que falta lleva `--repo` y `--data` si se dieron, y el texto de `where` y de las rutas
+  nunca imprime un salto de línea ni un carácter de control sin comillas.
+- Un `consumes/` ilegible o inválido del propio Repo no se da por vacío: `add` y `remove` son `bad_write` (con la ruta
+  y el motivo), y `scan` y `list` avisan por stderr sin tocar el `--json` de stdout.
 - `check` informa de un `consumes/` ilegible o inválido y de uno cuyo Repo no está dado de alta (`unregistered_repo`).
 
 ### Crear
@@ -307,7 +314,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 
 ### `gvsd check`
 
-Informa de lo que no entra en el estado: `problems` del Snapshot (h2), eventos ignorados del núcleo con su motivo
+Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/`), eventos ignorados del núcleo con su motivo
 (h1), eventos inválidos y Repos de `to`, `wait` o `subscriptions` sin alta. `--json`, sin esquema propio
 **(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
 Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**

@@ -164,7 +164,7 @@ def consumes_change(acting: str, contracts: Sequence[str], remove: bool, where: 
     `gart/namespaces.json`) es `not_allowed`. Con permisos activos, lo mismo que `subscribe` (`authorize_repo`); el
     Repo que actúa tiene que estar dado de alta (`unknown_repo`). Se rehace sobre el estado de cada intento, así que
     dos máquinas que declaran a la vez conservan las dos. Declarar lo ya declarado (con el mismo `where`, o sin él) o
-    quitar lo que no está no escribe nada: `Unchanged`. `add` con otro `where` lo cambia.
+    quitar lo que no está no escribe nada: `Unchanged`. Un `consumes/` del Repo que la lectura no entendió es `bad_write`. `add` con otro `where` lo cambia.
     """
     def op(snapshot: Snapshot) -> Write:
         repo = context.resolve_repo(acting, snapshot.repos)
@@ -172,6 +172,11 @@ def consumes_change(acting: str, contracts: Sequence[str], remove: bool, where: 
         authorize_repo(snapshot, repo, email, now(), "change the consumes of")
         if repo not in snapshot.repos:
             raise Refused("unknown_repo", f"{repo} is not registered: run `gvsd repo add {repo}` first")
+        file = consumption.path(repo)
+        broken = dict(snapshot.problems).get(file)
+        if broken:  # reescribirlo, o dar por vacío lo que no se pudo leer, perdería lo declarado
+            raise Refused("bad_write", f"{file} is {broken} in the data repo: fix or remove it by hand first "
+                                       f"(gvsd check says why)")
         owners = consumption.namespaces()
         if not remove:
             for contract in contracts:

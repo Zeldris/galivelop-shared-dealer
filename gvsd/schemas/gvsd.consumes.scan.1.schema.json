@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.consumes.scan/1",
-  "$comment": "Lo que gvsd consumes scan --json devuelve: found (en archivos que no son .md, con declared), docs (solo en .md, sin proponer), gone (declarado y ya no encontrado en el codigo) y skipped (archivos demasiado grandes, sin leer).",
+  "$comment": "Lo que gvsd consumes scan --json devuelve: found (en archivos que no son .md, con declared), docs (solo en .md, sin proponer), gone (declarado y no visto en los archivos con seguimiento: no quiere decir que ya no se use, quitarlo es decision de quien lo declaro), skipped (archivos demasiado grandes, sin leer) y unreadable (archivos que no se pudieron leer, con el motivo). stale y synced solo van si el refresco fallo y se leyo el clon local.",
   "type": "object",
   "required": [
     "kind",
@@ -8,7 +8,8 @@
     "found",
     "docs",
     "gone",
-    "skipped"
+    "skipped",
+    "unreadable"
   ],
   "properties": {
     "kind": {
@@ -89,7 +90,38 @@
       "items": {
         "type": "string"
       }
+    },
+    "unreadable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "stale": {
+      "const": true
+    },
+    "synced": {
+      "$ref": "#/$defs/instant"
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
 }

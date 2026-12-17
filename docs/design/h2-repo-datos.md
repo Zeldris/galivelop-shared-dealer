@@ -78,7 +78,7 @@ gvsd-data/
 1. Toma el candado.
 2. Con `refresh`, `git fetch` (con tiempo límite **(por defecto)** de 20 s) y reset del clon al remoto. Si falla, sigue
    con lo local y marca `stale`.
-3. Lee `repos/*.json` y `messages/*/*.json` en orden de ruta.
+3. Lee `repos/*.json`, `consumes/*.json` y `messages/*/*.json` en orden de ruta.
 
 `Snapshot`:
 
@@ -87,7 +87,7 @@ gvsd-data/
 | `events` | los eventos (diccionarios) cuyo archivo es JSON y cuyo nombre casa con su contenido (`message` = carpeta, `id` y `event` = nombre); los valida el núcleo |
 | `repos` | `owner/nombre` → documento `gvsd.repo/1` válido |
 | `consumes` | `owner/nombre` → documento `gvsd.consumes/1` válido, sin identificadores repetidos y con instantes reales (vacío en un Repo de datos de antes de la v0.6) |
-| `problems` | `(ruta, motivo)` de lo que no entra: `bad_json`, `misplaced` (nombre o carpeta que no casa), `invalid` (Repo que no cumple su esquema), `unknown_file` |
+| `problems` | `(ruta, motivo)` de lo que no entra: `bad_json`, `misplaced` (nombre o carpeta que no casa), `invalid` (Repo o Consumo que no cumple su esquema, o con un identificador repetido), `unknown_file` |
 | `synced` | instante de la última sincronización con éxito (guardado en `.git/gvsd-synced` del clon), o `None` |
 | `stale` | `True` si esta lectura pidió refresco y no lo consiguió |
 | `head` | commit leído |
