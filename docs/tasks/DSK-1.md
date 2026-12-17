@@ -19,8 +19,8 @@ compilaron y fallan cuando se borra (2026-12-11). Los worktrees ya fusionados se
   `[profile.dev] debug = "line-tables-only"` y `[profile.dev.package."*"] debug = false` (`opt-level` y `release` intactos).
 - [x] Un fallo de test sigue enseñando archivo y línea: con un test temporal (no subido), `assert_eq!` y un índice fuera de
   rango dan `crates/gvsd-client/tests/zz_tmp.rs:3:19` y, con `RUST_BACKTRACE=1`, `at ./tests/zz_tmp.rs:1:49` en el backtrace.
-- [ ] El check completo en verde.
-- [ ] `gvsd deliver P-3h4zc1 --commit <sha>` con el commit ya subido.
+- [x] El check completo en verde (el `pre-push` de `153313b`, 2026-12-17).
+- [x] `gvsd deliver P-3h4zc1 --commit bd84c95`, con el commit ya subido (2026-12-17).
 
 ## Files
 
