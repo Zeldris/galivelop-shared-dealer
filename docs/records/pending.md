@@ -106,3 +106,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - Cierre v0.5 (observación): `paths.check_paths` no mira la longitud: `deliver` acepta un nombre de más de 255 bytes en UTF-8, que Linux no admite.
 - Cierre v0.5 (nota al `--filter=blob:none` de ACT-2): `ls-tree -r -l` pide el tamaño de todos los blobs, así que el filtro solo no ahorra nada.
 - Cierre v0.5 (por comprobar, la persona): la primera Petición de activos nacida de una necesidad real del Portal. La v0.5 se cerró con una prueba declarada (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas). Si la prueba ya no hace falta, borrar `src/img/prueba-gvsd/` del Portal.
+- CTR-1 (leve): `consumes.tracked()` lee git en modo texto: un archivo cuyo nombre no es UTF-8 o lleva `\r` no se busca en `scan`. Usar `git.run(..., text=False)` y `os.fsdecode`, con las salidas a salvo de surrogates.
+- CTR-1 (leve): `scan` solo se salta `gart/` en la raíz: una copia en otra carpeta (`third_party/gart/`) propone ids que no se consumen. Saltar toda carpeta `gart` con su `VENDOR.json`.
+- CTR-1 (leve): `scan` solo mira si el archivo es un enlace, no sus carpetas: una carpeta con seguimiento cambiada en el disco por un enlace se lee fuera del checkout (salen el id y la ruta, no el contenido).
+- CTR-1 (leve): un `--where` de más de 500 caracteres o un id de más de 200 fallan con `bad_write` en vez de `usage` (`consumes.py`, `cli.py`).
+- CTR-1 (observación): `scan` propone también lo que solo nombran los tests y las copias de otros paquetes (`grun/` en voice-generator: 8 ids casi todos internos). Tenerlo en cuenta al declarar los Consumos reales para cerrar la v0.6.
