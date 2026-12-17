@@ -328,6 +328,33 @@ def _add_message_commands(commands: Any) -> None:
     changing.add_argument("--also", metavar="REPO", action="append", default=[],
                           help="one more consumer, that does not declare it (repeatable)")
     changing.set_defaults(run=_run_change)
+    publishing = commands.add_parser("publish", parents=[_common(read=False)], help="publish a contract change (the "
+                                                                                    "owner)",
+                                     description="Publish a contract change: from now on its consumers adapt to it. Run "
+                                                 "it in a checkout of the owner, with the commit already pushed.")
+    publishing.add_argument("message", metavar="id", help="the message: full id, C-xxxxxx or its 6 characters")
+    what = publishing.add_mutually_exclusive_group(required=True)
+    what.add_argument("--commit", metavar="SHA", help="the commit that publishes it, on a remote branch of the owner")
+    what.add_argument("--version", metavar="VERSION", help="the version that publishes it, like 0.5.0 (no v)")
+    publishing.add_argument("--without", metavar="REPO", action="append", default=[],
+                            help="publish without the answer of this consumer, knowingly (repeatable)")
+    publishing.add_argument("--despite-objections", dest="despite", action="store_true",
+                            help="publish although answered objections are maintained (needs --reason and --person)")
+    publishing.add_argument("--reason", metavar="TEXT", help="why it is published despite the objections")
+    publishing.add_argument("--person", action="store_true", help="the person decided it")
+    publishing.set_defaults(run=_run_publish)
+    adapting = commands.add_parser("adapt", parents=[_common(read=False)], help="say a consumer has adapted to a "
+                                                                                "published contract change",
+                                   description="Say the acting repo has adapted to a published contract change; its "
+                                               "declaration moves to the new contract. Run it in a checkout of the "
+                                               "consumer for --commit.")
+    adapting.add_argument("message", metavar="id", help="the message: full id, C-xxxxxx or its 6 characters")
+    what = adapting.add_mutually_exclusive_group(required=True)
+    what.add_argument("--commit", metavar="SHA", help="the commit that adapts it, on a remote branch of the consumer")
+    what.add_argument("--version", metavar="VERSION", help="the version that adapts it, like 0.5.0 (no v)")
+    what.add_argument("--dropped", action="store_true",
+                      help="it no longer uses the contract (remove it first with `gvsd consumes remove`)")
+    adapting.set_defaults(run=_run_adapt)
 
     for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
                             ("accept", "accept a request (the person's decision)"),
@@ -884,6 +911,66 @@ def _run_change(call: _Call) -> Output:
     for note in outcome["notes"]:
         call.warn(note)
     return written
+
+
+def _checked(call: _Call, given: Dict[str, str], command: str) -> delivery.Checker:
+    """El `Checker` de `publish` y `adapt`: un commit en el remoto del Repo que actúa; una versión, solo con aviso."""
+    checker = delivery.Checker(given, call.cwd, call.warn)
+    checker.what = f"the commit of {command}"
+    return checker
+
+
+def _not_in_repo(exc: GvsdError, command: str, who: str) -> None:
+    """El `NO_ORIGIN` de la prueba del commit, dicho como en `deliver`; cualquier otro error sigue tal cual."""
+    if exc.message == context.NO_ORIGIN:  # con el Repo que actúa ya dado, solo lo lanza la prueba del commit
+        raise GvsdError("not_in_repo", f"the commit is checked in a checkout of the {who}, and this folder has no git "
+                                       f"origin that names a repo: run `{command}` from a checkout of the {who}") from exc
+
+
+def _run_publish(call: _Call) -> Output:
+    options = call.options
+    given = change.target(options.commit, options.version, "a publication")
+    reason = _text(options.reason, None, "reason", call)
+    if options.despite and (reason is None or not options.person):
+        raise GvsdError("usage", "publishing despite the objections is the person's decision: ask the person and, if "
+                                 "they decide, run it again with --reason \"...\" --person")
+    if reason is not None and not options.despite:
+        raise GvsdError("usage", "--reason says why it is published despite the objections: it needs "
+                                 "--despite-objections")
+    acting = context.acting_reference(options.repo, call.cwd)
+    actor = _actor(call, "person" if options.person else "agent")
+    checker = _checked(call, given, "publish")
+    found = _versions(call)
+    outcome: Dict[str, Any] = {}
+
+    def make(result: Dict[str, Any]) -> ops.Op:
+        nonlocal outcome
+        outcome = result
+        return change.publish(acting, options.message, given, options.without, options.despite, reason, actor, result,
+                              confirm=checker, versions=found)
+    try:
+        written = _write_event(call, make, _prefetch(found, checker))
+    except GvsdError as exc:
+        _not_in_repo(exc, "publish", "owner")
+        raise
+    for note in outcome["notes"]:
+        call.warn(note)
+    return written
+
+
+def _run_adapt(call: _Call) -> Output:
+    options = call.options
+    given = {"dropped": True} if options.dropped else change.target(options.commit, options.version, "an adaptation")
+    acting = context.acting_reference(options.repo, call.cwd)
+    checker = None if options.dropped else _checked(call, given, "adapt")
+    found = _versions(call)
+    try:
+        return _write_event(call, lambda outcome: change.adapt(
+            acting, options.message, given, _actor(call), outcome, confirm=checker, versions=found),
+            _prefetch(found, checker))
+    except GvsdError as exc:
+        _not_in_repo(exc, "adapt", "consumer")
+        raise
 
 
 def _run_transition(call: _Call) -> Output:

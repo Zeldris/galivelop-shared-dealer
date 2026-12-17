@@ -652,7 +652,8 @@ def _check_change(snapshot: Snapshot, event: Dict[str, Any], versions: Versions,
     que objetó, si es el Dueño quien contesta) se perdería, o daría por contestado lo que nadie leyó, sin que el núcleo
     ignore nada. También con el mismo instante, que lo decide el ULID. Es `not_allowed` con motivo `clock`
     (`docs/design/h1-nucleo.md`). Con el reloj atrasado se prueba antes el evento como el último del mensaje: si
-    tampoco valdría, el motivo es ese y no el reloj.
+    tampoco valdría, el motivo es ese y no el reloj. Un `publish` que añade Consumidores tampoco puede ir por detrás
+    del `updated` del mensaje.
     """
     if event["at"] > before.updated:
         return _check(snapshot, event, versions, before, short)
@@ -662,6 +663,12 @@ def _check_change(snapshot: Snapshot, event: Dict[str, Any], versions: Versions,
         touched = before.consumer(event["repo"])
     elif kind == "reply" and "objection" in event["data"]:
         touched = before.consumer(event["data"]["objection"])
+    if kind == "publish" and event["data"].get("consumers"):
+        # Los que entran contarían desde un instante anterior a lo ya escrito: `check` daría `not_permitted` a una
+        # respuesta legítima del Dueño escrita entre los dos.
+        raise NotAllowed(f"publish on {short} is not allowed (clock): the last event of the message is dated "
+                         f"{before.updated}, not earlier than now, and the consumers that join now would count from "
+                         f"before it (clocks out of step?)", "clock")
     if touched is not None and touched.updated is not None and event["at"] <= touched.updated:
         raise NotAllowed(f"{kind} on {short} is not allowed (clock): the last event on {touched.repo} is dated "
                          f"{touched.updated}, not earlier than now, so this one could be lost (clocks out of step?)",

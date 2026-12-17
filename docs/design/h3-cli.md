@@ -57,7 +57,10 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   ruta entregada que no se puede escribir sin peligro en cualquier plataforma).
 
 - Códigos de la v0.6 (`docs/design/v0.6.md`): `not_owner` (el contrato es de otro Repo; el mensaje lo nombra),
-  `no_consumers` (nadie a quien avisar: no se crea) y `wrong_schema` (el `$id` del borrador no es el que toca).
+  `no_consumers` (nadie a quien avisar: no se crea), `wrong_schema` (el `$id` del borrador no es el que toca),
+  `missing_response` (publicar sin la respuesta de alguien, que no se nombra con `--without`), `objection_open` (publicar
+  con una Objeción sin contestar, o contestada y mantenida sin `--despite-objections`) y `still_declared` (`adapt
+  --dropped` de un contrato que el Repo aún declara).
 
 ### El Repo que actúa (por defecto)
 
@@ -170,6 +173,31 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   es JSON (se llama `.json` o contiene un objeto JSON), su `$id` es la versión nueva o, sin `--to`, la de ahora
   (`wrong_schema`); un `.json` que no se entiende es `usage`.
 - Dos cambios abiertos del mismo contrato valen.
+
+`publish <id> (--commit <sha> | --version <v>) [--without <repo>]... [--despite-objections --reason <texto> --person]`
+escribe el `publish` del Dueño (`gvsd/change.py`):
+
+- Un mensaje retirado es `not_allowed` (`after_final`) antes que nada: el núcleo ignoraría la retirada y el motivo sería un
+  `clock` falso. Después, el núcleo (Dueño, estado `open`, Canal) y el reloj, como en las demás transiciones.
+- **Los que entran:** los Repos dados de alta que declaran el contrato de ahora y aún no son Consumidores, sea cuando sea
+  que lo declararon (también antes del `created`, si se dieron de alta después); el Dueño no. Quien lo declara sin alta
+  queda fuera con un aviso. Un `publish` que añade alguno con un instante no posterior al `updated` del mensaje es
+  `not_allowed`, `clock`: contarían desde antes de lo ya escrito y `check` daría `not_permitted` a una respuesta
+  legítima del Dueño.
+- **Respuestas** (solo en un cambio que rompe): una Objeción sin contestar, `objection_open`, siempre; las que faltan
+  (`pending` o `seen`), `missing_response` con la lista, salvo que `--without` (repetible) las nombre todas, y nombrar a
+  otro es `usage`; una Objeción contestada y mantenida, `objection_open`, salvo `--despite-objections`, que pide `--reason`
+  y `--person` (`usage`). El evento deja escrito `without`, `despite` y `reason`.
+- `--commit` (7 cifras como mínimo) se comprueba en el remoto, en un checkout del Dueño (`not_in_repo`, `not_pushed`);
+  `--version` sin Anuncio del Dueño solo avisa, como en una Entrega.
+
+`adapt <id> (--commit <sha> | --version <v> | --dropped)` escribe el `adapt` de un Consumidor (`gvsd/change.py`):
+
+- El núcleo decide si vale (Consumidor, publicado, sin adaptar); el último que se adapta cierra el mensaje.
+- En la misma escritura, su `consumes/` pasa del contrato de ahora al nuevo, con su `where`; si no declaraba el de ahora,
+  se añade el nuevo; un cambio compatible no lo toca. Un `consumes/` que no se puede leer es `bad_write`.
+- `--dropped`: si aún declara el contrato de ahora o el nuevo, `still_declared` con la orden `consumes remove`.
+- `--commit` se comprueba en un checkout del Consumidor, como en `publish`; `--version`, igual.
 
 ### Transiciones
 

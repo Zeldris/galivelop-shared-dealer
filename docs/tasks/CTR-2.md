@@ -15,13 +15,13 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 
 ## Acceptance
 
-- [ ] El ciclo por CLI con dos Consumidores: creado, una Conformidad y una Objeción, contestada, publicado, los dos
+- [x] El ciclo por CLI con dos Consumidores: creado, una Conformidad y una Objeción, contestada, publicado, los dos
   adaptados y cerrado solo; sus declaraciones pasan al identificador nuevo.
 - [ ] Un cambio compatible no pide nada hasta publicarse, y luego pide adaptarse.
-- [ ] Cada error de `v0.6.md` con su código y su motivo: `not_owner`, `no_consumers`, `wrong_schema`,
+- [x] Cada error de `v0.6.md` con su código y su motivo: `not_owner`, `no_consumers`, `wrong_schema`,
   `missing_response`, `objection_open`, `still_declared`, `not_pushed`.
 - [ ] `agree`, `object` y publicar con una Objeción mantenida los rechaza el núcleo si el actor es un agente.
-- [ ] Quien declara el Consumo entre la creación y la publicación entra al publicar.
+- [x] Quien declara el Consumo entre la creación y la publicación entra al publicar.
 - [ ] Un evento con el reloj atrasado no deshace una publicación.
 - [ ] Con permisos activos, cada acción y la lectura filtrada, según `v0.6.md`.
 - [ ] Peticiones, Avisos y Anuncios se comportan igual; `ddd.md`, `h1-nucleo.md` y `h3-cli.md` al día; check completo en
@@ -53,3 +53,6 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
   qué se cerró (`closed`) y a qué Objeción contesta cada respuesta (`objection`); entra `v0.6.md` en los archivos.
 - 2026-12-17: entra `gvsd/errors.py`: `not_owner`, `no_consumers` y `wrong_schema` faltan en `CODES`.
 - 2026-12-17: parte 2b fusionada (`change`, `agree`, `object`, `reply --objection`, `close --person`); tras su revisión, `change` valida commit (7 cifras) y contrato (200 caracteres) antes de la red, y la contestación a una Objeción se rechaza (`clock`) si el Consumidor volvió a objetar entre lecturas.
+- 2026-12-17: parte 2c (`publish`, `adapt`): entran `missing_response`, `objection_open` y `still_declared` en `CODES`;
+  una Objeción contestada y mantenida sin `--despite-objections` también es `objection_open`; `adapt` sin declaración
+  previa añade la nueva, y en un cambio compatible no toca `consumes/`; tests en `tests/test_cli_publish.py`.
