@@ -16,6 +16,8 @@ CODES = frozenset({
     "missing_piece",
     # v0.5, `fetch`: archivos que no se pueden traer, que no son los entregados, que pisarían otros o con una ruta peligrosa.
     "not_available", "checksum", "exists", "unsafe_path",
+    # v0.6, `change` (`docs/design/v0.6.md`): contrato de otro Repo, nadie a quien avisar, `$id` del borrador equivocado.
+    "not_owner", "no_consumers", "wrong_schema",
 })
 
 

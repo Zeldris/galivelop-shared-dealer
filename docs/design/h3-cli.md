@@ -56,6 +56,9 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   `checksum` (tamaño o `sha256` distinto del de la Entrega), `exists` (en su sitio hay otra cosa) y `unsafe_path` (una
   ruta entregada que no se puede escribir sin peligro en cualquier plataforma).
 
+- Códigos de la v0.6 (`docs/design/v0.6.md`): `not_owner` (el contrato es de otro Repo; el mensaje lo nombra),
+  `no_consumers` (nadie a quien avisar: no se crea) y `wrong_schema` (el `$id` del borrador no es el que toca).
+
 ### El Repo que actúa (por defecto)
 
 - Sin `--repo`: el `owner/nombre` del `origin` de la carpeta actual, en minúsculas (Q-28), sacado de la ruta de la
@@ -75,9 +78,11 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 ### Actor
 
-- `actor.kind` es `agent` en todo, salvo en `accept` y `reject`, que solo vale la persona (h1 §Estado): la CLI escribe
-  `person` solo con la opción explícita `--person` (Q-33); sin ella, `accept` y `reject` fallan con `usage` y el mensaje
-  recuerda que esa decisión es de la persona. `actor.via` es lo de `--via`.
+- `actor.kind` es `agent` en todo, salvo en `accept`, `reject`, `agree` y `object`, que solo vale la persona (h1 §Estado):
+  la CLI escribe `person` solo con la opción explícita `--person` (Q-33); sin ella, los cuatro fallan con `usage` y el
+  mensaje recuerda que esa decisión es de la persona. `close` también la admite: en un Cambio de contrato hace falta (sin
+  ella, `not_allowed` con motivo `not_person`); en una Petición es opcional y solo cambia el `actor.kind` escrito.
+  `actor.via` es lo de `--via`.
 
 ## Subcomandos
 
@@ -151,6 +156,21 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
 
+**Cambio de contrato (v0.6).** `change <contrato> [--to <contrato>] --title <texto> (--body … | --body-file …) --commit
+<sha> --schema <ruta> [--also <repo>]... [--breaking]` escribe su `created` (`gvsd/change.py`):
+
+- El Repo que actúa es el Dueño según `gart/namespaces.json` (`not_owner`); un namespace que no está en la tabla vale, con
+  un aviso. `--to` es una versión mayor del mismo contrato. Sin `--to`, es compatible; `--breaking` sin `--to`, solo en
+  una `/0`. El cuerpo es obligatorio, como en el esquema. `--commit` lleva 7 cifras como mínimo y un contrato, 200 caracteres como máximo (los del esquema). Todo lo demás es `usage`, antes de la red.
+- **Consumidores:** los que declaran la versión de ahora en el momento de escribir, más los `--also` (dados de alta; repetir
+  uno no es un error). El propio Dueño no entra (`--also` con él, `not_allowed`, `same_repo`). Quien lo declara sin estar
+  dado de alta, o en un archivo que no se puede leer, queda fuera con un aviso. Ninguno: `no_consumers`.
+- **Borrador:** se comprueba como el commit de una Entrega, en un checkout del Dueño (`not_in_repo`, `not_pushed`).
+  `--schema` es un archivo de ese commit, desde la raíz: si falta, o es una carpeta, un enlace o un submódulo, `usage`. Si
+  es JSON (se llama `.json` o contiene un objeto JSON), su `$id` es la versión nueva o, sin `--to`, la de ahora
+  (`wrong_schema`); un `.json` que no se entiende es `usage`.
+- Dos cambios abiertos del mismo contrato valen.
+
 ### Transiciones
 
 | Orden | Evento | Extra |
@@ -158,9 +178,10 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 | `ack <id>` | `ack` | |
 | `accept <id> --person` / `reject <id> --person [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
 | `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>) [--files <ruta>]... [--piece <clave>=<ruta>]... [--candidate <clave>=<ruta>]... [--without <clave>]...` | `deliver` | §Entrega |
-| `close <id> [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
+| `close <id> [--person] [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
 | `return <id> --reason <texto>` | `return` | Devolución (v0.5): del Origen, de `delivered` a `accepted`; el motivo es obligatorio y no puede estar en blanco (`usage`). Con permisos activos exige `sends` del canal, como las demás acciones del Origen (`not_permitted`); desde el Destino o fuera de estado, `not_allowed` con su motivo |
-| `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | |
+| `agree <id> --person [--reason …]` / `object <id> --person --reason <texto>` | `agree` / `object` | un Consumidor de un Cambio de contrato, tras su Acuse y hasta que se publique |
+| `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | `--objection <repo>`: el Dueño contesta la Objeción de ese Consumidor; en otro Canal, `usage` |
 | `wait <id> <repo>@<versión>` | `wait` | |
 
 - Antes de escribir, la CLI aplica el evento con el núcleo sobre el estado del intento (`compute` con el evento nuevo
@@ -169,6 +190,8 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   **(por defecto)** El motivo va entre paréntesis en el mensaje y, con `--json`, en `error.reason`
   (`{"error": {"code": "not_allowed", "message", "reason"}}`). Si el evento nuevo, por su `at`, haría que otro ya escrito
   dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
+- En un Cambio de contrato, `clock` es también una respuesta que no es posterior a lo último del Consumidor que toca (h1
+  §Eventos contradictorios). Si aun con el reloj en hora no valdría, el motivo es ese otro.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve
   el Buzón ya con los estados nuevos. Es lo que llamará el gancho de inicio del flujo (H4). **(por defecto)**
   `stale` es el de lo que usó la escritura (que trae el remoto); sin nada que escribir, el de la lectura previa, con
@@ -340,6 +363,7 @@ Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(p
 | `gvsd/cli.py` | `main`, el parser, salida y errores (lo de `init` sigue aquí) |
 | `gvsd/context.py` | el Repo que actúa, nombrar Repos y mensajes, `actor` |
 | `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta, Suscripción y Consumos; comprobación con el núcleo |
+| `gvsd/change.py` | crear un Cambio de contrato: qué cambia, sus Consumidores y su borrador |
 | `gvsd/consumes.py` | los Consumos: identificadores, nombre del archivo y `scan` |
 | `gvsd/delivery.py` | comprobar una Entrega en el repo de la carpeta actual |
 | `gvsd/paths.py` | qué rutas puede llevar una Entrega en cualquier plataforma; la usan `deliver` y `fetch` |

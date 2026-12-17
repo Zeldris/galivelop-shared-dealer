@@ -11,7 +11,7 @@ import calendar
 import dataclasses
 import re
 import time
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gvsd import consumes as consumption, context, core, datarepo, ids, inbox, members as team, schemas
 from gvsd.datarepo import Snapshot, Write
@@ -534,17 +534,23 @@ def _subject(text: str) -> str:
     return line if len(line) <= _SUBJECT_TITLE else line[:_SUBJECT_TITLE - 3].rstrip() + "..."
 
 
-def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
+# La orden que hace en un Canal lo que se pidió con la del otro.
+_OTHER_CHANNEL = {("change", "accept"): "agree", ("change", "reject"): "object", ("request", "agree"): "accept",
+                  ("request", "object"): "reject"}
+
+
+def _explain(code: str, kind: str, message: core.Message, repo: str, objection: Optional[str] = None) -> str:
     """El motivo del núcleo, en inglés y con los datos del mensaje (el texto del núcleo no sale tal cual)."""
     if code == core.AFTER_FINAL:
         return f"the message is already {message.status}"
     if message.channel == "change" and code in (core.WRONG_REPO, core.INVALID_TRANSITION):
-        return _explain_change(code, kind, message, repo)
+        return _explain_change(code, kind, message, repo, objection)
     if code == core.WRONG_REPO:
         to = f" to {message.to}" if message.to else ""
         return f"{repo} cannot {kind} it: the message is from {message.origin}{to}"
     if code == core.NOT_PERSON:
-        return f"{kind} is the person's decision, not an agent's"
+        return (f"{kind} is the person's decision, not an agent's: ask the person and, if they decide, run it again "
+                f"with --person")
     if code == core.WAITING:
         wait = message.wait or {}
         return (f"the request waits for {wait.get('repo')}@{wait.get('version')}, which is not published yet, so the "
@@ -552,11 +558,15 @@ def _explain(code: str, kind: str, message: core.Message, repo: str) -> str:
     if code == core.INVALID_TRANSITION:
         return f"{kind} is not valid from {message.effective_status}"
     if code == core.CHANNEL_NOT_ALLOWED:
-        return f"{kind} does not exist in the {message.channel} channel"
+        other = _OTHER_CHANNEL.get((message.channel, kind))
+        hint = f": use `gvsd {other}`" if other else ""
+        return f"{kind} does not exist in the {message.channel} channel{hint}"
+    if code == core.NO_CREATED:
+        return f"the message was created at {message.created}, which is later than now (clocks out of step?)"
     return code
 
 
-def _explain_change(code: str, kind: str, message: core.Message, repo: str) -> str:
+def _explain_change(code: str, kind: str, message: core.Message, repo: str, objection: Optional[str]) -> str:
     """`_explain` de lo que depende del Consumidor en un Cambio de contrato, en el orden en que lo mira el núcleo."""
     consumer = message.consumer(repo)
     if code == core.WRONG_REPO:
@@ -567,11 +577,16 @@ def _explain_change(code: str, kind: str, message: core.Message, repo: str) -> s
         if kind == "reply":
             return f"{repo} is neither the owner ({message.origin}) nor a consumer of this contract change"
         return f"{repo} cannot {kind} it: it is not a consumer of this contract change"
+    if kind == "reply" and objection is not None:
+        objector = message.consumer(objection)
+        return f"{objection} has no objection to answer: its answer is {objector.response if objector else 'unknown'}"
     if kind == "adapt" and consumer is not None and consumer.adapted is not None:
         return f"{repo} has already adapted"
     if kind in ("ack", "agree", "object") and consumer is not None:
         if not message.contract["breaking"]:
             return f"{kind} is not valid: a compatible change asks for no answer, only to adapt once it is published"
+        if message.status == "open" and kind != "ack":  # solo falta el Acuse: de conforme a objeción se puede pasar
+            return f"{kind} is not valid: {repo} has not acknowledged it yet (run `gvsd ack` first)"
         if message.status == "open":
             return f"{kind} is not valid: the answer of {repo} is {consumer.response}"
     return f"{kind} is not valid from {message.status}"
@@ -583,6 +598,8 @@ def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Messag
     data = event["data"]
     if event["event"] == "close" and "reason" not in data:
         return "closing a contract change needs a reason (--reason)"
+    if event["event"] == "reply" and "objection" in data:
+        return f"{data['objection']} is not a consumer of this contract change"
     pieces = data.get("pieces") or ()
     repeated = core._first_repeated(p["key"] for p in pieces)
     if repeated is not None:
@@ -617,13 +634,46 @@ def _check(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before
             if ignored.code == core.BAD_CONTENT:
                 reason = _explain_bad_content(event, before)
             else:
-                reason = _explain(ignored.code, event["event"], before, event["repo"]) if before else ignored.text
+                reason = _explain(ignored.code, event["event"], before, event["repo"],
+                                  event["data"].get("objection")) if before else ignored.text
             raise NotAllowed(f"{event['event']} on {short} is not allowed ({ignored.code}): {reason}", ignored.code)
         if ignored.event not in known:
             raise NotAllowed(f"{event['event']} on {short} is not allowed (clock): it would make the event "
                              f"{ignored.event} stop applying, because that one is dated later than now (clocks out of "
                              f"step?)", "clock")
     return after
+
+
+def _check_change(snapshot: Snapshot, event: Dict[str, Any], versions: Versions, before: core.Message,
+                  short: str) -> core.Result:
+    """`_check` de una transición en un Cambio de contrato, que además no puede ir por detrás de lo ya escrito.
+
+    El núcleo ordena por `(at, id)`: una respuesta con un instante no posterior al `updated` del Consumidor que toca (el
+    que objetó, si es el Dueño quien contesta) se perdería, o daría por contestado lo que nadie leyó, sin que el núcleo
+    ignore nada. También con el mismo instante, que lo decide el ULID. Es `not_allowed` con motivo `clock`
+    (`docs/design/h1-nucleo.md`). Con el reloj atrasado se prueba antes el evento como el último del mensaje: si
+    tampoco valdría, el motivo es ese y no el reloj.
+    """
+    if event["at"] > before.updated:
+        return _check(snapshot, event, versions, before, short)
+    _check(snapshot, dict(event, at=_after(before.updated)), versions, before, short)
+    kind, touched = event["event"], None
+    if kind in ("ack", "agree", "object"):
+        touched = before.consumer(event["repo"])
+    elif kind == "reply" and "objection" in event["data"]:
+        touched = before.consumer(event["data"]["objection"])
+    if touched is not None and touched.updated is not None and event["at"] <= touched.updated:
+        raise NotAllowed(f"{kind} on {short} is not allowed (clock): the last event on {touched.repo} is dated "
+                         f"{touched.updated}, not earlier than now, so this one could be lost (clocks out of step?)",
+                         "clock")
+    try:
+        return _check(snapshot, event, versions, before, short)
+    except NotAllowed as exc:
+        if exc.reason == "clock":
+            raise
+        raise NotAllowed(f"{kind} on {short} is not allowed (clock): the last event of the message is dated "
+                         f"{before.updated}, not earlier than now, and this one only applies after it (clocks out of "
+                         f"step?)", "clock") from exc
 
 
 def create(acting: str, channel: str, to: str, title: str, body: Optional[str], request_type: Optional[str],
@@ -686,11 +736,15 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                delivery: Optional[Mapping[str, str]] = None, confirm: Optional[Confirm] = None,
                versions: Versions = no_versions, now: Clock = ids.now_instant,
                piece_keys: Optional[Mapping[str, str]] = None, without: Sequence[str] = (),
-               files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None) -> Op:
-    """`ack`, `accept`, `reject`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero, corto o sufijo).
+               files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
+               objection: Optional[str] = None) -> Op:
+    """`ack`, `accept`, `reject`, `agree`, `object`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero,
+    corto o sufijo).
 
     El Repo que actúa tiene que estar dado de alta. No hay tabla de transiciones aquí: el evento se aplica con el
     núcleo sobre el estado del intento y, si lo ignora, `NotAllowed` con su motivo y nada escrito.
+
+    Con `objection` (un Repo), el `reply` contesta su Objeción en un Cambio de contrato; en otro Canal, `usage`.
 
     `deliver` lleva `delivery` (`{"commit"|"version"|"file": ...}`). Si hay `confirm(repo, snapshot)`, se llama solo
     cuando el núcleo ya aceptó la transición (así una Entrega que no vale no toca git) y devuelve la Entrega que se
@@ -702,6 +756,7 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
     valida el evento con sus archivos antes de escribir.
     """
     event_id = ids.new_ulid()
+    objected: List[Optional[str]] = []  # el `updated` del que objetó en la primera lectura (un intento no lo cambia)
 
     def op(snapshot: Snapshot) -> Write:
         repo = _registered(acting, snapshot)
@@ -710,6 +765,19 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         data: Dict[str, Any] = {}
         if kind == "reply":
             data["text"] = text
+            if objection is not None:
+                if found.channel != "change":
+                    raise GvsdError("usage", f"--objection answers a consumer of a contract change, and {short} is a "
+                                             f"{found.channel}")
+                data["objection"] = context.resolve_repo(objection, snapshot.repos)
+                touched = found.consumer(data["objection"])
+                seen = touched.updated if touched is not None else None
+                if not objected:
+                    objected.append(seen)
+                elif objected[0] != seen:
+                    raise NotAllowed(f"reply on {short} is not allowed (clock): {data['objection']} objected again "
+                                     f"after the objection this reply was read against: read it with `gvsd show "
+                                     f"{short}` and answer again", "clock")
         elif kind == "wait":
             data["wait"] = _wait(wait or "", snapshot)
         elif kind == "deliver":
@@ -718,7 +786,8 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
             data["reason"] = reason
         event = _event(event_id, found.id, kind, now(), repo, actor, data)
         authorize(snapshot, event, team.message_data(found), found.origin)
-        result = _check(snapshot, event, versions, found, short)
+        check = _check_change if found.channel == "change" else _check
+        result = check(snapshot, event, versions, found, short)
         if kind == "deliver" and files is not None:
             _check_pieces(found, short, piece_keys or {}, without)
         if kind == "deliver" and confirm is not None:

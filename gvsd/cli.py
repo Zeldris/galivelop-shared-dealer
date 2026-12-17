@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Union
 from urllib.parse import unquote
 
-from gvsd import __version__, consumes as consumption, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, change, consumes as consumption, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -128,6 +128,19 @@ class _Parser(argparse.ArgumentParser):
     def __init__(self, *args, **kwargs) -> None:
         kwargs["allow_abbrev"] = False
         super().__init__(*args, **kwargs)
+        self.late: Optional[str] = None  # el argumento opcional que puede ir tras una opción (`parse_known_args`)
+
+    def parse_known_args(self, args=None, namespace=None):
+        """Como argparse, que da por vacío un argumento opcional si una opción lo separa del anterior
+        (`reply C-7f3a2c --objection gworld "text"`) y deja el texto sin reconocer: aquí va a `late`."""
+        found, extras = super().parse_known_args(args, namespace)
+        if self.late is not None and getattr(found, self.late, None) is None:
+            # Un `-` con un espacio no es una opción (argparse lo deja pasar en 3.14, no en 3.10): `"- punto uno"`.
+            plain = len(extras) == 1 and (not extras[0].startswith("-") or " " in extras[0])
+            if plain or len(extras) == 2 and extras[0] == "--":
+                setattr(found, self.late, extras[-1])
+                extras = []
+        return found, extras
 
     def error(self, message: str):
         raise GvsdError("usage", f"{message} ({self.format_usage().strip()})")
@@ -299,11 +312,29 @@ def _add_message_commands(commands: Any) -> None:
     notify.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
     _add_text(notify, "--title", "--body", "--body-file")
     notify.set_defaults(run=_run_notify)
+    changing = commands.add_parser("change", parents=[_common(read=False)], help="tell the consumers of a contract "
+                                                                                 "that it changes",
+                                   description="Send a contract change to every repo that declares the contract. Run "
+                                               "it in a checkout of the owner, with the draft already pushed.")
+    changing.add_argument("contract", metavar="contract", help="the contract as it is now, like grun.lock/1")
+    changing.add_argument("--to", dest="following", metavar="CONTRACT",
+                          help="the version that breaks it, like grun.lock/2 (without it, the change is compatible)")
+    changing.add_argument("--breaking", action="store_true", help="it breaks without a new version: only in a /0 one")
+    _add_text(changing, "--title", "--body", "--body-file")
+    changing.add_argument("--commit", metavar="SHA", required=True,
+                          help="the commit with the draft, on a remote branch of the owner")
+    changing.add_argument("--schema", metavar="PATH", required=True,
+                          help="the schema in that commit, from the repo root; if it is JSON, its $id is checked")
+    changing.add_argument("--also", metavar="REPO", action="append", default=[],
+                          help="one more consumer, that does not declare it (repeatable)")
+    changing.set_defaults(run=_run_change)
 
     for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
                             ("accept", "accept a request (the person's decision)"),
                             ("reject", "reject a request (the person's decision)"),
-                            ("close", "close a delivered request (the origin)"),
+                            ("agree", "agree with a contract change (a consumer; the person's decision)"),
+                            ("object", "object to a contract change (a consumer; the person's decision)"),
+                            ("close", "close a delivered request, or a published contract change (the origin)"),
                             ("return", "return a delivery that does not do (the origin)"),
                             ("withdraw", "withdraw a message (the origin)")):
         command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
@@ -311,16 +342,27 @@ def _add_message_commands(commands: Any) -> None:
         if name in ("accept", "reject"):
             command.add_argument("--person", action="store_true",
                                  help="the person decided it (only the person accepts or rejects)")
-        if name in ("reject", "close", "withdraw"):
+        if name in ("agree", "object"):
+            command.add_argument("--person", action="store_true",
+                                 help="the person decided it (only the person agrees or objects)")
+        if name == "close":
+            command.add_argument("--person", action="store_true",
+                                 help="the person decided it (a contract change needs it, and --reason)")
+        if name in ("reject", "close", "withdraw", "agree"):
             command.add_argument("--reason", metavar="TEXT", help="why")
+        if name == "object":
+            command.add_argument("--reason", metavar="TEXT", required=True, help="why the change does not do")
         if name == "return":
             command.add_argument("--reason", metavar="TEXT", required=True, help="why the delivery does not do")
         command.set_defaults(run=_run_transition, event=name)
     reply = commands.add_parser("reply", parents=[_common(read=False)], help="reply in the thread of a message",
-                                description="Add a reply to the thread of a request.")
+                                description="Add a reply to the thread of a request or a contract change.")
     reply.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     reply.add_argument("text", nargs="?", help="the reply")
     reply.add_argument("--text-file", metavar="PATH", help="read the reply from a file (- for stdin)")
+    reply.add_argument("--objection", metavar="REPO",
+                       help="the consumer whose objection to a contract change it answers (the owner)")
+    reply.late = "text"
     reply.set_defaults(run=_run_transition, event="reply")
     wait = commands.add_parser("wait", parents=[_common(read=False)], help="make a request wait for a version",
                                description="Make an open request wait until a repo publishes a version.")
@@ -778,11 +820,12 @@ def _versions(call: _Call, waits: Sequence[str] = (), *, refresh: bool = True) -
     return versions.published(homes.origin_url(call.cwd), call.warn, waits=waits, refresh=refresh)
 
 
-def _prefetch(found: ops.Versions, checker: Optional[delivery.Checker] = None) -> Callable[[Snapshot, ops.Op], None]:
+def _prefetch(found: Optional[ops.Versions], checker: Optional[delivery.Checker] = None) -> Callable[[Snapshot, ops.Op], None]:
     """Lee las etiquetas con el estado ya leído y congela la lectura; la `op` de prueba (su error lo da la escritura)."""
     def before(snapshot: Snapshot, op: ops.Op) -> None:
-        found(snapshot)
-        found.freeze()  # type: ignore[attr-defined]
+        if found is not None:
+            found(snapshot)
+            found.freeze()  # type: ignore[attr-defined]
         try:
             op(snapshot)  # el núcleo valida primero; si acepta, `confirm` hace su git aquí, fuera del candado
         except GvsdError as exc:  # lo que no sea del git de la Entrega lo da la escritura, con su código
@@ -814,10 +857,39 @@ def _run_notify(call: _Call) -> Output:
         acting, "notice", options.target, title, body, None, None, _actor(call), outcome))
 
 
+def _run_change(call: _Call) -> Output:
+    options = call.options
+    contract = change.plan(options.contract, options.following, options.breaking)
+    commit = change.draft_commit(options.commit)
+    schema = change.schema_path(options.schema)
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    if body is None:  # `gvsd.event/1` lo exige en este Canal: qué cambia y qué hay que hacer
+        raise GvsdError("usage", "a contract change needs a body: say what changes with --body or --body-file")
+    acting = context.acting_reference(options.repo, call.cwd)
+    namespace = consumption.namespace_of(options.contract)
+    if namespace not in consumption.namespaces():
+        call.warn(f"the namespace {namespace!r} is not in the table of known owners: nothing proves that the acting "
+                  f"repo owns {options.contract}")
+    checker = change.DraftChecker(commit, schema, contract["next"], call.cwd, call.warn)
+    outcome: Dict[str, Any] = {}
+
+    def make(result: Dict[str, Any]) -> ops.Op:
+        nonlocal outcome
+        outcome = result
+        return change.create(acting, contract, title, body, options.also, {**commit, "schema": schema}, _actor(call),
+                             result, confirm=checker)
+
+    written = _write_event(call, make, _prefetch(None, checker))
+    for note in outcome["notes"]:
+        call.warn(note)
+    return written
+
+
 def _run_transition(call: _Call) -> Output:
     options = call.options
     kind = options.event
-    if kind in ("accept", "reject") and not options.person:
+    if kind in ("accept", "reject", "agree", "object") and not options.person:
         raise GvsdError("usage", f"{kind} is the person's decision, not an agent's: ask the person and, if they "
                                  f"decide, run it again with --person")
     reason = _text(getattr(options, "reason", None), None, "reason", call)
@@ -832,7 +904,8 @@ def _run_transition(call: _Call) -> Output:
     actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
     found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
-        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found),
+        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found,
+        objection=getattr(options, "objection", None)),
         _prefetch(found))
 
 
