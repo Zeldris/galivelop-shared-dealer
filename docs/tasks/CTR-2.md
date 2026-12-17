@@ -30,7 +30,8 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 ## Files
 
 `gvsd/schemas/`, `gvsd/core.py`, `gvsd/ids.py`, `gvsd/inbox.py`, `gvsd/members.py`, `gvsd/ops.py`, `gvsd/delivery.py`,
-`gvsd/views.py`, `gvsd/cli.py`, `gvsd/context.py`, `gvsd/change.py`, `tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`
+`gvsd/views.py`, `gvsd/cli.py`, `gvsd/context.py`, `gvsd/change.py`, `tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`,
+`docs/design/v0.6.md`
 
 ## Change log
 
@@ -38,3 +39,5 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 - 2026-12-17: tras la parte 1, entran `gvsd/context.py` (no conocía `C-…`) y `gvsd/change.py` (las órdenes nuevas). Un
   `agree`, un `object` o la contestación a una Objeción anteriores al último evento de ese Consumidor los rechaza la CLI
   con motivo `clock`: si no, se perderían sin aviso.
+- 2026-12-17: tras la parte 2a, `gvsd.message/1` lleva también con qué se publicó (`without`, `despite`, `reason`), por
+  qué se cerró (`closed`) y a qué Objeción contesta cada respuesta (`objection`); entra `v0.6.md` en los archivos.
