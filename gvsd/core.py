@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from gart.kind_id import KindId
 from gvsd import schemas
 
 # Motivos por los que un evento no se aplica.
@@ -23,18 +24,23 @@ NOT_PERSON = "not_person"
 WAITING = "waiting"
 INVALID_TRANSITION = "invalid_transition"
 DUPLICATE_ID = "duplicate_id"
-BAD_CONTENT = "bad_content"  # lo que el esquema no puede decir: clave o ruta repetida, `piece` que la Petición no tiene
+BAD_CONTENT = "bad_content"  # lo que el esquema no puede decir: clave, ruta o Consumidor repetido, `next` que no vale...
 
 _VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
 
-PUBLISHED = "published"  # estado de un Anuncio: no tiene estados por Destino
+PUBLISHED = "published"  # estado de un Anuncio (no tiene estados por Destino) y de un Cambio de contrato publicado
 FINAL_REQUEST = frozenset({"closed", "rejected", "withdrawn"})
 FINAL_NOTICE = frozenset({"seen", "withdrawn"})
+FINAL_CHANGE = frozenset({"closed", "withdrawn"})
+
+# Respuesta de un Consumidor a un Cambio de contrato.
+PENDING, SEEN, AGREED, OBJECTED = "pending", "seen", "agreed", "objected"
 
 _CHANNEL_EVENTS = {
     "request": frozenset({"ack", "accept", "reject", "deliver", "return", "close", "withdraw", "reply", "wait"}),
     "notice": frozenset({"ack", "withdraw"}),
     "announcement": frozenset(),
+    "change": frozenset({"ack", "agree", "object", "reply", "publish", "adapt", "close", "withdraw"}),
 }
 # evento: (estados de origen o None si cualquiera no final, estado destino o None si no cambia, papel, solo persona)
 _REQUEST_TABLE = {
@@ -107,6 +113,7 @@ class Reply:
     actor: str
     at: str
     text: str
+    objection: Optional[str] = None  # solo en un Cambio de contrato: el Consumidor cuya Objeción contesta el Dueño
 
 
 @dataclass(frozen=True)
@@ -116,6 +123,30 @@ class Return:
     actor: str
     at: str
     reason: str
+
+
+@dataclass
+class Consumer:
+    """Un Consumidor de un Cambio de contrato: su respuesta y, aparte, su adaptación."""
+    repo: str
+    response: str = PENDING
+    reason: Optional[str] = None  # el de su Conformidad u Objeción
+    answered: bool = False  # el Dueño contestó la Objeción vigente
+    adapted: Optional[Dict[str, Any]] = None  # `commit`, `version` o `dropped: True`, y `at`
+
+    @property
+    def open_objection(self) -> bool:
+        return self.response == OBJECTED and not self.answered
+
+
+@dataclass(frozen=True)
+class Publication:
+    """La publicación de un Cambio de contrato, con las respuestas con que se hizo."""
+    target: Dict[str, str]  # {"commit"|"version": ...}
+    at: str
+    without: Tuple[str, ...] = ()  # los que no habían contestado
+    despite: Tuple[str, ...] = ()  # los que mantenían su Objeción
+    reason: Optional[str] = None
 
 
 @dataclass
@@ -138,6 +169,14 @@ class Message:
     pieces: List[Dict[str, Any]] = field(default_factory=list)  # las Piezas de la Petición `activo`
     files: List[Dict[str, Any]] = field(default_factory=list)  # los archivos de la Entrega vigente
     returns: List[Return] = field(default_factory=list)
+    # Solo Cambio de contrato: `origin` es el Dueño y `to` es None.
+    contract: Optional[Dict[str, Any]] = None
+    draft: Optional[Dict[str, str]] = None
+    publication: Optional[Publication] = None
+    consumers: List[Consumer] = field(default_factory=list)
+
+    def consumer(self, repo: str) -> Optional[Consumer]:
+        return next((c for c in self.consumers if c.repo == repo), None)
 
     @property
     def effective_status(self) -> Optional[str]:
@@ -146,7 +185,7 @@ class Message:
 
     @property
     def is_final(self) -> bool:
-        final = FINAL_REQUEST if self.channel == "request" else FINAL_NOTICE
+        final = {"request": FINAL_REQUEST, "change": FINAL_CHANGE}.get(self.channel, FINAL_NOTICE)
         return self.status in final
 
 
@@ -195,8 +234,12 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
             seen_ids.add(ev["id"])
             valid.append(ev)
     valid.sort(key=lambda e: (e["at"], e["id"]))
+    publications: Dict[str, List[Dict[str, Any]]] = {}
     for ev in valid:
-        reason = _apply(ev, result, published)
+        if ev["event"] == "publish":
+            publications.setdefault(ev["message"], []).append(ev)
+    for ev in valid:
+        reason = _apply(ev, result, published, publications.get(ev["message"], ()))
         if reason:
             result.ignored.append(Ignored(ev["id"], ev["message"], reason[0], reason[1]))
     result.published = published
@@ -205,8 +248,12 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
     return result
 
 
-def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) -> Optional[Tuple[str, str]]:
-    """Aplica un evento válido; devuelve `(motivo, texto)` si se ignora, `None` si se aplicó."""
+def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
+           publications: Iterable[Dict[str, Any]] = ()) -> Optional[Tuple[str, str]]:
+    """Aplica un evento válido; devuelve `(motivo, texto)` si se ignora, `None` si se aplicó.
+
+    `publications` son los `publish` del mismo mensaje, también los de después.
+    """
     kind, data, repo = ev["event"], ev["data"], ev["repo"]
     msg = result.messages.get(ev["message"])
     if kind == "created":
@@ -217,11 +264,17 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         repeated = _first_repeated(p["key"] for p in pieces)
         if repeated is not None:
             return BAD_CONTENT, f"la clave de Pieza {repeated!r} está repetida"
+        if channel == "change":
+            problem = _change_problem(data)
+            if problem is not None:
+                return BAD_CONTENT, problem
         msg = Message(
             id=ev["message"], channel=channel, request_type=data.get("request_type"), origin=repo,
             to=data.get("to"), title=data["title"], status=PUBLISHED if channel == "announcement" else "open",
             created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo,
-            pieces=pieces)
+            pieces=pieces, contract=dict(data["contract"]) if "contract" in data else None,
+            draft=dict(data["draft"]) if "draft" in data else None,
+            consumers=[Consumer(name) for name in data.get("consumers", ())])
         result.messages[msg.id] = msg
         if channel == "announcement":
             announced = normalize_published(data["version"])
@@ -232,8 +285,15 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
         return NO_CREATED, "el mensaje no tiene un `created` previo"
     if kind not in _CHANNEL_EVENTS[msg.channel]:
         return CHANNEL_NOT_ALLOWED, f"`{kind}` no existe en el canal {msg.channel}"
+    if "objection" in data and msg.channel != "change":  # el esquema de `reply` no sabe el Canal
+        return CHANNEL_NOT_ALLOWED, f"`objection` no existe en el canal {msg.channel}"
     if msg.is_final:
         return AFTER_FINAL, f"el mensaje ya está en un estado final ({msg.status})"
+    if msg.channel == "change":
+        ignored = _apply_change(ev, msg, publications)
+        if ignored is None:
+            msg.updated, msg.last_by = ev["at"], repo
+        return ignored
     if kind == "reply":
         if repo not in (msg.origin, msg.to):
             return WRONG_REPO, "solo el Origen o el Destino responden en el Hilo"
@@ -274,6 +334,113 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]]) 
     if target is not None:
         msg.status = target
     msg.updated, msg.last_by = ev["at"], repo
+    return None
+
+
+def _change_problem(data: Mapping[str, Any]) -> Optional[str]:
+    """Lo que el esquema no puede decir del `created` de un Cambio de contrato, o `None` si vale."""
+    contract = data["contract"]
+    current, following = KindId.parse(contract["current"]), KindId.parse(contract["next"])
+    if (following.namespace, following.name) != (current.namespace, current.name):
+        return f"{following} no es el mismo contrato que {current}"
+    if not contract["breaking"]:
+        if following.version != current.version:
+            return f"un cambio compatible no cambia de versión: {current} no puede pasar a {following}"
+    elif following.version < current.version:
+        return f"{following} es una versión menor que {current}"
+    elif following.version == current.version and not current.provisional:
+        return f"un cambio que rompe {current} necesita una versión mayor"
+    if not _is_relative_path(data["draft"]["schema"]):
+        return f"la ruta del borrador {data['draft']['schema']!r} no es relativa a la raíz del Dueño"
+    repeated = _first_repeated(data["consumers"])
+    return None if repeated is None else f"el Consumidor {repeated!r} está repetido"
+
+
+def _publish_problem(ev: Mapping[str, Any], msg: Message) -> Optional[Tuple[str, str]]:
+    """Por qué un `publish` no vale por sí mismo. No mira el estado: lo que digan los demás eventos no lo anula."""
+    data = ev["data"]
+    if ev["repo"] != msg.origin:
+        return WRONG_REPO, f"`publish` es del Dueño ({msg.origin}), no de {ev['repo']}"
+    if "despite" in data and ev["actor"]["kind"] != "person":
+        return NOT_PERSON, "publicar con una Objeción mantenida solo lo decide una persona, no un agente"
+    for name in ("consumers", "without", "despite"):
+        repeated = _first_repeated(data.get(name, ()))
+        if repeated is not None:
+            return BAD_CONTENT, f"{repeated!r} está repetido en `{name}`"
+    return None
+
+
+def _apply_change(ev: Dict[str, Any], msg: Message,
+                  publications: Iterable[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
+    """Aplica un evento a un Cambio de contrato que no está en un estado final (`docs/design/v0.6.md`, «Ciclo»)."""
+    kind, data, repo = ev["event"], ev["data"], ev["repo"]
+    person, owner, consumer = ev["actor"]["kind"] == "person", repo == msg.origin, msg.consumer(repo)
+    if kind == "reply":
+        return _reply_to_change(ev, msg)
+    if kind in ("close", "withdraw"):
+        if not owner:
+            return WRONG_REPO, f"`{kind}` es del Dueño ({msg.origin}), no de {repo}"
+        if kind == "close" and not person:
+            return NOT_PERSON, "`close` solo lo da una persona, no un agente"
+        if msg.status != (PUBLISHED if kind == "close" else "open"):
+            return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
+        if kind == "withdraw" and any((p["at"], p["id"]) > (ev["at"], ev["id"]) and _publish_problem(p, msg) is None
+                                      for p in publications):
+            # El reloj de quien retira puede ir atrasado, y lo publicado ya está fuera: gana la publicación.
+            return INVALID_TRANSITION, "`withdraw` no es válido: el cambio se publicó"
+        if kind == "close" and "reason" not in data:
+            return BAD_CONTENT, "cerrar un Cambio de contrato pide un motivo"
+        msg.status = "closed" if kind == "close" else "withdrawn"
+        return None
+    if kind == "publish":
+        problem = _publish_problem(ev, msg)
+        if msg.status != "open" and (problem is None or problem[0] == BAD_CONTENT):
+            return INVALID_TRANSITION, f"`publish` no es válido desde {msg.status}"
+        if problem is not None:
+            return problem
+        msg.publication = Publication({k: data[k] for k in ("commit", "version") if k in data}, ev["at"],
+                                      tuple(data.get("without", ())), tuple(data.get("despite", ())), data.get("reason"))
+        msg.consumers += [Consumer(name) for name in data.get("consumers", ()) if msg.consumer(name) is None]
+        msg.status = PUBLISHED
+        return None
+    if consumer is None:
+        return WRONG_REPO, f"`{kind}` es de un Consumidor del mensaje, y {repo} no lo es"
+    if kind == "adapt":
+        if msg.status != PUBLISHED:
+            return INVALID_TRANSITION, f"`adapt` no es válido desde {msg.status}"
+        if consumer.adapted is not None:
+            return INVALID_TRANSITION, f"{repo} ya se había adaptado"
+        consumer.adapted = dict(data, at=ev["at"])
+        if all(c.adapted is not None for c in msg.consumers):
+            msg.status = "closed"
+        return None
+    if kind in ("agree", "object") and not person:
+        return NOT_PERSON, f"`{kind}` solo lo da una persona, no un agente"
+    if not msg.contract["breaking"]:
+        return INVALID_TRANSITION, f"`{kind}` no es válido: un cambio compatible no pide respuesta"
+    if msg.status != "open":
+        return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
+    if (kind == "ack") != (consumer.response == PENDING):
+        return INVALID_TRANSITION, f"`{kind}` no es válido: la respuesta de {repo} es {consumer.response}"
+    consumer.response = {"ack": SEEN, "agree": AGREED, "object": OBJECTED}[kind]
+    consumer.reason, consumer.answered = data.get("reason"), False
+    return None
+
+
+def _reply_to_change(ev: Dict[str, Any], msg: Message) -> Optional[Tuple[str, str]]:
+    repo, objection = ev["repo"], ev["data"].get("objection")
+    if repo != msg.origin and msg.consumer(repo) is None:
+        return WRONG_REPO, "solo el Dueño o un Consumidor responden en el Hilo"
+    if objection is not None:
+        if repo != msg.origin:
+            return WRONG_REPO, f"contestar una Objeción es del Dueño ({msg.origin}), no de {repo}"
+        objector = msg.consumer(objection)
+        if objector is None:
+            return BAD_CONTENT, f"{objection} no es un Consumidor del mensaje"
+        if objector.response != OBJECTED:
+            return INVALID_TRANSITION, f"{objection} no tiene una Objeción: su respuesta es {objector.response}"
+        objector.answered = True
+    msg.replies.append(Reply(repo, ev["actor"]["kind"], ev["at"], ev["data"]["text"], objection))
     return None
 
 

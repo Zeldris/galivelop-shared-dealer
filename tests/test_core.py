@@ -510,5 +510,295 @@ class Assets(unittest.TestCase):
             self.assertEqual([i.code for i in r.ignored], [core.INVALID], event)
 
 
+
+OWNER, USER_A, USER_B = "zeldris/grun", "zeldris/gworld", "zeldris/gvoice"
+LATE = "zeldris/gimg"  # declara el Consumo después de crearse el mensaje
+
+
+def change(n=0, current="grun.lock/1", next="grun.lock/2", breaking=True, repo=OWNER, **extra):
+    data = {"channel": "change", "title": "t", "body": "b", "consumers": [USER_A, USER_B],
+            "contract": {"current": current, "next": next, "breaking": breaking},
+            "draft": {"commit": "abc1234", "schema": "schemas/grun.lock.2.json"}}
+    return ev("created", n, repo, dict(data, **extra))
+
+
+def compatible(**extra):
+    return change(next="grun.lock/1", breaking=False, **extra)
+
+
+def agree(n, repo, actor="person", **data):
+    return ev("agree", n, repo, data, actor=actor)
+
+
+def objection(n, repo, reason="rompe", actor="person"):
+    return ev("object", n, repo, {"reason": reason}, actor=actor)
+
+
+def answer(n, repo, actor="agent", by=OWNER):
+    return ev("reply", n, by, {"text": "x", "objection": repo}, actor=actor)
+
+
+def publish(n, actor="agent", repo=OWNER, **data):
+    return ev("publish", n, repo, data or {"version": "0.5.0"}, actor=actor)
+
+
+def adapt(n, repo, **data):
+    return ev("adapt", n, repo, data or {"commit": "abc1234"})
+
+
+class Change(unittest.TestCase):
+    def run_events(self, *events):
+        """`(mensaje, motivos ignorados)` de los eventos."""
+        result = core.compute(events)
+        return result.messages.get(MSG), codes(result)
+
+    def ignored(self, code, text, *events):
+        """El último evento dado se ignora, y solo él, con su motivo; devuelve el mensaje."""
+        result = core.compute(events)
+        self.assertEqual([(i.event, i.code) for i in result.ignored], [(events[-1]["id"], code)], result.ignored)
+        self.assertIn(text, result.ignored[0].text)
+        return result.messages.get(MSG)
+
+    def responses(self, message):
+        return [(c.repo, c.response, c.reason, c.answered) for c in message.consumers]
+
+
+class ChangeCreated(Change):
+    def test_state(self):
+        m, ignored = self.run_events(change())
+        self.assertEqual((m.status, m.channel, m.origin, m.to, m.is_final, ignored),
+                         ("open", "change", OWNER, None, False, []))
+        self.assertEqual(m.contract, {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True})
+        self.assertEqual(m.draft, {"commit": "abc1234", "schema": "schemas/grun.lock.2.json"})
+        self.assertEqual(self.responses(m), [(USER_A, "pending", None, False), (USER_B, "pending", None, False)])
+
+    def test_next_rules(self):
+        for current, following, breaking in (("grun.lock/1", "grun.lock/3", True), ("grun.lock/9", "grun.lock/10", True),
+                                             ("grun.lock/0", "grun.lock/0", True), ("grun.lock/0", "grun.lock/1", True),
+                                             ("grun.lock/1", "grun.lock/1", False), ("grun.lock/0", "grun.lock/0", False)):
+            with self.subTest(current=current, next=following, breaking=breaking):
+                self.assertEqual(self.run_events(change(0, current, following, breaking))[1], [])
+        for current, following, breaking, text in (
+                ("grun.lock/1", "grun.lock/1", True, "necesita una versión mayor"),
+                ("grun.lock/2", "grun.lock/1", True, "versión menor"),
+                ("grun.lock/10", "grun.lock/9", True, "versión menor"),
+                ("grun.lock/1", "grun.other/2", True, "no es el mismo contrato"),
+                ("grun.lock/1", "gart.lock/2", True, "no es el mismo contrato"),
+                ("grun.lock/1", "grun.lock/2", False, "compatible no cambia de versión"),
+                ("grun.lock/1", "grun.lock/0", False, "compatible no cambia de versión")):
+            with self.subTest(current=current, next=following, breaking=breaking):
+                self.assertIsNone(self.ignored(core.BAD_CONTENT, text, change(0, current, following, breaking)))
+
+    def test_repeated_consumer_and_bad_draft_path(self):
+        self.ignored(core.BAD_CONTENT, "está repetido", change(consumers=[USER_A, USER_B, USER_A]))
+        self.ignored(core.BAD_CONTENT, "no es relativa", change(draft={"commit": "abc1234", "schema": "../x.json"}))
+
+    def test_names_are_lower_case_as_in_every_channel(self):
+        self.ignored(core.INVALID, "/data/consumers/0", change(consumers=["zeldris/GWorld"]))
+        self.ignored(core.INVALID, "/data/objection", change(), answer(1, "zeldris/GWorld"))
+
+    def test_the_owner_may_be_a_consumer_as_a_request_to_itself(self):
+        m, ignored = self.run_events(change(consumers=[OWNER]), ev("ack", 1, OWNER), agree(2, OWNER), publish(3),
+                                     adapt(4, OWNER))
+        self.assertEqual((m.status, ignored), ("closed", []))
+
+
+class ChangeResponses(Change):
+    def test_ack_then_the_last_response_counts(self):
+        events = [change(), ev("ack", 1, USER_A), agree(2, USER_A, reason="vale")]
+        self.assertEqual(self.responses(self.run_events(*events)[0])[0], (USER_A, "agreed", "vale", False))
+        events.append(objection(3, USER_A, "no"))
+        m, ignored = self.run_events(*events)
+        self.assertEqual((self.responses(m), ignored, m.status, m.updated, m.last_by),
+                         ([(USER_A, "objected", "no", False), (USER_B, "pending", None, False)], [], "open", at(3), USER_A))
+        m, ignored = self.run_events(*events, agree(4, USER_A))
+        self.assertEqual((self.responses(m)[0], ignored), ((USER_A, "agreed", None, False), []))
+
+    def test_order_is_by_instant_not_by_input(self):
+        events = [change(), ev("ack", 1, USER_A), objection(2, USER_A), agree(3, USER_A)]
+        self.assertEqual(self.run_events(*reversed(events))[0].consumers[0].response, "agreed")
+
+    def test_needs_the_ack_first_and_only_once(self):
+        self.ignored(core.INVALID_TRANSITION, "es pending", change(), agree(1, USER_A))
+        self.ignored(core.INVALID_TRANSITION, "es pending", change(), objection(1, USER_A))
+        self.ignored(core.INVALID_TRANSITION, "es seen", change(), ev("ack", 1, USER_A), ev("ack", 2, USER_A))
+
+    def test_agent_cannot_agree_nor_object(self):
+        for event in (agree(2, USER_A, actor="agent"), objection(2, USER_A, actor="agent")):
+            m = self.ignored(core.NOT_PERSON, "solo lo da una persona", change(), ev("ack", 1, USER_A), event)
+            self.assertEqual(m.consumers[0].response, "seen")
+
+    def test_only_a_consumer(self):
+        for repo in (OWNER, OTHER):
+            for event in (ev("ack", 1, repo), agree(1, repo), objection(1, repo)):
+                self.ignored(core.WRONG_REPO, "es de un Consumidor", change(), event)
+            self.ignored(core.WRONG_REPO, "es de un Consumidor", change(), publish(1), adapt(2, repo))
+
+    def test_not_in_a_compatible_change(self):
+        for event in (ev("ack", 1, USER_A), agree(1, USER_A), objection(1, USER_A)):
+            self.ignored(core.INVALID_TRANSITION, "un cambio compatible no pide respuesta", compatible(), event)
+
+    def test_not_after_publishing(self):
+        seen = [change(), ev("ack", 1, USER_A), publish(2)]
+        for event in (ev("ack", 3, USER_B), agree(3, USER_A), objection(3, USER_A)):
+            self.ignored(core.INVALID_TRANSITION, "desde published", *seen, event)
+
+    def test_answer_and_object_again(self):
+        events = [change(), ev("ack", 1, USER_A), objection(2, USER_A), answer(3, USER_A)]
+        m, ignored = self.run_events(*events)
+        self.assertEqual((m.consumers[0].answered, m.consumers[0].response, ignored), (True, "objected", []))
+        self.assertEqual(m.replies, [core.Reply(OWNER, "agent", at(3), "x", USER_A)])
+        events.append(objection(4, USER_A, "sigue"))
+        self.assertEqual(self.responses(self.run_events(*events)[0])[0], (USER_A, "objected", "sigue", False))
+        self.assertTrue(self.run_events(*events, answer(5, USER_A))[0].consumers[0].answered)
+
+    def test_a_plain_reply_does_not_answer(self):
+        m, ignored = self.run_events(change(), ev("ack", 1, USER_A), objection(2, USER_A),
+                                     ev("reply", 3, OWNER, {"text": "x"}), ev("reply", 4, USER_B, {"text": "y"}))
+        self.assertEqual((m.consumers[0].answered, len(m.replies), ignored), (False, 2, []))
+
+    def test_reply_rejections(self):
+        base = [change(), ev("ack", 1, USER_A), objection(2, USER_A)]
+        m = self.ignored(core.WRONG_REPO, "solo el Dueño o un Consumidor", *base, ev("reply", 3, OTHER, {"text": "x"}))
+        self.assertEqual(m.replies, [])
+        m = self.ignored(core.WRONG_REPO, "contestar una Objeción es del Dueño", *base, answer(3, USER_A, by=USER_B))
+        self.assertFalse(m.consumers[0].answered)
+        self.ignored(core.INVALID_TRANSITION, "no tiene una Objeción", *base, answer(3, USER_B))
+        self.ignored(core.BAD_CONTENT, "no es un Consumidor", *base, answer(3, OTHER))
+
+    def test_objection_field_is_still_ignored_in_a_request(self):
+        m = self.ignored(core.CHANNEL_NOT_ALLOWED, "`objection` no existe", created(), answer(1, DEST, by=ORIGIN))
+        self.assertEqual(m.replies, [])
+
+
+class ChangePublication(Change):
+    def test_publish_with_missing_responses_and_an_unanswered_objection(self):
+        m, ignored = self.run_events(
+            change(), ev("ack", 1, USER_A), objection(2, USER_A),
+            publish(3, "person", commit="abc1234", consumers=[LATE], without=[USER_B], despite=[USER_A], reason="urge"))
+        self.assertEqual((m.status, ignored), ("published", []))
+        self.assertEqual(m.publication, core.Publication({"commit": "abc1234"}, at(3), (USER_B,), (USER_A,), "urge"))
+        self.assertEqual([c.repo for c in m.consumers], [USER_A, USER_B, LATE])
+        self.assertEqual(m.consumers[0].response, "objected")
+        # El núcleo no exige nombrarlos: eso es de la CLI.
+        m, ignored = self.run_events(change(), ev("ack", 1, USER_A), objection(2, USER_A), publish(3))
+        self.assertEqual((m.status, ignored), ("published", []))
+
+    def test_a_consumer_already_in_keeps_its_state(self):
+        m, ignored = self.run_events(change(), ev("ack", 1, USER_A), agree(2, USER_A),
+                                     publish(3, version="1", consumers=[USER_A, LATE]))
+        self.assertEqual((self.responses(m)[0], [c.repo for c in m.consumers], ignored),
+                         ((USER_A, "agreed", None, False), [USER_A, USER_B, LATE], []))
+
+    def test_repeated_names(self):
+        self.ignored(core.BAD_CONTENT, "repetido en `consumers`", change(), publish(1, version="1", consumers=[LATE, LATE]))
+
+    def test_despite_is_only_for_a_person(self):
+        event = publish(3, "agent", version="1", despite=[USER_A], reason="urge")
+        self.assertEqual(self.ignored(core.NOT_PERSON, "solo lo decide una persona", change(), event).status, "open")
+
+    def test_only_the_owner(self):
+        for repo in (USER_A, OTHER):
+            for event in (publish(1, repo=repo), ev("withdraw", 1, repo), ev("close", 1, repo, {"reason": "x"}, "person")):
+                self.ignored(core.WRONG_REPO, "es del Dueño", change(), event)
+
+    def test_two_machines_publish_and_the_first_counts(self):
+        first, second = publish(3, version="1", consumers=[LATE]), publish(4, version="2", consumers=[OTHER])
+        for order in ((first, second), (second, first)):
+            result = core.compute([change(), *order])
+            m = result.messages[MSG]
+            self.assertEqual([(i.event, i.code) for i in result.ignored], [(second["id"], core.INVALID_TRANSITION)])
+            self.assertEqual((m.publication.target, [c.repo for c in m.consumers]),
+                             ({"version": "1"}, [USER_A, USER_B, LATE]))
+
+    def test_a_late_clock_does_not_undo_a_publication(self):
+        base = [change(), ev("ack", 2, USER_A), publish(9, version="1")]
+        for late in (ev("withdraw", 5, OWNER), ev("close", 5, OWNER, {"reason": "x"}, "person"), objection(5, USER_A),
+                     ev("reply", 5, USER_B, {"text": "x"}), adapt(5, USER_A), adapt(5, USER_B, dropped=True),
+                     ev("ack", 5, USER_B), agree(5, USER_A), change(5)):
+            with self.subTest(event=late["event"]):
+                result = core.compute([*base, late])
+                m = result.messages[MSG]
+                self.assertEqual((m.status, m.publication), ("published", core.Publication({"version": "1"}, at(9))))
+                self.assertNotIn(base[-1]["id"], [i.event for i in result.ignored])
+        self.ignored(core.INVALID_TRANSITION, "el cambio se publicó", *base, ev("withdraw", 5, OWNER))
+
+    def test_responses_after_the_undone_withdrawal_still_count(self):
+        m, _ = self.run_events(change(), ev("withdraw", 1, OWNER), ev("ack", 2, USER_A), agree(3, USER_A), publish(4))
+        self.assertEqual((m.status, m.consumers[0].response), ("published", "agreed"))
+
+    def test_withdraw(self):
+        m, ignored = self.run_events(change(), ev("withdraw", 1, OWNER))
+        self.assertEqual((m.status, m.is_final, ignored), ("withdrawn", True, []))
+        self.ignored(core.AFTER_FINAL, "withdrawn", change(), ev("withdraw", 1, OWNER), ev("ack", 2, USER_A))
+        self.ignored(core.INVALID_TRANSITION, "desde published", change(), publish(1), ev("withdraw", 2, OWNER))
+
+    def test_an_ignored_publish_does_not_undo_a_withdrawal(self):
+        for bad, code in ((publish(2, repo=USER_A), core.AFTER_FINAL),
+                          (publish(2, "agent", version="1", despite=[USER_A], reason="x"), core.AFTER_FINAL)):
+            self.assertEqual(self.ignored(code, "withdrawn", change(), ev("withdraw", 1, OWNER), bad).status, "withdrawn")
+
+
+class ChangeAdapt(Change):
+    def test_closes_with_the_last_one(self):
+        events = [change(), publish(1, version="1", consumers=[LATE]), adapt(2, USER_A), adapt(3, USER_B, version="2")]
+        m, ignored = self.run_events(*events)
+        self.assertEqual((m.status, ignored), ("published", []))
+        m, ignored = self.run_events(*events, adapt(4, LATE, dropped=True))
+        self.assertEqual((m.status, m.is_final, m.updated, m.last_by, ignored), ("closed", True, at(4), LATE, []))
+        self.assertEqual([c.adapted for c in m.consumers],
+                         [{"commit": "abc1234", "at": at(2)}, {"version": "2", "at": at(3)}, {"dropped": True, "at": at(4)}])
+        self.assertEqual([c.response for c in m.consumers], ["pending"] * 3)
+        self.ignored(core.AFTER_FINAL, "closed", *events, adapt(4, LATE), ev("reply", 5, OWNER, {"text": "x"}))
+
+    def test_before_publishing(self):
+        self.ignored(core.INVALID_TRANSITION, "desde open", change(), adapt(1, USER_A))
+        self.ignored(core.INVALID_TRANSITION, "desde open", compatible(), adapt(1, USER_A))
+
+    def test_twice_the_first_counts(self):
+        m = self.ignored(core.INVALID_TRANSITION, "ya se había adaptado", change(), publish(1), adapt(2, USER_A),
+                         adapt(3, USER_A, version="2"))
+        self.assertEqual((m.consumers[0].adapted, m.status), ({"commit": "abc1234", "at": at(2)}, "published"))
+
+    def test_compatible_cycle(self):
+        m, ignored = self.run_events(compatible(), publish(1), adapt(2, USER_A), adapt(3, USER_B))
+        self.assertEqual((m.status, ignored), ("closed", []))
+
+    def test_early_close_keeps_who_was_missing(self):
+        base = [change(), publish(1), adapt(2, USER_A)]
+        close = ev("close", 3, OWNER, {"reason": "ya"}, actor="person")
+        m, ignored = self.run_events(*base, close)
+        self.assertEqual((m.status, [c.repo for c in m.consumers if c.adapted is None], ignored), ("closed", [USER_B], []))
+        self.ignored(core.AFTER_FINAL, "closed", *base, close, adapt(4, USER_B))
+
+    def test_close_rejections(self):
+        reason = {"reason": "x"}
+        self.ignored(core.NOT_PERSON, "solo lo da una persona", change(), publish(1), ev("close", 2, OWNER, reason))
+        self.ignored(core.INVALID_TRANSITION, "desde open", change(), ev("close", 1, OWNER, reason, "person"))
+        self.ignored(core.BAD_CONTENT, "pide un motivo", change(), publish(1), ev("close", 2, OWNER, actor="person"))
+
+
+class ChangeChannels(Change):
+    def test_events_do_not_cross_channels(self):
+        for event in (agree(1, DEST), objection(1, DEST), publish(1), adapt(1, DEST)):
+            self.ignored(core.CHANNEL_NOT_ALLOWED, "no existe en el canal request", created(), event)
+        for event in (ev("accept", 1, USER_A, actor="person"), ev("deliver", 1, USER_A, {"delivery": {"file": "a"}}),
+                      ev("return", 1, OWNER, {"reason": "x"}), ev("reject", 1, USER_A, actor="person")):
+            self.ignored(core.CHANNEL_NOT_ALLOWED, "no existe en el canal change", change(), event)
+
+    def test_without_created_or_repeated(self):
+        self.assertIsNone(self.ignored(core.NO_CREATED, "`created` previo", publish(1)))
+        self.ignored(core.REPEATED_CREATED, "ya tiene", change(), change(1))
+
+    def test_any_order_gives_the_same(self):
+        events = [change(), ev("ack", 1, USER_A), objection(2, USER_A), answer(3, USER_A), ev("withdraw", 4, OWNER),
+                  publish(5), publish(6, version="9"), adapt(7, USER_A), adapt(8, USER_B)]
+        expected = core.compute(events)
+        self.assertEqual(expected.messages[MSG].status, "closed")
+        rng = random.Random(7)
+        for _ in range(20):
+            rng.shuffle(events)
+            self.assertEqual(core.compute(events), expected)
+
 if __name__ == "__main__":
     unittest.main()

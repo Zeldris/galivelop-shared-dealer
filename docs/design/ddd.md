@@ -40,6 +40,7 @@ Cada mensaje pertenece a un **Canal**, y los canales no se mezclan (Q-2):
 | **Petición** | un Origen → un Destino | una **Entrega** | sí |
 | **Aviso** | un Origen → un Destino | un **Acuse** | sí |
 | **Anuncio** | un Origen → sus suscritos | nada | sí, solo de versión |
+| **Cambio de contrato** | un Dueño → sus Consumidores | una respuesta y una adaptación de cada uno | no (v0.6) |
 | **Propuesta al flujo** | un Repo → Galivelop-workflow | lo que decida el flujo | no (después; sustituirá a `harvest.py`) |
 
 La coordinación de la máquina (candado, turno de Ollama) no es un Canal: es de galivelop-runtime.
@@ -73,6 +74,20 @@ cualquiera no final ──retirada (solo el Origen)──▶ retirada (final)
 - Una **Espera de versión** («`grun` ≥ 0.4») pone la Petición en espera; vuelve sola a su estado cuando el Repo
   esperado publica esa versión, detectada por su Anuncio o por sus etiquetas en el remoto (Q-7).
 - Aviso: `abierto ──acuse──▶ visto`. Anuncio: se publica y no tiene estado por Destino.
+
+### Ciclo de un Cambio de contrato (v0.6)
+
+```text
+mensaje:      abierto ──publicación──▶ publicado ──se adapta el último, o cierre del Dueño──▶ cerrado (final)
+              abierto ──retirada──▶ retirado (final)
+Consumidor:   pendiente ──acuse──▶ visto ──▶ conforme ⇄ objeción      (solo si rompe, y hasta publicar)
+              sin adaptar ──▶ adaptado                                (desde que se publica)
+```
+
+- Un solo mensaje del Dueño, con un estado por Consumidor. La respuesta y la adaptación son dos datos aparte.
+- Conformidad, Objeción, cierre y publicar con una Objeción mantenida los decide la persona; lo demás, el agente.
+- Publicar es un hecho: ningún evento con el reloj atrasado lo deshace, tampoco una retirada.
+- El diseño entero, en [`v0.6.md`](v0.6.md); los eventos y sus reglas, en [`h1-nucleo.md`](h1-nucleo.md).
 
 ### Suscripciones
 
