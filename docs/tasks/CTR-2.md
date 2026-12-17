@@ -30,8 +30,17 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 ## Files
 
 `gvsd/schemas/`, `gvsd/core.py`, `gvsd/ids.py`, `gvsd/inbox.py`, `gvsd/members.py`, `gvsd/ops.py`, `gvsd/delivery.py`,
-`gvsd/views.py`, `gvsd/cli.py`, `gvsd/context.py`, `gvsd/change.py`, `tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`,
+`gvsd/views.py`, `gvsd/cli.py`, `gvsd/context.py`, `gvsd/change.py`, `gvsd/errors.py`, `tests/`, `docs/design/ddd.md`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`,
 `docs/design/v0.6.md`
+
+## Notas para la parte 2c
+
+- `publish`: rechaza con `clock` el que añada Consumidores con un instante no posterior a `Message.updated` (si no,
+  `check` daría `not_permitted` a una respuesta legítima del Dueño); mira antes si está retirado (`withdrawn`, no un
+  `clock` falso), porque el núcleo ignora la retirada si hay un `publish`; deja fuera al Dueño, como `change`.
+- `adapt`: pasa la declaración de `current` a `next` en la misma escritura.
+- `tests-for.py` no elige `test_cli_messages`, `test_cli_delivery`, `test_cli_read` ni `test_cli_members` al tocar
+  `cli.py` u `ops.py`: correrlos a mano.
 
 ## Change log
 
@@ -41,3 +50,4 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
   con motivo `clock`: si no, se perderían sin aviso.
 - 2026-12-17: tras la parte 2a, `gvsd.message/1` lleva también con qué se publicó (`without`, `despite`, `reason`), por
   qué se cerró (`closed`) y a qué Objeción contesta cada respuesta (`objection`); entra `v0.6.md` en los archivos.
+- 2026-12-17: entra `gvsd/errors.py`: `not_owner`, `no_consumers` y `wrong_schema` faltan en `CODES`.
