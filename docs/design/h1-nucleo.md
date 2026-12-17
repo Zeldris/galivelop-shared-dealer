@@ -31,12 +31,12 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
 
 - **Id** de mensaje y de evento: ULID (26 caracteres Crockford base32 en mayúsculas: 48 bits de milisegundos y 80
   aleatorios), generado con `secrets`; ordena por tiempo y no necesita contador compartido.
-- **Id corto** de un mensaje, para mostrar: letra del Canal (`P` Petición, `A` Aviso, `N` Anuncio), guion y los
+- **Id corto** de un mensaje, para mostrar: letra del Canal (`P` Petición, `A` Aviso, `N` Anuncio, `C` Cambio de contrato), guion y los
   **6 últimos** caracteres del ULID en minúsculas (`P-7f3a2c`): los últimos son aleatorios, los primeros se repiten
   entre mensajes del mismo instante.
 - **Instante**: UTC en ISO 8601 con milisegundos y `Z` (`2026-12-05T15:32:07.123Z`).
 - **Repo**: siempre `owner/nombre` en los datos; el nombre corto (`grun`) es solo para escribir y mostrar.
-  `owner/nombre` va **en minúsculas** (Q-28): los esquemas lo exigen (`repo`, `to`, `wait.repo`, `subscriptions`),
+  `owner/nombre` va **en minúsculas** (Q-28): los esquemas lo exigen (`repo`, `to`, `wait.repo`, `subscriptions`, `consumers`, `objection`),
   así que el núcleo compara Repos con `==` sin más; quien recibe un `owner/nombre` escrito por una persona lo pasa a
   minúsculas antes de guardarlo (GitHub no distingue mayúsculas en él). Se exige en el esquema en vez de normalizar
   al leer para que haya una sola grafía en disco y en `--json`. Las claves de las versiones publicadas que pasa quien
@@ -58,6 +58,11 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 | `close`, `withdraw` | Petición (`withdraw` también Aviso) | `reason` (opcional) |
 | `reply` | Petición | `text` (mensaje del Hilo) |
 | `wait` | Petición | `wait` (pone o cambia la Espera de versión) |
+
+Los del Cambio de contrato (`change`, v0.6) están en la tabla de [`v0.6.md`](v0.6.md#contratos-por-defecto): `created`,
+`ack`, `agree`, `object`, `reply`, `publish`, `adapt`, `close` y `withdraw`. `reply` con `objection` y `close` sin
+`reason` pasan el esquema en cualquier Canal, porque no sabe cuál es: los comprueba el núcleo. `draft.commit` y los
+commits de `publish` y `adapt` tienen de 7 a 64 hexadecimales, como el de una Entrega.
 
 - **Piezas** (`pieces`, v0.5): de 1 a 1000 objetos `{"key", "description", "format"?, "width"?, "height"?, "path"?}`;
   `key` cumple `^[a-z0-9][a-z0-9._-]{0,63}$`; `width` y `height` son enteros ≥ 1. **Archivos** (`files`): de 1 a 1000
@@ -106,12 +111,42 @@ cumple.
 - Anuncio: `created` y nada más; su estado es `published` y no tiene estado por Destino. Sus destinatarios son los
   Repos suscritos al Origen (`gvsd.repo/1`). Un Anuncio con `version` cumple las Esperas de versión de ese Repo.
 
+## Cambio de contrato (v0.6)
+
+`origin` es el Dueño y `to` está vacío. El mensaje está `open`, `published`, `closed` (final) o `withdrawn` (final), y
+lleva `contract`, `draft`, `publication` (commit o versión, instante, `without`, `despite`, motivo) y `consumers`: cada
+uno con `response` (`pending`, `seen`, `agreed`, `objected`), `reason`, `answered` y, aparte, `adapted`; `updated` es
+el instante del último evento aplicado que lo tocó (los suyos y la respuesta del Dueño a su Objeción).
+
+| Evento | Mensaje | Consumidor | Quién |
+|---|---|---|---|
+| `ack` | `open`, que rompe | `pending` → `seen` | Consumidor, cualquiera |
+| `agree`, `object` | `open`, que rompe | cualquiera menos `pending` → `agreed`, `objected` | Consumidor, `person` |
+| `reply` | cualquiera no final | con `objection`, la Objeción de ese Consumidor queda `answered` | Dueño o Consumidor; con `objection`, Dueño |
+| `publish` | `open` → `published` | entran los de `consumers` que no estaban | Dueño; con `despite`, `person` |
+| `adapt` | `published` (→ `closed` con el último) | sin adaptar → adaptado | Consumidor, cualquiera |
+| `close` | `published` → `closed` | (igual: se ve quién faltó) | Dueño, `person`, con motivo |
+| `withdraw` | `open` → `withdrawn` | (igual) | Dueño, cualquiera |
+
+- Vale la última respuesta, y cada Objeción nueva necesita otra contestación.
+- El núcleo no rechaza un `publish` por respuestas que faltan ni por una Objeción sin contestar: eso es de la CLI.
+- **(por defecto)** `bad_content`: un Consumidor repetido, `next` que no vale (otro contrato, versión menor, la misma si
+  rompe una versión estable, u otra si es compatible), una ruta de `draft.schema` que no es relativa, un nombre repetido
+  en las listas de `publish`, contestar a quien no es Consumidor o un `close` sin motivo.
+
 ## Eventos contradictorios
 
 - Se aplican en orden de `(at, id)`: el `id` (ULID) desempata dos eventos del mismo instante.
 - Un evento que no es una transición válida desde el estado calculado (dos Aceptaciones, un Rechazo tras la
   Aceptación, un `ack` del Origen, un `accept` de un `agent`, un evento posterior a un estado final) **se ignora** y
   el núcleo lo devuelve en una lista de ignorados con su motivo, para que `gvsd check` lo informe.
+- **Una publicación no se deshace** (v0.6): un `withdraw` de un Cambio de contrato se ignora (`invalid_transition`) si hay
+  un `publish` válido, también uno posterior por instante, porque el reloj de quien retira puede ir atrasado. De dos
+  `publish` cuenta el primero por instante.
+- **Una respuesta con el reloj atrasado no se escribe** (v0.6): el núcleo aplicaría por instante un `agree`, un `object` o
+  una respuesta a una Objeción anterior a lo último de ese Consumidor, y se perdería, o quedaría contestada una Objeción que
+  nadie leyó, sin ningún ignorado que lo diga. Por eso la CLI, al escribir, rechaza con motivo `clock` el que sea anterior al
+  `updated` de ese Consumidor (para la respuesta del Dueño, el de quien objetó). El núcleo solo expone ese instante.
 - Un evento sin `created` previo de su mensaje, o con un `created` repetido, también se ignora con su motivo.
 - Un evento que no cumple `gvsd.event/1` no entra en el cálculo: se informa como inválido.
 - **(por defecto)** Un segundo evento con el mismo `id` que otro ya leído se ignora (`duplicate_id`).
@@ -141,7 +176,14 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 | Petición | Destino | `accepted` | `deliver` |
 | Petición | Origen | `delivered` | `close` |
 | Aviso | Destino | `open` | `ack` |
+| Cambio de contrato | Consumidor | `open`, rompe y `pending` | `ack` |
+| Cambio de contrato | Consumidor | `open`, rompe y `seen` | `decide` |
+| Cambio de contrato | Consumidor | `published` y sin adaptar | `adapt` |
+| Cambio de contrato | Dueño | una Objeción sin contestar | `answer` |
+| Cambio de contrato | Dueño | `open` y compatible, o todos han contestado | `publish` |
 
+- En un Cambio de contrato, `role` es `destination` para el Consumidor y `origin` para el Dueño, y `to` es el Repo del
+  Buzón. Si es compatible, el Consumidor no tiene nada que hacer hasta que se publica.
 - **(por defecto)** Una Petición en `waiting` no entra en el Buzón del Destino hasta que su Espera se cumple; los
   Anuncios no entran (no piden nada); se listan aparte en H3.
 - Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,

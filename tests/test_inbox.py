@@ -1,7 +1,8 @@
 import unittest
 
 from gvsd import core, ids, inbox, schemas
-from tests.test_core import DEST, ORIGIN, OTHER, REQ, at, created, ev, ulid
+from tests.test_core import (DEST, LATE, ORIGIN, OTHER, OWNER, REQ, USER_A, USER_B, adapt, agree, answer, at, change,
+                             compatible, created, ev, objection, publish, ulid)
 
 AT = "2026-12-05T11:00:00.000Z"
 NOTICE = {"channel": "notice", "to": DEST, "title": "n"}
@@ -136,6 +137,72 @@ class InboxTest(unittest.TestCase):
         self.assertEqual([i["id"] for i in build(events, DEST)["items"]], [self.M])
         self.assertEqual([i["id"] for i in build(events, OTHER)["items"]], [other])
 
+
+class ChangeInbox(unittest.TestCase):
+    """La tabla de `docs/design/v0.6.md`, «Contratos», del Cambio de contrato."""
+
+    def rows(self, *events):
+        """Papel y acción del Dueño, de los dos Consumidores y de uno de fuera."""
+        found = []
+        for repo in (OWNER, USER_A, USER_B, OTHER):
+            items = build(events, repo)["items"]
+            found.append((items[0]["role"], items[0]["action"]) if items else None)
+        self.assertIsNone(found.pop())
+        return found
+
+    def test_item(self):
+        m = InboxTest.M
+        self.assertEqual(build([change()], USER_A)["items"], [
+            {"id": m, "short": ids.short_id("change", m), "channel": "change", "status": "open", "role": "destination",
+             "action": "ack", "from": OWNER, "to": USER_A, "title": "t", "created": at(0), "updated": at(0), "replies": 0,
+             "last_by": OWNER}])
+        item = build([compatible()], OWNER)["items"][0]
+        self.assertEqual((item["from"], item["to"], item["role"]), (OWNER, OWNER, "origin"))
+
+    def test_breaking_cycle(self):
+        ack_, decide, adapt_ = (("destination", name) for name in ("ack", "decide", "adapt"))
+        answer_, publish_ = ("origin", "answer"), ("origin", "publish")
+        events = [change()]
+        for new, expected in (
+                ([], [None, ack_, ack_]),
+                ([ev("ack", 1, USER_A)], [None, decide, ack_]),
+                ([ev("ack", 2, USER_B), agree(3, USER_B)], [None, decide, None]),
+                ([objection(4, USER_A)], [answer_, None, None]),
+                ([answer(5, USER_A)], [publish_, None, None]),
+                ([objection(6, USER_A)], [answer_, None, None]),
+                ([answer(7, USER_A), publish(8)], [None, adapt_, adapt_]),
+                ([adapt(9, USER_A)], [None, None, adapt_]),
+                ([adapt(10, USER_B)], [None, None, None])):
+            events += new
+            with self.subTest(after=[e["event"] for e in events]):
+                self.assertEqual(self.rows(*events), expected)
+
+    def test_answer_goes_before_the_missing_responses(self):
+        self.assertEqual(self.rows(change(), ev("ack", 1, USER_A), objection(2, USER_A)),
+                         [("origin", "answer"), None, ("destination", "ack")])
+
+    def test_answer_stays_after_publishing(self):
+        events = [change(), ev("ack", 1, USER_A), objection(2, USER_A), publish(3)]
+        adapt_ = ("destination", "adapt")
+        self.assertEqual(self.rows(*events), [("origin", "answer"), adapt_, adapt_])
+        self.assertEqual(self.rows(*events, answer(4, USER_A)), [None, adapt_, adapt_])
+
+    def test_compatible_asks_nothing_to_consumers_until_published(self):
+        self.assertEqual(self.rows(compatible()), [("origin", "publish"), None, None])
+        self.assertEqual(self.rows(compatible(), publish(1)), [None, ("destination", "adapt"), ("destination", "adapt")])
+
+    def test_final_and_late_consumer(self):
+        self.assertEqual(self.rows(change(), ev("withdraw", 1, OWNER)), [None, None, None])
+        closed = [change(), publish(1), ev("close", 2, OWNER, {"reason": "x"}, "person")]
+        self.assertEqual(self.rows(*closed), [None, None, None])
+        item = build([change(), publish(1, version="1", consumers=[LATE])], LATE)["items"][0]
+        self.assertEqual((item["action"], item["status"]), ("adapt", "published"))
+
+    def test_owner_that_is_also_a_consumer(self):
+        events = [change(consumers=[OWNER])]
+        self.assertEqual(build(events, OWNER)["items"][0]["role"], "destination")
+        events += [ev("ack", 1, OWNER), agree(2, OWNER)]
+        self.assertEqual(build(events, OWNER)["items"][0]["action"], "publish")
 
 if __name__ == "__main__":
     unittest.main()
