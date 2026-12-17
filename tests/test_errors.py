@@ -14,7 +14,8 @@ class ErrorsTest(unittest.TestCase):
                                  "usage", "internal", "unknown_repo", "unknown_message", "ambiguous_id",
                                  "not_allowed", "not_pushed", "not_in_repo", "duplicate", "conflict", "not_permitted", "no_email", "unknown_member", "missing_piece",
                                  "not_available", "checksum", "exists", "unsafe_path",
-                                 "not_owner", "no_consumers", "wrong_schema"})
+                                 "not_owner", "no_consumers", "wrong_schema",
+                                 "missing_response", "objection_open", "still_declared"})
 
     def test_unknown_code_is_a_programming_error(self):
         with self.assertRaisesRegex(ValueError, "unknown error code"):

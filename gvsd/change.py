@@ -1,4 +1,4 @@
-"""Crear un Cambio de contrato: `gvsd change` (`docs/design/v0.6.md`, «Órdenes»).
+"""El Cambio de contrato: `gvsd change`, `publish` y `adapt` (`docs/design/v0.6.md`, «Órdenes»).
 
 Lo que no depende del Repo de datos (`plan`: los identificadores y si rompe) se decide antes de la red; de quién es el
 contrato y quiénes son sus Consumidores, dentro de la escritura; y el borrador, en el checkout del Dueño, una vez
@@ -12,7 +12,7 @@ import os
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from gart.kind_id import KindId
-from gvsd import consumes as consumption, context, core, datarepo, delivery, git, ids, ops
+from gvsd import consumes as consumption, context, core, datarepo, delivery, git, ids, members as team, ops
 from gvsd.datarepo import Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
@@ -43,10 +43,15 @@ def plan(current: str, to: Optional[str], breaking: bool) -> Dict[str, Any]:
 
 def draft_commit(text: Optional[str]) -> Dict[str, str]:
     """El commit del borrador, de 7 cifras como mínimo (el evento lo exige); `usage` si no, antes de la red."""
-    commit = delivery.parse(text, None, None)
-    if len(commit["commit"]) < MIN_COMMIT:
-        raise GvsdError("usage", f"not a commit id for a draft (7 to 64 hexadecimal digits): {commit['commit']!r}")
-    return commit
+    return target(text, None, "a draft")
+
+
+def target(commit: Optional[str], version: Optional[str], what: str) -> Dict[str, str]:
+    """`{"commit"}` (7 cifras como mínimo, las del evento) o `{"version"}` de `publish` y `adapt`; `usage` si no."""
+    given = delivery.parse(commit, version, None)
+    if "commit" in given and len(given["commit"]) < MIN_COMMIT:
+        raise GvsdError("usage", f"not a commit id for {what} (7 to 64 hexadecimal digits): {given['commit']!r}")
+    return given
 
 
 def schema_path(text: str) -> str:
@@ -188,3 +193,139 @@ def create(acting: str, contract: Dict[str, Any], title: str, body: str, also: S
         return Write({datarepo.event_path(message_id, event_id, "created"): event},
                      f"change {short} {step}: {ops._subject(title)}")
     return op
+
+
+def _found(message: str, snapshot: Snapshot, versions: ops.Versions) -> Tuple[core.Message, str]:
+    found = context.resolve_message(message, core.compute(snapshot.events, versions(snapshot)))
+    return found, ids.short_id(found.channel, found.id)
+
+
+def publish(acting: str, message: str, given: Dict[str, str], without: Sequence[str], despite: bool,
+            reason: Optional[str], actor: Dict[str, str], outcome: Dict[str, Any], *, confirm: ops.Confirm,
+            versions: ops.Versions = ops.no_versions, now: ops.Clock = ids.now_instant) -> ops.Op:
+    """El `publish` del Dueño (`docs/design/v0.6.md`, «Órdenes»): `given` es el commit (provisional, lo da `confirm`) o
+    la versión publicada.
+
+    Entran los Repos dados de alta que declaran el contrato de ahora y aún no son Consumidores, sea cuando sea que lo
+    declararon; el Dueño no. Con respuestas que faltan, `missing_response`, salvo que `without` las nombre todas; con
+    una Objeción sin contestar, `objection_open`, siempre; con una contestada y mantenida, también, salvo `despite`
+    (con `reason` y actor persona, que la CLI exige). Un mensaje retirado es `not_allowed` (`after_final`) antes que
+    nada: el núcleo daría por buena la publicación e ignoraría la retirada, y el error sería un `clock` falso.
+    `outcome["notes"]` lleva los avisos del último intento.
+    """
+    event_id = ids.new_ulid()
+
+    def op(snapshot: Snapshot) -> Write:
+        repo = ops._registered(acting, snapshot)
+        found, short = _found(message, snapshot, versions)
+        if found.status == "withdrawn":
+            raise ops.NotAllowed(f"publish on {short} is not allowed ({core.AFTER_FINAL}): the message is already "
+                                 f"withdrawn", core.AFTER_FINAL)
+        data: Dict[str, Any] = dict(given)
+        notes: List[str] = []
+        if found.channel == "change" and repo == found.origin:
+            joining, notes = _consumers(found.contract["current"], repo, (), snapshot)
+            joining = [name for name in joining if found.consumer(name) is None]
+            if len(joining) > MAX_CONSUMERS:
+                raise ops.NotAllowed(f"{len(joining)} consumers join: a publication adds at most {MAX_CONSUMERS} "
+                                     f"({core.BAD_CONTENT})", core.BAD_CONTENT)
+            if joining:
+                data["consumers"] = joining
+        event = ops._event(event_id, found.id, "publish", now(), repo, actor, data)
+        ops.authorize(snapshot, event, team.message_data(found), found.origin)
+        check = ops._check_change if found.channel == "change" else ops._check
+        check(snapshot, event, versions, found, short)
+        named = [context.resolve_repo(name, snapshot.repos) for name in without]
+        _answers(found, short, named, despite, data, reason)
+        result = check(snapshot, event, versions, found, short)
+        data.update({key: value for key, value in confirm(repo, snapshot).items() if key in ("commit", "version")})
+        outcome.update(message=found.id, short=short, event="publish", event_id=event_id, channel=found.channel,
+                       to=found.to, consumers=data.get("consumers", []), notes=notes,
+                       status=result.messages[found.id].effective_status)
+        return Write({datarepo.event_path(found.id, event_id, "publish"): event}, f"publish {short}")
+    return op
+
+
+def _answers(found: core.Message, short: str, named: Sequence[str], despite: bool, data: Dict[str, Any],
+             reason: Optional[str]) -> None:
+    """Las respuestas con que se publica: `objection_open`, `missing_response` y lo que lo deja escrito en `data`."""
+    open_ = [c.repo for c in found.consumers if c.open_objection]
+    if open_:
+        raise Refused("objection_open", f"the objection of {', '.join(open_)} has no answer: answer it first with "
+                                        f"`gvsd reply {short} --objection <repo> \"…\"`")
+    missing = [c.repo for c in found.consumers if c.response in (core.PENDING, core.SEEN)] \
+        if found.contract["breaking"] else []
+    for name in named:
+        if name not in missing:
+            raise GvsdError("usage", f"--without {name}: it is not a consumer of {short} that has not answered "
+                                     f"(only those are named)")
+    left = [name for name in missing if name not in named]
+    if left:
+        raise Refused("missing_response", f"{', '.join(left)} have not answered {short}: wait for them, or publish "
+                                          f"without them with --without <repo> for each one")
+    if missing:
+        data["without"] = missing
+    maintained = [c.repo for c in found.consumers if c.response == core.OBJECTED]
+    if maintained and not despite:
+        raise Refused("objection_open", f"{', '.join(maintained)} maintain their objection after its answer: publish "
+                                        f"despite it only if the person decides, with --despite-objections --reason "
+                                        f"\"…\" --person")
+    if maintained:
+        data["despite"], data["reason"] = maintained, reason
+
+
+def adapt(acting: str, message: str, given: Dict[str, str], actor: Dict[str, str], outcome: Dict[str, Any], *,
+          confirm: Optional[ops.Confirm], versions: ops.Versions = ops.no_versions,
+          now: ops.Clock = ids.now_instant) -> ops.Op:
+    """El `adapt` de un Consumidor: `given` es el commit (provisional, lo da `confirm`), la versión o `dropped`.
+
+    En la misma escritura, su declaración de `consumes/` pasa del contrato de ahora al nuevo (si no lo declaraba, se
+    añade el nuevo). Con `dropped`, no puede seguir declarando ninguno de los dos (`still_declared`).
+    """
+    event_id = ids.new_ulid()
+
+    def op(snapshot: Snapshot) -> Write:
+        repo = ops._registered(acting, snapshot)
+        found, short = _found(message, snapshot, versions)
+        data: Dict[str, Any] = dict(given)
+        event = ops._event(event_id, found.id, "adapt", now(), repo, actor, data)
+        ops.authorize(snapshot, event, team.message_data(found), found.origin)
+        check = ops._check_change if found.channel == "change" else ops._check
+        result = check(snapshot, event, versions, found, short)
+        contract = found.contract
+        files: Dict[str, Any] = {}
+        if "dropped" in data:
+            kept = [name for name in dict.fromkeys((contract["current"], contract["next"]))
+                    if name in consumption.declared(snapshot.consumes.get(repo))]
+            if kept:
+                raise Refused("still_declared", f"{repo} still declares {', '.join(kept)}: remove it first with "
+                                                f"`gvsd consumes remove {' '.join(kept)}`, then adapt with --dropped")
+        else:
+            moved = _moved(repo, contract["current"], contract["next"], snapshot, event["at"])
+            if moved is not None:
+                files[consumption.path(repo)] = moved
+        if confirm is not None:
+            data.update({key: value for key, value in confirm(repo, snapshot).items() if key in ("commit", "version")})
+        outcome.update(message=found.id, short=short, event="adapt", event_id=event_id, channel=found.channel,
+                       to=found.to, status=result.messages[found.id].effective_status)
+        return Write({datarepo.event_path(found.id, event_id, "adapt"): event, **files}, f"adapt {short}")
+    return op
+
+
+def _moved(repo: str, current: str, following: str, snapshot: Snapshot, at: str) -> Optional[Dict[str, Any]]:
+    """El `gvsd.consumes/1` de `repo` con `following` en lugar de `current` (con su `where`); `None` si no cambia."""
+    if current == following:
+        return None
+    file = consumption.path(repo)
+    broken = dict(snapshot.problems).get(file)
+    if broken:  # reescribirlo perdería lo declarado
+        raise Refused("bad_write", f"{file} is {broken} in the data repo: fix or remove it by hand first (gvsd check "
+                                   f"says why)")
+    existing = snapshot.consumes.get(repo)
+    entries = {entry["id"]: entry for entry in (existing["contracts"] if existing else [])}
+    old = entries.pop(current, None)
+    if following in entries and old is None:
+        return None
+    if following not in entries:
+        entries[following] = {"id": following, "added": at, **({"where": old["where"]} if old and "where" in old else {})}
+    return {"kind": "gvsd.consumes/1", "repo": repo, "contracts": [entries[key] for key in sorted(entries)]}

@@ -18,6 +18,8 @@ CODES = frozenset({
     "not_available", "checksum", "exists", "unsafe_path",
     # v0.6, `change` (`docs/design/v0.6.md`): contrato de otro Repo, nadie a quien avisar, `$id` del borrador equivocado.
     "not_owner", "no_consumers", "wrong_schema",
+    # v0.6, `publish` y `adapt`: respuestas que faltan, Objeción sin contestar o mantenida, aún declarado al dejarlo.
+    "missing_response", "objection_open", "still_declared",
 })
 
 
