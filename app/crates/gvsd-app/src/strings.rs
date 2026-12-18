@@ -151,6 +151,77 @@ pub fn delivery(commit: Option<&str>, version: Option<&str>, file: Option<&str>)
     parts.join(" · ")
 }
 
+// The detail of a change of contract (v0.6).
+pub const CONTRACT: &str = "Contrato";
+pub const CONSUMERS: &str = "Consumidores";
+
+/// The two identifiers of the contract and whether the change breaks it.
+pub fn contract_change(current: &str, next: &str, breaking: bool) -> String {
+    let breaks = if breaking { "rompe" } else { "no rompe" };
+    format!("{current} → {next} · {breaks}")
+}
+
+/// The commit of the draft of the new contract and its schema.
+pub fn draft(commit: &str, schema: &str) -> String {
+    format!("Borrador: commit {commit} · esquema {schema}")
+}
+
+/// The publication: when, and as a commit or a version.
+pub fn published(commit: Option<&str>, version: Option<&str>, at: &str) -> String {
+    let what = delivery(commit, version, None);
+    if what.is_empty() {
+        format!("Publicado {at}")
+    } else {
+        format!("Publicado {at} · {what}")
+    }
+}
+
+/// The Consumers that had not answered, or objected, when it was published.
+pub fn published_without(repos: &[String]) -> String {
+    format!("Sin responder al publicar: {}", repos.join(", "))
+}
+pub fn published_despite(repos: &[String]) -> String {
+    format!("Con Objeción al publicar: {}", repos.join(", "))
+}
+pub fn published_reason(reason: &str) -> String {
+    format!("Motivo de publicar: {reason}")
+}
+
+pub fn closed(at: &str, reason: &str) -> String {
+    format!("Cerrado {at}: {reason}")
+}
+
+/// A Consumer: its Repo and its response as the CLI writes it.
+pub fn consumer(repo: &str) -> String {
+    repo.to_owned()
+}
+pub fn consumer_reason(reason: &str) -> String {
+    format!("Motivo: {reason}")
+}
+pub fn objection_answered(answered: bool) -> &'static str {
+    if answered {
+        "Objeción contestada por el Dueño"
+    } else {
+        "Objeción sin contestar"
+    }
+}
+/// How a Consumer adapted: by commit, by version or by dropping the contract.
+pub fn adapted(commit: Option<&str>, version: Option<&str>, dropped: bool, at: &str) -> String {
+    let how = if dropped {
+        "dejó de usarlo".to_owned()
+    } else {
+        match (commit, version) {
+            (None, None) => String::new(),
+            _ => delivery(commit, version, None),
+        }
+    };
+    if how.is_empty() {
+        format!("Adaptado {at}")
+    } else {
+        format!("Adaptado {at} · {how}")
+    }
+}
+
 /// A Pieza: its key and what it is.
 pub fn piece(key: &str, description: &str) -> String {
     format!("{key} · {description}")

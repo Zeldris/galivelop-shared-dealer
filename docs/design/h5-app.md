@@ -88,8 +88,20 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
     y «Candidata». Las rutas largas se parten en líneas; con muchos archivos el Detalle se desplaza.
   - *Devoluciones:* quién y cuándo, como una respuesta del Hilo, y su motivo. El evento `return` sale en la lista de
     eventos como los demás (sin el motivo, que no va en el evento).
+  - *Canal `change` (Cambio de contrato, v0.6):* «Contrato» con los dos identificadores y si rompe
+    (`grun.lock/1 → grun.lock/2 · rompe`), el commit y el esquema del borrador, la publicación (commit o versión, quién no
+    había respondido y quién objetó al publicar, su motivo) y el cierre a mano, solo los que haya. «Consumidores»: uno por
+    bloque con su Repo y su respuesta (`pending`, `seen`, `agreed`, `objected`) con icono y color (○ y ◐ `--tinta-2`, ✓ `--ok`,
+    ✗ `--peligro`; un valor desconocido sale tal cual con ·), debajo su motivo, si el Dueño contestó su Objeción y cómo
+    adaptó (commit, versión o «dejó de usarlo»). Vale con uno y con veinte Consumidores, en los dos temas y a 960 px; el
+    texto largo se parte en líneas. Crear, publicar, declarar la adaptación y cerrar un cambio se hacen con la CLI.
 - **Acciones de la persona**, en el detalle, solo las que tienen sentido por estado y papel (Destino: Acuse,
   Aceptación, Rechazo con motivo; Origen: cierre, retirada; los dos: respuesta). La CLI tiene la última palabra.
+  En un Cambio de contrato que rompe y sigue abierto, el Consumidor ve (por su respuesta en `consumers`, o por la acción
+  pendiente del Buzón): **Dar Acuse** mientras está `pending`; **Conforme** y **Objetar** tras el Acuse (`seen`); solo
+  **Objetar** si ya está conforme; solo **Conforme** si ya objetó (hasta publicar, una respuesta se puede cambiar).
+  **Objetar** exige motivo: el campo «Motivo (obligatorio para Objetar)» vacío no llama a la CLI y lo dice; **Conforme**
+  siempre va sin motivo, aunque el campo tenga texto escrito (`agree <id>` sin `--reason`).
 - Recargar a mano y tras cada acción; sin sondeo en segundo plano en la v0.1.
 
 ## Compilar y comprobar
