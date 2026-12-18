@@ -241,6 +241,25 @@ impl Launcher {
         }
     }
 
+    /// `gvsd agree <id> --person [--reason=…]` as `repo`, a Consumer of a change of contract (v0.6). Inherent, not
+    /// in [`Gvsd`]: the trait gets it when the app uses it.
+    pub fn agree(
+        &self,
+        repo: &str,
+        id: &str,
+        reason: Option<&str>,
+    ) -> Result<WriteAnswer, CallError> {
+        let options = with_reason(vec![PERSON.into()], reason);
+        self.call(&["agree"], Some(repo), &options, &[id], None)
+    }
+
+    /// `gvsd object <id> --person --reason=…` as `repo`, a Consumer of a change of contract (v0.6); the reason is
+    /// required by the CLI.
+    pub fn object(&self, repo: &str, id: &str, reason: &str) -> Result<WriteAnswer, CallError> {
+        let options = with_reason(vec![PERSON.into()], Some(reason));
+        self.call(&["object"], Some(repo), &options, &[id], None)
+    }
+
     /// The arguments of a call: the command, `--json`, `--via gvsd-app`, `--repo` if it acts as one, the other
     /// `options` (each one word: `--person`, `--reason=<text>`) and then `--` and the `positionals`.
     pub fn arguments(

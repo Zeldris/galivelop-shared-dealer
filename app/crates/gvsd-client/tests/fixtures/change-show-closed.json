@@ -1,0 +1,73 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000020",
+  "short": "C-000020",
+  "channel": "change",
+  "status": "closed",
+  "from": "acme/galivelop-runtime",
+  "title": "Lock 2",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [],
+  "body": "why",
+  "contract": {
+    "current": "grun.lock/1",
+    "next": "grun.lock/1",
+    "breaking": false
+  },
+  "draft": {
+    "commit": "0000000000000000000000000000000000000000",
+    "schema": "lock.md"
+  },
+  "published": {
+    "commit": "0000000000000000000000000000000000000000",
+    "at": "2000-01-01T00:00:00.000Z"
+  },
+  "consumers": [
+    {
+      "repo": "acme/gworld",
+      "response": "pending"
+    }
+  ],
+  "closed": {
+    "at": "2000-01-01T00:00:00.000Z",
+    "reason": "not needed any more"
+  },
+  "events": [
+    {
+      "id": "00000000000000000000000022",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-cli",
+        "email": "t@invalid"
+      }
+    },
+    {
+      "id": "00000000000000000000000023",
+      "applied": true,
+      "event": "publish",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app",
+        "email": "t@invalid"
+      }
+    },
+    {
+      "id": "00000000000000000000000021",
+      "applied": true,
+      "event": "close",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    }
+  ]
+}

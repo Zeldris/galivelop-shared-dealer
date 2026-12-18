@@ -57,7 +57,12 @@ macro_rules! wire_enum {
 
 wire_enum!(
     /// The Canal of a message.
-    Channel { Request => "request", Notice => "notice", Announcement => "announcement" }
+    Channel {
+        Request => "request",
+        Notice => "notice",
+        Announcement => "announcement",
+        Change => "change",
+    }
 );
 
 wire_enum!(
@@ -94,7 +99,15 @@ wire_enum!(
 
 wire_enum!(
     /// What an item of the inbox waits for from the acting repo.
-    PendingAction { Ack => "ack", Decide => "decide", Deliver => "deliver", Close => "close" }
+    PendingAction {
+        Ack => "ack",
+        Decide => "decide",
+        Deliver => "deliver",
+        Close => "close",
+        Adapt => "adapt",
+        Answer => "answer",
+        Publish => "publish",
+    }
 );
 
 wire_enum!(
@@ -115,6 +128,20 @@ wire_enum!(
         Reply => "reply",
         Wait => "wait",
         Return => "return",
+        Agree => "agree",
+        Object => "object",
+        Publish => "publish",
+        Adapt => "adapt",
+    }
+);
+
+wire_enum!(
+    /// What a Consumer of a change of contract has answered so far.
+    ConsumerResponse {
+        Pending => "pending",
+        Seen => "seen",
+        Agreed => "agreed",
+        Objected => "objected",
     }
 );
 
@@ -255,6 +282,21 @@ pub struct Message {
     /// The Devoluciones of the message (v0.5), oldest first.
     #[serde(default)]
     pub returns: Vec<Return>,
+    /// The contract a change of contract (v0.6) touches.
+    #[serde(default)]
+    pub contract: Option<ContractChange>,
+    /// The draft of the new contract (v0.6).
+    #[serde(default)]
+    pub draft: Option<Draft>,
+    /// What the Dueño published (v0.6); `None` while it is not.
+    #[serde(default)]
+    pub published: Option<Published>,
+    /// How the change was closed by hand (v0.6); `None` if not, or if the last adaptation closed it.
+    #[serde(default)]
+    pub closed: Option<Closed>,
+    /// The Consumers of a change of contract and what each answered (v0.6); empty in the other channels.
+    #[serde(default)]
+    pub consumers: Vec<ConsumerState>,
     /// Every event of the message by `at`, applied or ignored.
     pub events: Vec<EventEntry>,
     /// Only in `show`.
@@ -290,6 +332,77 @@ pub struct Reply {
     pub actor: ActorKind,
     pub at: String,
     pub text: String,
+    /// The Consumer whose Objeción this reply of the Dueño answers (v0.6).
+    #[serde(default)]
+    pub objection: Option<String>,
+}
+
+/// `contract` of a change of contract.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ContractChange {
+    pub current: String,
+    pub next: String,
+    pub breaking: bool,
+}
+
+/// `draft` of a change of contract: the commit that holds the new schema and its path in it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Draft {
+    pub commit: String,
+    pub schema: String,
+}
+
+/// `published` of a change of contract: the schema allows `commit` or `version`, one of them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Published {
+    #[serde(default)]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub at: String,
+    /// The Consumers that had not answered when it was published.
+    #[serde(default)]
+    pub without: Vec<String>,
+    /// The Consumers that objected when it was published.
+    #[serde(default)]
+    pub despite: Vec<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// `closed` of a change of contract.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Closed {
+    pub at: String,
+    pub reason: String,
+}
+
+/// A Consumer of a change of contract.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ConsumerState {
+    pub repo: String,
+    pub response: ConsumerResponse,
+    /// The reason of its Conformidad or Objeción.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Only for an Objeción: whether the Dueño already answered it.
+    #[serde(default)]
+    pub answered: Option<bool>,
+    #[serde(default)]
+    pub adapted: Option<Adapted>,
+}
+
+/// How a Consumer adapted: one of `commit`, `version` or `dropped`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Adapted {
+    #[serde(default)]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// The schema only writes it when true.
+    #[serde(default)]
+    pub dropped: bool,
+    pub at: String,
 }
 
 /// A whole number of the schemas (`"type": "integer"`), which also accepts `1.0` and `1e3`: serde_json reads those
@@ -426,7 +539,7 @@ pub struct Init {
     pub stored: bool,
 }
 
-/// What a write (`ack`, `accept`, `reject`, `close`, `withdraw`, `reply`, `send`…) answers.
+/// What a write (`ack`, `accept`, `reject`, `close`, `withdraw`, `reply`, `send`, `agree`, `object`…) answers.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct WriteAnswer {
     /// The message id.
