@@ -122,3 +122,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - CTR-2 (leve): `nonlocal outcome` y `outcome = result` redundantes en `_run_publish` (`cli.py`).
 - CTR-3 (leve): en `gvsd-client` los campos obligatorios del esquema (`ContractChange.breaking`, `Draft.commit`, `Closed.reason`, `Published.at`, `Adapted.at`) no son `Option`: una CLI más nueva que omita uno rompe el Message entero (`contract.rs`); coherente con el esquema de hoy.
 - CTR-3 (leve): en el Buzón, `replies` de un Cambio de contrato cuenta todas las respuestas del Hilo, también las de otros Consumidores, aunque `updated` ya no las cuenta (`gvsd/inbox.py`).
+- CTR-3 (leve): con 20 Consumidores ningún test prueba que el último se alcance con el desplazamiento del Detalle; los tests solo miden la anchura (`app/crates/gvsd-app/tests/views.rs`).
