@@ -205,7 +205,8 @@ pub fn objection_answered(answered: bool) -> &'static str {
         "Objeción sin contestar"
     }
 }
-/// How a Consumer adapted: by commit, by version or by dropping the contract.
+/// How a Consumer adapted: by commit, by version or by dropping the contract. They exclude each other: the CLI
+/// writes `dropped` or one target (`gvsd/cli.py`, `adapt`: `{"dropped": True}` or `change.target`).
 pub fn adapted(commit: Option<&str>, version: Option<&str>, dropped: bool, at: &str) -> String {
     let how = if dropped {
         "dejó de usarlo".to_owned()

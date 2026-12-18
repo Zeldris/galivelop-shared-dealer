@@ -1634,7 +1634,7 @@ fn a_published_and_adapted_change_shows_the_publication_the_closure_and_each_ada
         let (_place, runner) = open_detail(
             &format!("change-adapted-{name}"),
             show.clone(),
-            (960., 600.),
+            min_size(),
             theme,
         );
         let text = |text: &str| assert!(shows(&runner, text), "{name}: {text:?}");
@@ -1665,7 +1665,7 @@ fn a_published_and_adapted_change_shows_the_publication_the_closure_and_each_ada
             true,
             "2000-01-01T00:00:00.000Z",
         ));
-        nothing_overflows(&runner, 960., name);
+        nothing_overflows(&runner, min_size().0, name);
     }
 }
 
@@ -1698,4 +1698,26 @@ fn agree_ignores_a_motivo_already_typed_in_the_objection_field() {
         agrees,
         vec!["agree acme/gworld 00000000000000000000000001 None".to_owned()]
     );
+}
+
+/// The minimum size of the window.
+fn min_size() -> (f32, f32) {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    (width as f32, height as f32)
+}
+
+#[test]
+fn a_message_of_the_v0_5_shows_neither_contract_nor_consumers() {
+    for (name, theme) in WINDOWS {
+        let (_place, runner) = open_detail(
+            &format!("change-none-{name}"),
+            fixture("show.json"),
+            min_size(),
+            theme,
+        );
+        for section in [strings::CONTRACT, strings::CONSUMERS] {
+            assert!(!shows(&runner, section), "{name}: {section}");
+        }
+        assert!(shows(&runner, strings::THREAD) && shows(&runner, strings::EVENTS));
+    }
 }

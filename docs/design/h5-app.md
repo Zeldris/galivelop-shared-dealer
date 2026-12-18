@@ -91,7 +91,7 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
   - *Canal `change` (Cambio de contrato, v0.6):* «Contrato» con los dos identificadores y si rompe
     (`grun.lock/1 → grun.lock/2 · rompe`), el commit y el esquema del borrador, la publicación (commit o versión, quién no
     había respondido y quién objetó al publicar, su motivo) y el cierre a mano, solo los que haya. «Consumidores»: uno por
-    bloque con su Repo y su respuesta (`pending`, `seen`, `agreed`, `objected`) con icono y color (○ y ◐ `--tinta-2`, ✓ `--ok`,
+    bloque con su Repo y su respuesta (`pending`, `seen`, `agreed`, `objected`) con icono y color (○ y ◐ `--tinta-2`, ✓ `--ok-texto`,
     ✗ `--peligro`; un valor desconocido sale tal cual con ·), debajo su motivo, si el Dueño contestó su Objeción y cómo
     adaptó (commit, versión o «dejó de usarlo»). Vale con uno y con veinte Consumidores, en los dos temas y a 960 px; el
     texto largo se parte en líneas. Crear, publicar, declarar la adaptación y cerrar un cambio se hacen con la CLI.
