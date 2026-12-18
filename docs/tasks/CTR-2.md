@@ -17,14 +17,14 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 
 - [x] El ciclo por CLI con dos Consumidores: creado, una Conformidad y una Objeción, contestada, publicado, los dos
   adaptados y cerrado solo; sus declaraciones pasan al identificador nuevo.
-- [ ] Un cambio compatible no pide nada hasta publicarse, y luego pide adaptarse.
+- [x] Un cambio compatible no pide nada hasta publicarse, y luego pide adaptarse.
 - [x] Cada error de `v0.6.md` con su código y su motivo: `not_owner`, `no_consumers`, `wrong_schema`,
   `missing_response`, `objection_open`, `still_declared`, `not_pushed`.
-- [ ] `agree`, `object` y publicar con una Objeción mantenida los rechaza el núcleo si el actor es un agente.
+- [x] `agree`, `object` y publicar con una Objeción mantenida los rechaza el núcleo si el actor es un agente.
 - [x] Quien declara el Consumo entre la creación y la publicación entra al publicar.
-- [ ] Un evento con el reloj atrasado no deshace una publicación.
-- [ ] Con permisos activos, cada acción y la lectura filtrada, según `v0.6.md`.
-- [ ] Peticiones, Avisos y Anuncios se comportan igual; `ddd.md`, `h1-nucleo.md` y `h3-cli.md` al día; check completo en
+- [x] Un evento con el reloj atrasado no deshace una publicación.
+- [x] Con permisos activos, cada acción y la lectura filtrada, según `v0.6.md`.
+- [x] Peticiones, Avisos y Anuncios se comportan igual; `ddd.md`, `h1-nucleo.md` y `h3-cli.md` al día; check completo en
   verde.
 
 ## Files
@@ -56,3 +56,4 @@ quién objeta y quién se ha adaptado. Diseño: [`v0.6.md`](../design/v0.6.md). 
 - 2026-12-17: parte 2c (`publish`, `adapt`): entran `missing_response`, `objection_open` y `still_declared` en `CODES`;
   una Objeción contestada y mantenida sin `--despite-objections` también es `objection_open`; `adapt` sin declaración
   previa añade la nueva, y en un cambio compatible no toca `consumes/`; tests en `tests/test_cli_publish.py`.
+- 2026-12-18: aceptación: los ocho criterios tienen test; check completo en verde (966 tests). Los tests de la 2c (`test_cli_publish`, `test_errors`), en rojo sin su arreglo (`red-without-fix.sh --fix-at fa0c0d8`); los de las partes 1, 2a y 2b no se han vuelto a comprobar en rojo.
