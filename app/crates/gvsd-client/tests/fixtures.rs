@@ -40,13 +40,20 @@ fn every_fixture_has_a_test_here() {
             "change-inbox-consumer-decide.json",
             "change-inbox-owner-answer.json",
             "change-inbox-owner-publish.json",
+            "change-show-adapted-commit-dropped.json",
             "change-show-adapted.json",
+            "change-show-closed.json",
             "change-show-published.json",
+            "change-show-seen.json",
             "change-show.json",
+            "change-write-adapt-commit.json",
+            "change-write-adapt-dropped.json",
             "change-write-adapt.json",
             "change-write-agree.json",
             "change-write-change.json",
+            "change-write-close.json",
             "change-write-object.json",
+            "change-write-publish.json",
             "error-not-allowed.json",
             "inbox.json",
             "init.json",
@@ -438,4 +445,86 @@ fn an_item_with_an_unknown_action_and_channel_does_not_fail_the_inbox() {
     assert_eq!(known.action, PendingAction::Ack);
     let consumer: ConsumerResponse = serde_json::from_str(r#""retired""#).expect("any string");
     assert_eq!(consumer, ConsumerResponse::Other("retired".into()));
+}
+
+#[test]
+fn a_consumer_that_only_saw_the_change_reads_as_seen() {
+    let message: gvsd_client::Message = read("change-show-seen.json");
+    let responses: Vec<(&str, &ConsumerResponse)> = message
+        .consumers
+        .iter()
+        .map(|c| (c.repo.as_str(), &c.response))
+        .collect();
+    assert_eq!(
+        responses,
+        [
+            ("acme/gart", &ConsumerResponse::Pending),
+            ("acme/gvoice", &ConsumerResponse::Objected),
+            ("acme/gworld", &ConsumerResponse::Seen),
+        ]
+    );
+    assert_eq!(message.consumers[2].reason, None);
+    assert_eq!(message.consumers[2].answered, None);
+}
+
+#[test]
+fn a_change_published_by_version_despite_an_objection_reads_who_was_left_out() {
+    let message: gvsd_client::Message = read("change-show-adapted-commit-dropped.json");
+    let published = message.published.as_ref().expect("published");
+    assert_eq!(published.version.as_deref(), Some("0.5.0"));
+    assert_eq!(published.commit, None);
+    assert_eq!(published.without, ["acme/gart", "acme/gworld"]);
+    assert_eq!(published.despite, ["acme/gvoice"]);
+    assert_eq!(published.reason.as_deref(), Some("it has to go"));
+    assert_eq!(message.closed, None);
+    let [gart, gvoice, gworld] = message.consumers.as_slice() else {
+        panic!("three consumers: {:?}", message.consumers);
+    };
+    assert_eq!(gart.adapted, None);
+    let by_commit = gvoice.adapted.as_ref().expect("adapted by commit");
+    assert_eq!(
+        (
+            by_commit.commit.as_deref().map(str::len),
+            &by_commit.version,
+            by_commit.dropped
+        ),
+        (Some(40), &None, false)
+    );
+    let dropped = gworld.adapted.as_ref().expect("dropped");
+    assert_eq!(
+        (&dropped.commit, &dropped.version, dropped.dropped),
+        (&None, &None, true)
+    );
+    assert_eq!(gworld.response, ConsumerResponse::Seen);
+}
+
+#[test]
+fn a_closed_change_reads_when_and_why_and_the_other_writes_read() {
+    let message: gvsd_client::Message = read("change-show-closed.json");
+    assert_eq!(message.status, Status::Closed);
+    let closed = message.closed.as_ref().expect("closed");
+    assert_eq!(closed.reason, "not needed any more");
+    assert!(closed.at.ends_with('Z'));
+    assert!(message.published.is_some());
+    for (name, event, status) in [
+        (
+            "change-write-publish.json",
+            EventName::Publish,
+            Status::Published,
+        ),
+        (
+            "change-write-adapt-commit.json",
+            EventName::Adapt,
+            Status::Published,
+        ),
+        (
+            "change-write-adapt-dropped.json",
+            EventName::Adapt,
+            Status::Published,
+        ),
+        ("change-write-close.json", EventName::Close, Status::Closed),
+    ] {
+        let answer: WriteAnswer = read(name);
+        assert_eq!((&answer.event, &answer.status), (&event, &status), "{name}");
+    }
 }

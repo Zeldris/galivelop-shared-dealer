@@ -12,8 +12,9 @@ import re
 import unittest
 from pathlib import Path
 
-from gvsd import ids, schemas
+from gvsd import git, ids, schemas
 from tests.test_cli_messages import MessagesTestCase
+from tests.test_change import GVOICE, GWORLD
 from tests.test_cli_publish import PublishTestCase
 from tests.test_fetch import commit_files
 
@@ -210,6 +211,53 @@ class ChangeFixturesTest(PublishTestCase):
         error = json.loads(out)
         self.assertEqual((error["error"]["code"], error["error"].get("reason")), ("not_allowed", "wrong_repo"), out)
         self.fixture("error-agree", error)
+        self.other_scenarios()
+
+    def other_scenarios(self):
+        """Lo que el cambio de arriba no cubre: publicado con `--version`, `--without` y `--despite-objections`,
+        adaptado con `--commit` y con `--dropped`, un Consumidor que solo vio el cambio, y un cambio cerrado.
+
+        Va al final: sus ULIDs reciben los últimos marcadores y las fixtures de arriba no cambian.
+        """
+        write = lambda *args, **kwargs: self.succeeds(*args, *VIA, **kwargs)  # noqa: E731
+        ours = "schemas/grun.other.2.json"
+        draft = self.commit({ours: '{"$id": "grun.other/2"}'})
+        self.push()
+        for repo in (GWORLD, GVOICE):
+            self.declare(repo, "grun.other/1")
+        sent = self.succeeds(*self.args("--also", "gart", contract="grun.other/1", to="grun.other/2", commit=draft,
+                                        schema=ours), cwd=self.code)
+        short = sent["short"]
+        write("ack", short, "--repo", "gworld")  # solo lo ha visto
+        write("ack", short, "--repo", "gvoice")
+        write("object", short, "--repo", "gvoice", "--person", "--reason", "needs the old pid")
+        write("reply", short, "--objection", "gvoice", "pid stays", "--repo", "owner")
+        self.fixture("show-seen", write("show", short), "gvsd.message/1")
+        code, out, err = self.run_cli("publish", short, "--version", "0.5.0", "--without", "gart", "--without",
+                                      "gworld", "--despite-objections", "--reason", "it has to go", "--person",
+                                      "--repo", "owner", "--json", *VIA, cwd=self.code)
+        self.assertEqual(code, 0, out)
+        self.assertIn("has not announced version 0.5.0", err)
+        self.fixture("write-publish", json.loads(out))
+        self.tags_remote("gvoice")
+        mine = self.work("gvoice-code", "https://github.com/acme/gvoice")
+        for args in (("checkout", "-q", "-b", "main"), ("config", "user.name", "t"), ("config", "user.email", "t@x")):
+            git.run(*args, cwd=mine)
+        (mine / "a.txt").write_text("a", encoding="utf-8")
+        git.run("add", "-A", cwd=mine)
+        git.run("commit", "-q", "-m", "x", cwd=mine)
+        sha = git.run("rev-parse", "HEAD", cwd=mine).stdout.strip()
+        git.run("push", "-q", "origin", "main", cwd=mine)
+        self.fixture("write-adapt-commit", write("adapt", short, "--repo", "gvoice", "--commit", sha, cwd=mine))
+        self.succeeds("consumes", "remove", "grun.other/1", "--repo", "gworld")
+        self.fixture("write-adapt-dropped", write("adapt", short, "--repo", "gworld", "--dropped", cwd=self.code))
+        self.fixture("show-adapted-commit-dropped", write("show", short), "gvsd.message/1")
+        # gworld still declares grun.lock/1: a compatible change reaches it alone, and the Dueño closes it.
+        quiet = self.succeeds(*self.args(to=None, schema="lock.md"), cwd=self.code)
+        write("publish", quiet["short"], "--commit", self.draft, "--repo", "owner", cwd=self.code)
+        self.fixture("write-close", write("close", quiet["short"], "--repo", "owner", "--person", "--reason",
+                                          "not needed any more"))
+        self.fixture("show-closed", write("show", quiet["short"]), "gvsd.message/1")
 
     def test_change_fixtures_match_what_the_cli_gives(self):
         self.scenario()
