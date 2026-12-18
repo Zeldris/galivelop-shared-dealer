@@ -2,6 +2,8 @@
 //!
 //! The values that come from `gvsd` (status, Canal, events, ids) are shown as the CLI writes them.
 
+use gvsd_client::contract::Channel;
+
 /// The name of the app, the title of its window.
 pub const APP_NAME: &str = "GVSDealer";
 
@@ -397,9 +399,20 @@ pub fn notification_title(count: usize) -> String {
     }
 }
 
-/// A line of the Notificación: the Origen and the title of a message.
-pub fn notification_line(from: &str, title: &str) -> String {
-    format!("{from}: {title}")
+/// The name of a Canal, as the Notificación says it; an unknown one is named as the wire says it.
+pub fn channel_name(channel: &Channel) -> String {
+    match channel {
+        Channel::Request => "Petición".to_string(),
+        Channel::Notice => "Aviso".to_string(),
+        Channel::Announcement => "Anuncio".to_string(),
+        Channel::Change => "Cambio de contrato".to_string(),
+        Channel::Other(other) => other.clone(),
+    }
+}
+
+/// A line of the Notificación: the Canal, the Origen and the title of a message.
+pub fn notification_line(channel: &Channel, from: &str, title: &str) -> String {
+    format!("{} de {from}: {title}", channel_name(channel))
 }
 
 /// The last line of the Notificación when there are more messages than lines.
