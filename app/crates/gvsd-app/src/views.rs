@@ -926,12 +926,8 @@ impl Component for Actions {
                 ActionKind::Close => (strings::ACT_CLOSE, Action::Close, true),
                 ActionKind::Withdraw => (strings::ACT_WITHDRAW, Action::Withdraw, true),
                 ActionKind::Agree => {
-                    let reason = draft.reason.trim().to_owned();
-                    (
-                        strings::ACT_AGREE,
-                        Action::Agree((!reason.is_empty()).then_some(reason)),
-                        true,
-                    )
+                    // The field is the motivo of the Objeción: a Conformidad never takes it.
+                    (strings::ACT_AGREE, Action::Agree(None), true)
                 }
                 // A blank motivo is refused by the model, which says why: the button stays enabled.
                 ActionKind::Object => (
@@ -999,12 +995,13 @@ impl Component for Actions {
             .child(section(strings::ACTIONS))
             .child(fields)
             .child(buttons)
-            .maybe_child(
-                model
-                    .read()
-                    .refusal()
-                    .map(|_| line(strings::OBJECTION_NEEDS_REASON, TEXT, palette().tinta)),
-            )
+            .maybe_child(model.read().refusal().map(|_| {
+                line(
+                    marked(MARK_ERROR, strings::OBJECTION_NEEDS_REASON),
+                    TEXT,
+                    palette().peligro,
+                )
+            }))
             .maybe_child(
                 model
                     .read()
