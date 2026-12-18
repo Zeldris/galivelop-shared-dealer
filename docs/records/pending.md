@@ -121,3 +121,4 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - CTR-2 (leve): `publish --despite-objections --reason --person` sin Objeción mantenida se acepta y deja el actor `person` sin `despite` (`cli.py`, `_run_publish`); inocuo.
 - CTR-2 (leve): `nonlocal outcome` y `outcome = result` redundantes en `_run_publish` (`cli.py`).
 - CTR-3 (leve): en `gvsd-client` los campos obligatorios del esquema (`ContractChange.breaking`, `Draft.commit`, `Closed.reason`, `Published.at`, `Adapted.at`) no son `Option`: una CLI más nueva que omita uno rompe el Message entero (`contract.rs`); coherente con el esquema de hoy.
+- CTR-3 (leve): en el Buzón, `replies` de un Cambio de contrato cuenta todas las respuestas del Hilo, también las de otros Consumidores, aunque `updated` ya no las cuenta (`gvsd/inbox.py`).
