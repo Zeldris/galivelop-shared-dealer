@@ -36,6 +36,15 @@ datos, y `gvsd skills install` deja las dos skills en un Repo de prueba.
   `missing_piece`; sin entregas parciales); una Entrega devuelta vuelve al Buzón con `action: deliver` y su motivo en
   `returns`; la que no vale se devuelve con `gvsd return`, no con `reply`; la rama entregada no se borra hasta cerrar
   (`not_available` en `fetch`).
+- **Desde v0.6 (Cambios de contrato, [`v0.6.md`](v0.6.md)):** `gvsd-send` gana «Consumos» (`consumes scan` al empezar o
+  dejar de usar un contrato ajeno; `consumes add --where`, `remove`, `list`, sin preguntar a la persona) y «Cambio de
+  contrato» del Dueño (`change`, contestar Objeciones con `reply --objection`, `publish` con `--without` o, solo por
+  decisión de la persona, `--despite-objections --reason --person`; `close --person --reason` y `withdraw`).
+  `gvsd-inbox` gana la sección del Consumidor: con `action: decide` el agente prepara la respuesta leyendo el código
+  que consume el contrato (el `where`, `consumes scan`) y presenta Conforme u Objetar con su recomendación; `agree` y
+  `object --reason` solo con la decisión explícita de la persona; con `action: adapt`, adaptar y `gvsd adapt
+  --commit|--version`, o `--dropped` tras `consumes remove`. Un test comprueba que cada orden y opción nombrada en las
+  skills existe en su `--help` (`NamedOrdersExistTest` en `tests/test_skills.py`).
 
 ## Instalación (Q-37)
 

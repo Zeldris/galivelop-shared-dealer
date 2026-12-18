@@ -1,6 +1,6 @@
 ---
 name: gvsd-send
-description: Cuándo y cómo crear una Petición o un Aviso para otro Repo con gvsd (send, notify), apuntarlo en la bitácora y cerrarlo tras comprobar la Entrega. Úsala cuando el trabajo necesita algo de otro repo, o cuando otro repo tiene que saber algo de este; en lugar de escribir peticion-*.md, pedido-*.md o aviso-*.md, o de preguntar si se abre un issue.
+description: Cuándo y cómo crear una Petición, un Aviso o un Cambio de contrato con gvsd (send, notify, change, consumes), apuntarlo en la bitácora y cerrarlo tras comprobar la Entrega. Úsala cuando el trabajo necesita algo de otro repo, o cuando otro repo tiene que saber algo de este; en lugar de escribir peticion-*.md, pedido-*.md o aviso-*.md, o de preguntar si se abre un issue.
 ---
 <!-- gvsd-skill: version=0.5.0 -->
 
@@ -14,6 +14,8 @@ Los repos se piden cosas con la CLI `gvsd`; los mensajes viven en el Repo de dat
   versión, integrar un protocolo, un activo, un alta en un catálogo). Se cierra cuando llega su Entrega.
 - **Aviso** (`gvsd notify`): otro Repo tiene que **saber** algo; basta con su Acuse.
 - **Anuncio** (`gvsd announce <versión>`): este Repo publicó una versión; lo leen sus suscritos.
+- **Cambio de contrato** (`gvsd change`): este Repo es el Dueño de un contrato con identificador y va a cambiarlo; ver
+  «Cambio de contrato». No es la Petición `contrato`, con la que se pide un cambio al Dueño.
 
 Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la persona es la Aceptación en el Destino.
 
@@ -55,6 +57,34 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
 - Ambos repos necesitan `gvsd` 0.5 o posterior: uno anterior toma los eventos nuevos por inválidos.
 - `gvsd show <id> --json` da el estado, el Hilo y los eventos de un mensaje.
 
+## Consumos
+
+Para que el Dueño de un contrato te avise de sus cambios, este Repo declara qué contratos consume.
+
+- `gvsd consumes scan` (en el checkout; solo lee): enseña los identificadores de otros Repos que encuentra, con sus
+  rutas, los que faltan por declarar y los declarados que ya no encuentra. Córrelo al empezar a usar un contrato de
+  otro Repo y al dejar de usarlo.
+- `gvsd consumes add <contrato>... [--where <ruta o nota>]` declara (varios a la vez; `where` dice dónde se lee, y es
+  lo que leerá quien prepare una Conformidad). `gvsd consumes remove <contrato>...` lo quita.
+  `gvsd consumes list [--contract <id>]` da lo que declara cada Repo.
+- Declarar lo que `scan` propone es parte del trabajo; no hace falta preguntar.
+
+## Cambio de contrato (el Dueño)
+
+1. Sube el borrador del esquema a una rama del remoto y, en un checkout de este repo:
+   `gvsd change <contrato> --title "<qué>" --commit <sha> --schema <ruta> --body-file - --json`.
+   `--to <contrato/N>` si rompe con versión nueva; `--breaking` si rompe sin ella (solo en una `/0`); sin ninguno es
+   compatible. `--also <repo>` (repetible) suma un Consumidor sin declarar. Va a todos los que declaran el contrato;
+   sin ninguno, `no_consumers`.
+2. Las respuestas llegan al Buzón. Una Objeción se contesta con `gvsd reply <id> --objection <repo> "<texto>"`; si el
+   Consumidor vuelve a objetar, otra vez.
+3. `gvsd publish <id> --commit <sha>` o `--version <v>` (sin `v`). Con respuestas que faltan, `missing_response` lista
+   quién; seguir sin ellas es `--without <repo>` por cada una, **tras decirlo a la persona**. Con una Objeción sin
+   contestar, `objection_open`. Con una contestada y mantenida, `--despite-objections --reason "<por qué>" --person`,
+   **solo con decisión de la persona**.
+4. Se cierra solo cuando se adapta el último. Antes: `gvsd close <id> --person --reason "<por qué>"` (decide la
+   persona); `gvsd withdraw <id> --reason "<por qué>"` si ya no se hace.
+
 ## Errores
 
 Con `--json`, el error es `{"error": {"code", "message"}}`. `not_allowed` trae `error.reason`: la transición no vale
@@ -69,3 +99,6 @@ Los de `fetch`:
 - `unsafe_path`: el mensaje dice la ruta. Si es un enlace de tu carpeta, usa otro `--into`; si es una ruta de la
   Entrega, `gvsd return`.
 - `not_in_repo`: córrelo en un checkout de este repo.
+
+Los de `change` y `publish`: `not_owner` (el mensaje dice quién es el Dueño), `not_pushed` (sube el commit),
+`wrong_schema` (el `$id` del archivo no es el contrato nuevo).
