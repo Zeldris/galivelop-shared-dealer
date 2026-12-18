@@ -1,6 +1,6 @@
 ---
 name: gvsd-inbox
-description: Qué hacer con el Buzón de gvsd de este Repo: leerlo al empezar, pedir a la persona que acepte o rechace cada Petición, convertir lo aceptado en tareas, entregar con gvsd deliver y apuntarlo en la bitácora. Úsala al empezar una sesión cuando el gancho de inicio enseña mensajes del Buzón, o cuando la persona pregunta qué le han pedido otros repos.
+description: Qué hacer con el Buzón de gvsd de este Repo: leerlo al empezar, preparar Conformidad u Objeción de un Cambio de contrato y adaptarse, pedir a la persona que acepte o rechace cada Petición, convertir lo aceptado en tareas, entregar con gvsd deliver y apuntarlo en la bitácora. Úsala al empezar una sesión cuando el gancho de inicio enseña mensajes del Buzón, o cuando la persona pregunta qué le han pedido otros repos.
 ---
 
 # gvsd-inbox
@@ -23,8 +23,25 @@ El Buzón es lo que otros Repos han pedido o avisado a este. El gancho de inicio
 5. **Petición entregada** (`action: close`, una Petición que este repo envió y el Destino entregó): comprueba la
    Entrega con `gvsd show <id>` (el commit está en el remoto, la versión publicada o el archivo existe) y, si vale,
    `gvsd close <id>`. Si no vale, `gvsd return <id> --reason "<qué falla>"` (no `reply`); la Petición vuelve al Destino.
-6. **Otras acciones** del Buzón: `ack` (Petición o Aviso nuevos) lo hace `gvsd inbox --ack`; `decide` es el paso 3 y
-   `deliver` el 4 y «Entregar».
+6. **Cambio de contrato** (Canal `change`): ver «Cambio de contrato».
+7. **Otras acciones** del Buzón: `ack` (Petición, Aviso o Cambio nuevos) lo hace `gvsd inbox --ack`; `decide` es el
+   paso 3 (o la Conformidad del Cambio) y `deliver` el 4 y «Entregar».
+
+## Cambio de contrato
+
+Lo envía el Dueño de un contrato a sus Consumidores; `gvsd show <id> --json` da qué cambia, el commit con el borrador
+del esquema y el estado de cada Consumidor.
+
+- **`action: decide`** (este Repo es Consumidor y el cambio rompe): la Conformidad o la Objeción son **de la persona**.
+  Prepárale la respuesta: lee el código que consume el contrato (el `where` de su declaración en `gvsd consumes list`,
+  y `gvsd consumes scan`) y el borrador del esquema, y preséntale en la lista numerada Conforme u Objetar, con tu
+  recomendación y lo que costaría adaptarse. Solo con su decisión explícita: `gvsd agree <id> --person` o
+  `gvsd object <id> --person --reason "<por qué no vale>"`. Hasta que se publique, puede cambiarla.
+- **`action: adapt`** (el Dueño ya publicó): adapta el código, súbelo y, desde un checkout de este repo,
+  `gvsd adapt <id> --commit <sha>` o `--version <v>`. Su declaración pasa al contrato nuevo; si aún lee también el
+  anterior, vuelve a poner ese con `gvsd consumes add`. Si ya no lo usa: `gvsd consumes remove <contrato>` y
+  `gvsd adapt <id> --dropped` (si no, `still_declared`).
+- **`action: answer` o `publish`** (este Repo es el Dueño): ver la skill `gvsd-send`, «Cambio de contrato».
 
 ## Entregar
 
