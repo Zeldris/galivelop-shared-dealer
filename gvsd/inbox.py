@@ -53,7 +53,7 @@ def _change_entry(message: Message, repo: str) -> Optional[Tuple[str, str]]:
 def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
     """El documento `gvsd.inbox/1` de `repo`: los mensajes que aún le piden algo, por `created` ascendente.
 
-    `last_by` es el Repo del último evento del mensaje: el Vigía no notifica lo que movió el propio Repo.
+    `last_by` es el Repo del último evento del mensaje (de un Consumidor, del último que le concierne: los del Dueño y los suyos): el Vigía no notifica lo que movió el propio Repo.
     """
     items: List[Dict[str, Any]] = []
     for message in sorted(result.messages.values(), key=lambda m: (m.created, m.id)):
@@ -61,12 +61,13 @@ def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
         if entry is None:
             continue
         role, action = entry
+        updated, last_by = message.concern(repo)
         item: Dict[str, Any] = {
             "id": message.id, "short": ids.short_id(message.channel, message.id), "channel": message.channel,
             "status": message.status, "role": role, "action": action, "from": message.origin,
             "to": repo if message.channel == "change" else message.to,
-            "title": message.title, "created": message.created, "updated": message.updated,
-            "replies": len(message.replies), "last_by": message.last_by}
+            "title": message.title, "created": message.created, "updated": updated,
+            "replies": len(message.replies), "last_by": last_by}
         if message.request_type is not None:
             item["request_type"] = message.request_type
         items.append(item)

@@ -159,6 +159,35 @@ class ChangeInbox(unittest.TestCase):
         item = build([compatible()], OWNER)["items"][0]
         self.assertEqual((item["from"], item["to"], item["role"]), (OWNER, OWNER, "origin"))
 
+    def stamp(self, events, repo):
+        item = build(events, repo)["items"][0]
+        return item["updated"], item["last_by"]
+
+    def test_a_consumer_item_ignores_what_other_consumers_do(self):
+        base = [change()]
+        self.assertEqual(self.stamp(base, USER_A), (at(0), OWNER))
+        for others in ([ev("ack", 1, USER_B)], [ev("ack", 1, USER_B), agree(2, USER_B)],
+                       [ev("ack", 1, USER_B), agree(2, USER_B), ev("reply", 3, USER_B, {"text": "y"})],
+                       [ev("ack", 1, USER_B), ev("reply", 2, USER_B, {"text": "x"})]):
+            with self.subTest(others=[e["event"] for e in others]):
+                self.assertEqual(self.stamp(base + others, USER_A), (at(0), OWNER))
+        published = base + [publish(3, version="1")]
+        self.assertEqual(self.stamp(published + [adapt(4, USER_B)], USER_A), (at(3), OWNER))
+
+    def test_a_consumer_item_moves_with_the_owner_and_with_itself(self):
+        events = [change(), ev("ack", 1, USER_A), ev("ack", 2, USER_B), objection(3, USER_B)]
+        self.assertEqual(self.stamp(events, USER_A), (at(1), USER_A))
+        events.append(ev("reply", 4, OWNER, {"text": "x"}))
+        self.assertEqual(self.stamp(events, USER_A), (at(4), OWNER))
+        events.append(answer(5, USER_B))
+        self.assertEqual(self.stamp(events, USER_A), (at(5), OWNER))
+        events.append(publish(6))
+        self.assertEqual(self.stamp(events, USER_A), (at(6), OWNER))
+
+    def test_the_owner_item_keeps_the_whole_message(self):
+        events = [change(), ev("ack", 1, USER_A), ev("ack", 2, USER_B), objection(3, USER_B)]
+        self.assertEqual(self.stamp(events, OWNER), (at(3), USER_B))
+
     def test_breaking_cycle(self):
         ack_, decide, adapt_ = (("destination", name) for name in ("ack", "decide", "adapt"))
         answer_, publish_ = ("origin", "answer"), ("origin", "publish")

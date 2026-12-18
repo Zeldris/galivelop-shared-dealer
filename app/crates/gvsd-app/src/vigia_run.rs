@@ -919,7 +919,7 @@ mod tests {
         assert_eq!(log, ["No se pudo leer el Buzón de acme/a: sin red"]);
         let shown = notifier.shown.borrow();
         assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].body, "origen-M1: titulo M1");
+        assert_eq!(shown[0].body, "Petición de origen-M1: titulo M1");
         assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/b"]);
     }
 
