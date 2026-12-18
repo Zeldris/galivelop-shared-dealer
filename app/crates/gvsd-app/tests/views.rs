@@ -117,6 +117,20 @@ impl Gvsd for Fake {
             "write-reply.json",
         )
     }
+    fn agree(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "agree",
+            format!("agree {repo} {id} {reason:?}"),
+            "write-ack.json",
+        )
+    }
+    fn object(&self, repo: &str, id: &str, reason: &str) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "object",
+            format!("object {repo} {id} {reason}"),
+            "write-ack.json",
+        )
+    }
     fn init(&self, data: &str, create: bool) -> Result<gvsd_client::contract::Init, CallError> {
         self.answer("init", format!("init {data} {create}"), "init.json")
     }
