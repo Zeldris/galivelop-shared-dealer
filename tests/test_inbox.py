@@ -180,13 +180,36 @@ class ChangeInbox(unittest.TestCase):
         events.append(ev("reply", 4, OWNER, {"text": "x"}))
         self.assertEqual(self.stamp(events, USER_A), (at(4), OWNER))
         events.append(answer(5, USER_B))
-        self.assertEqual(self.stamp(events, USER_A), (at(5), OWNER))
+        self.assertEqual(self.stamp(events, USER_A), (at(4), OWNER))
         events.append(publish(6))
         self.assertEqual(self.stamp(events, USER_A), (at(6), OWNER))
 
     def test_the_owner_item_keeps_the_whole_message(self):
         events = [change(), ev("ack", 1, USER_A), ev("ack", 2, USER_B), objection(3, USER_B)]
         self.assertEqual(self.stamp(events, OWNER), (at(3), USER_B))
+
+    def test_an_answer_to_an_objection_moves_only_the_one_answered(self):
+        events = [change(), ev("ack", 1, USER_A), ev("ack", 2, USER_B), objection(3, USER_B)]
+        self.assertEqual(self.stamp(events + [answer(4, USER_B)], USER_A), (at(1), USER_A))
+        message = next(iter(core.compute(events + [answer(4, USER_B)]).messages.values()))
+        self.assertEqual(message.consumer(USER_B).stamp, (at(4), OWNER))
+
+    def test_an_owner_that_is_also_a_consumer_is_stamped_as_a_consumer(self):
+        events = [change(consumers=[OWNER, USER_B]), ev("ack", 1, OWNER), ev("ack", 2, USER_B)]
+        item = build(events, OWNER)["items"][0]
+        self.assertEqual((item["role"], item["updated"], item["last_by"]), ("destination", at(1), OWNER))
+
+    def test_the_owner_stamp_is_the_whole_message(self):
+        events = [change(), ev("ack", 1, USER_A), ev("ack", 2, USER_B), objection(3, USER_B), ev("reply", 4, USER_A, {"text": "x"}),
+                  answer(5, USER_B), ev("reply", 6, OWNER, {"text": "x"}), publish(7), adapt(8, USER_A)]
+        for n in range(1, len(events) + 1):
+            result = core.compute(events[:n])
+            message = next(iter(result.messages.values()))
+            item = inbox.build_inbox(result, OWNER, AT)["items"]
+            with self.subTest(events=n):
+                if item:
+                    self.assertEqual((item[0]["updated"], item[0]["last_by"]), (message.updated, message.last_by))
+                self.assertEqual(message.concern(OWNER, "origin"), (message.updated, message.last_by))
 
     def test_breaking_cycle(self):
         ack_, decide, adapt_ = (("destination", name) for name in ("ack", "decide", "adapt"))

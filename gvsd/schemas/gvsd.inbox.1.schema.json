@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.inbox/1",
-  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente. stale y synced solo van si el refresco fallo (como en gvsd.repos/1); ack solo con --ack: lo que hizo (action acked o unchanged, los mensajes con Acuse, commit y attempts, null si no hubo escritura). last_by de cada item es el Repo del ultimo evento aplicado al mensaje (created, respuesta o transicion). En un Cambio de contrato (change), role es destination para el Consumidor y origin para el Dueno, y to es el Repo del Buzon.",
+  "$comment": "Lo que gvsd inbox --json devuelve para un Repo: los mensajes que todavia piden algo de el, por created ascendente. stale y synced solo van si el refresco fallo (como en gvsd.repos/1); ack solo con --ack: lo que hizo (action acked o unchanged, los mensajes con Acuse, commit y attempts, null si no hubo escritura). last_by de cada item es el Repo del ultimo evento aplicado al mensaje (created, respuesta o transicion); en un Cambio de contrato, para el Consumidor (updated y last_by) es el del ultimo evento que le concierne: del Dueno o suyo, no de otros Consumidores. En un Cambio de contrato (change), role es destination para el Consumidor y origin para el Dueno, y to es el Repo del Buzon.",
   "type": "object",
   "required": [
     "kind",

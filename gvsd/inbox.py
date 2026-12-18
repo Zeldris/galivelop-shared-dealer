@@ -61,7 +61,7 @@ def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
         if entry is None:
             continue
         role, action = entry
-        updated, last_by = message.concern(repo)
+        updated, last_by = message.concern(repo, role)
         item: Dict[str, Any] = {
             "id": message.id, "short": ids.short_id(message.channel, message.id), "channel": message.channel,
             "status": message.status, "role": role, "action": action, "from": message.origin,

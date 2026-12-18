@@ -134,7 +134,7 @@ class Consumer:
     answered: bool = False  # el Dueño contestó la Objeción vigente
     adapted: Optional[Dict[str, Any]] = None  # `commit`, `version` o `dropped: True`, y `at`
     updated: Optional[str] = None  # `at` del último evento aplicado que lo tocó: suyo, o la respuesta a su Objeción
-    own_at: Optional[str] = None  # `at` de su último evento propio (respuesta, adaptación o `reply`)
+    stamp: Optional[Tuple[str, str]] = None  # `(at, Repo)` del último evento que le concierne: del Dueño o suyo
 
     @property
     def open_objection(self) -> bool:
@@ -176,18 +176,14 @@ class Message:
     draft: Optional[Dict[str, str]] = None
     publication: Optional[Publication] = None
     consumers: List[Consumer] = field(default_factory=list)
-    owner_at: Optional[str] = None  # solo Cambio de contrato: `at` del último evento del Dueño
-    owner_by: Optional[str] = None  # y su Repo
 
-    def concern(self, repo: str) -> Tuple[str, Optional[str]]:
-        """`(updated, last_by)` de lo que le concierne a `repo`: el Dueño ve todo el mensaje; un Consumidor, los eventos
-        del Dueño y los suyos, no los de los demás Consumidores."""
+    def concern(self, repo: str, role: str) -> Tuple[str, Optional[str]]:
+        """`(updated, last_by)` del item de `repo`: con rol `origin` (o fuera de un Cambio de contrato), todo el mensaje;
+        con rol `destination` en un Cambio de contrato, el último evento que le concierne (el del Dueño o el suyo)."""
         consumer = self.consumer(repo)
-        if self.channel != "change" or repo == self.origin or consumer is None:
+        if self.channel != "change" or role != "destination" or consumer is None or consumer.stamp is None:
             return self.updated, self.last_by
-        if consumer.own_at is not None and (self.owner_at is None or consumer.own_at > self.owner_at):
-            return consumer.own_at, repo
-        return self.owner_at or self.updated, self.owner_by or self.last_by
+        return consumer.stamp
 
     def consumer(self, repo: str) -> Optional[Consumer]:
         return next((c for c in self.consumers if c.repo == repo), None)
@@ -286,10 +282,9 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             id=ev["message"], channel=channel, request_type=data.get("request_type"), origin=repo,
             to=data.get("to"), title=data["title"], status=PUBLISHED if channel == "announcement" else "open",
             created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo,
-            owner_at=ev["at"] if channel == "change" else None, owner_by=repo if channel == "change" else None,
             pieces=pieces, contract=dict(data["contract"]) if "contract" in data else None,
             draft=dict(data["draft"]) if "draft" in data else None,
-            consumers=[Consumer(name) for name in data.get("consumers", ())])
+            consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())])
         result.messages[msg.id] = msg
         if channel == "announcement":
             announced = normalize_published(data["version"])
@@ -308,10 +303,7 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         ignored = _apply_change(ev, msg, publications)
         if ignored is None:
             msg.updated, msg.last_by = ev["at"], repo
-            if repo == msg.origin:
-                msg.owner_at, msg.owner_by = ev["at"], repo
-            elif msg.consumer(repo) is not None:
-                msg.consumer(repo).own_at = ev["at"]
+            _stamp_consumers(ev, msg)
         return ignored
     if kind == "reply":
         if repo not in (msg.origin, msg.to):
@@ -444,6 +436,22 @@ def _apply_change(ev: Dict[str, Any], msg: Message,
     consumer.response = {"ack": SEEN, "agree": AGREED, "object": OBJECTED}[kind]
     consumer.reason, consumer.answered, consumer.updated = data.get("reason"), False, ev["at"]
     return None
+
+
+def _stamp_consumers(ev: Dict[str, Any], msg: Message) -> None:
+    """Marca el evento aplicado en los Consumidores a quienes concierne: uno propio, a él; uno del Dueño, a todos, salvo
+    la respuesta a la Objeción de uno, que solo concierne a ese."""
+    kind, repo = ev["event"], ev["repo"]
+    stamp = (ev["at"], repo)
+    if repo != msg.origin or kind in ("ack", "agree", "object", "adapt"):
+        targets = [msg.consumer(repo)]
+    elif kind == "reply" and ev["data"].get("objection") is not None:
+        targets = [msg.consumer(ev["data"]["objection"])]
+    else:
+        targets = msg.consumers
+    for consumer in targets:
+        if consumer is not None:
+            consumer.stamp = stamp
 
 
 def _reply_to_change(ev: Dict[str, Any], msg: Message) -> Optional[Tuple[str, str]]:
