@@ -179,10 +179,6 @@ class InstallTest(SkillsTestCase):
         self.assertFalse((self.target / ".claude").exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NamedOrdersExistTest(unittest.TestCase):
     """Cada orden y opción de `gvsd` que nombran las skills existe en su `--help`."""
 
@@ -214,3 +210,7 @@ class NamedOrdersExistTest(unittest.TestCase):
                     self.assertIsNotNone(found, f"`gvsd {' '.join(order)}` no existe")
                     for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", span):
                         self.assertIn(flag, found, f"{flag} no está en `gvsd {' '.join(order)} --help`")
+
+
+if __name__ == "__main__":
+    unittest.main()

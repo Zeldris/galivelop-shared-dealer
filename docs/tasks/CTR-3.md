@@ -27,8 +27,12 @@ Fuera: crear, publicar y declarar desde la app.
 ## Files
 
 `app/crates/gvsd-client/`, `app/crates/gvsd-app/`, `gvsd/skills/`, `.claude/skills/gvsd-*/`,
-`docs/design/h4-skills.md`, `docs/design/h5-app.md`
+`docs/design/h4-skills.md`, `docs/design/h5-app.md`, `gvsd/core.py` y `gvsd/inbox.py` (la fecha y el autor del
+último evento, por Consumidor), `tests/test_app_fixtures.py`, `tests/test_skills.py` y los tests de lo que se toque en `tests/`
 
 ## Change log
 
 - 2026-12-17: creada con el diseño de la v0.6.
+- 2026-12-18: partes 1 (gvsd-client, `9893009`) y 3 (skills, `dfe8bf9`) fusionadas; `## Files` ampliado con lo que
+  pide el alcance: `gvsd/core.py` y `gvsd/inbox.py` (Buzón por Consumidor), `tests/test_app_fixtures.py` (fixtures
+  de cambio) y `tests/test_skills.py` (órdenes de las skills).
