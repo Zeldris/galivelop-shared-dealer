@@ -102,6 +102,12 @@ pub const ACT_REJECT: &str = "Rechazar";
 pub const ACT_CLOSE: &str = "Cerrar";
 pub const ACT_WITHDRAW: &str = "Retirar";
 pub const ACT_REPLY: &str = "Responder";
+pub const ACT_AGREE: &str = "Conforme";
+pub const ACT_OBJECT: &str = "Objetar";
+/// The field of the motivo of a Conformidad (optional) or an Objeción (required).
+pub const OBJECTION_FIELD: &str = "Motivo (obligatorio para Objetar)";
+/// Why an Objeción with no motivo is not sent.
+pub const OBJECTION_NEEDS_REASON: &str = "Escribe el motivo de la Objeción para poder objetar.";
 /// The second click asked by Retirar, Rechazar and Cerrar: the button says this until it goes.
 pub const CONFIRM: &str = "¿Seguro?";
 /// The field of the motivo of a Rechazo (optional).

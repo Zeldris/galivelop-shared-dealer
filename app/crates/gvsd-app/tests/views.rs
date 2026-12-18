@@ -33,6 +33,7 @@ struct Fake {
     fail: Vec<&'static str>,
     show: Option<Value>,
     list: Option<Value>,
+    inbox: Option<Value>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -51,6 +52,7 @@ impl Fake {
         }
         let mut value = match (call, &self.show) {
             ("show", Some(show)) => show.clone(),
+            ("inbox", _) => self.inbox.clone().unwrap_or_else(|| fixture(name)),
             ("list", _) => self.list.clone().unwrap_or_else(|| fixture(name)),
             _ => fixture(name),
         };
@@ -115,6 +117,20 @@ impl Gvsd for Fake {
             "reply",
             format!("reply {repo} {id} {text}"),
             "write-reply.json",
+        )
+    }
+    fn agree(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "agree",
+            format!("agree {repo} {id} {reason:?}"),
+            "write-ack.json",
+        )
+    }
+    fn object(&self, repo: &str, id: &str, reason: &str) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "object",
+            format!("object {repo} {id} {reason}"),
+            "write-ack.json",
         )
     }
     fn init(&self, data: &str, create: bool) -> Result<gvsd_client::contract::Init, CallError> {
@@ -1466,4 +1482,57 @@ fn ajustes_turns_the_vigia_off_and_sets_its_frequency() {
     let saved =
         std::fs::read_to_string(place.0.join("gvsd-app").join("vigia.json")).expect("saved");
     assert_eq!(saved, "{\"enabled\": false, \"minutes\": 6}\n");
+}
+
+/// The detail of a change of contract `acme/gworld` has to decide on: its Buzón item and its message.
+fn on_a_change_to_decide() -> (Place, Arc<Fake>, TestingRunner) {
+    let place = Place::new("change-decide");
+    place.remember("acme/gworld");
+    let inbox = fixture("change-inbox-consumer-decide.json");
+    let mut show = fixture("change-show-seen.json");
+    show["id"] = inbox["items"][0]["id"].clone();
+    show["short"] = inbox["items"][0]["short"].clone();
+    let fake = Arc::new(Fake {
+        inbox: Some(inbox),
+        show: Some(show),
+        ..Fake::default()
+    });
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Lock 2");
+    click(&mut runner, &strings::open_message("C-000001"));
+    wait_for(&mut runner, strings::ACT_AGREE);
+    (place, fake, runner)
+}
+
+#[test]
+fn a_change_to_decide_offers_agree_and_object_and_an_empty_objection_says_why() {
+    let (_place, fake, mut runner) = on_a_change_to_decide();
+    assert!(shows(&runner, strings::ACT_OBJECT));
+    click(&mut runner, strings::ACT_OBJECT);
+    wait_for(
+        &mut runner,
+        &marked(MARK_ERROR, strings::OBJECTION_NEEDS_REASON),
+    );
+    assert!(
+        !fake.calls().iter().any(|call| call.starts_with("object")),
+        "no call without a motivo: {:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn agree_goes_to_the_cli_without_a_motivo() {
+    let (_place, fake, mut runner) = on_a_change_to_decide();
+    click(&mut runner, strings::ACT_AGREE);
+    let started = Instant::now();
+    while !fake.calls().iter().any(|call| call.starts_with("agree")) {
+        assert!(started.elapsed() < Duration::from_secs(10), "no agree call");
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    assert!(
+        fake.calls()
+            .contains(&"agree acme/gworld 00000000000000000000000001 None".to_owned()),
+        "{:?}",
+        fake.calls()
+    );
 }
