@@ -1,0 +1,22 @@
+{
+  "kind": "gvsd.inbox/1",
+  "repo": "acme/galivelop-runtime",
+  "at": "2000-01-01T00:00:00.000Z",
+  "items": [
+    {
+      "id": "00000000000000000000000001",
+      "short": "C-000001",
+      "channel": "change",
+      "status": "open",
+      "role": "origin",
+      "action": "answer",
+      "from": "acme/galivelop-runtime",
+      "to": "acme/galivelop-runtime",
+      "title": "Lock 2",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": 0,
+      "last_by": "acme/gworld"
+    }
+  ]
+}
