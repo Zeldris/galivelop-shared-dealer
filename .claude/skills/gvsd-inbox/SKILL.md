@@ -2,7 +2,7 @@
 name: gvsd-inbox
 description: Qué hacer con el Buzón de gvsd de este Repo: leerlo al empezar, preparar Conformidad u Objeción de un Cambio de contrato y adaptarse, pedir a la persona que acepte o rechace cada Petición, convertir lo aceptado en tareas, entregar con gvsd deliver y apuntarlo en la bitácora. Úsala al empezar una sesión cuando el gancho de inicio enseña mensajes del Buzón, o cuando la persona pregunta qué le han pedido otros repos.
 ---
-<!-- gvsd-skill: version=0.5.0 -->
+<!-- gvsd-skill: version=0.6.0 -->
 
 # gvsd-inbox
 
