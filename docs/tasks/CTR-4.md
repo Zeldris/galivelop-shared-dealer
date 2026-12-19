@@ -32,7 +32,7 @@ Fuera: los leves de `views.rs` que piden el `gvsd` real o rutas temporales de ot
 ## Files
 
 `app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/model.rs`, `app/crates/gvsd-app/src/strings.rs`,
-`app/crates/gvsd-app/src/layout.rs`, `app/crates/gvsd-app/tests/views.rs`, `docs/records/pending.md`,
+`app/crates/gvsd-app/src/layout.rs`, `app/crates/gvsd-app/src/lib.rs`, `app/crates/gvsd-app/tests/views.rs`, `docs/records/pending.md`,
 `docs/tasks/CTR-4.md`, `docs/handoff.md`
 
 ## Change log
