@@ -18,11 +18,11 @@ Fuera: crear, publicar y declarar desde la app.
 
 ## Acceptance
 
-- [ ] Detalle con 1 y con 20 Consumidores, en claro y oscuro, a la anchura mínima.
-- [ ] Objetar sin motivo no se envía, y un fallo conserva lo escrito.
-- [ ] Un documento de la 0.5 se lee igual, y una acción desconocida no rompe el Buzón.
-- [ ] Textos según `docs/marca.md`; skills con las órdenes tal como son en `--help`.
-- [ ] `h4-skills.md` y `h5-app.md` al día; check completo en verde.
+- [x] Detalle con 1 y con 20 Consumidores, en claro y oscuro, a la anchura mínima.
+- [x] Objetar sin motivo no se envía, y un fallo conserva lo escrito.
+- [x] Un documento de la 0.5 se lee igual, y una acción desconocida no rompe el Buzón.
+- [x] Textos según `docs/marca.md`; skills con las órdenes tal como son en `--help`.
+- [x] `h4-skills.md` y `h5-app.md` al día; check completo en verde.
 
 ## Files
 
@@ -39,3 +39,4 @@ Fuera: crear, publicar y declarar desde la app.
 - 2026-12-18: parte 2a fusionada (`dd27c4b`): `gvsd/schemas/gvsd.inbox.1.schema.json` a `## Files`, por su `$comment`
   sobre `updated` y `last_by` por Consumidor.
 - 2026-12-18: partes 2b (Conforme y Objetar, `d7c810a`) y 2c (Detalle con Consumidores, `dbe307a`) fusionadas; `docs/marca.md` a `## Files`, por la respuesta de un Consumidor y la línea de la Notificación («<Canal> de <Origen>: <título>»).
+- 2026-12-18: aceptada. Cierre de ola sin MISSING_ITEMS; cada criterio con su test (`views.rs`, `model.rs`, `fixtures.rs`, `test_skills.py`, `test_inbox.py`); check completo en verde en `dbe307a` y CI en verde en `90acb6a`.
