@@ -1039,35 +1039,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-116
 - Refs: CTR-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-19
 - Question: Retro v0.6, G1: ¿partir los encargos a gw-worker de más de ~50 llamadas o más de un módulo?
 - Recommendation: a) sí: nota en .claude/gw/gw-orchestrate-dealer.md
+- Answer: a
+- Answered: 2026-12-19
 
 ## Q-117
 - Refs: CTR-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-19
 - Question: Retro v0.6, G2: ¿orquestar la implementación de un diseño cerrado desde sonnet medium, opus solo para diseño?
 - Recommendation: a) sí: la v0.7 se implementa con la sesión en sonnet medium
+- Answer: a
+- Answered: 2026-12-19
 
 ## Q-118
 - Refs: CTR-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-19
 - Question: Retro v0.6, G3: ¿apuntar en Costes conocidos esperar procesos con Monitor o notificación, no sondeando?
 - Recommendation: a) sí: nota en .claude/gw/gw-opt-tokens.md
+- Answer: a
+- Answered: 2026-12-19
 
 ## Q-119
 - Refs: CTR-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-19
 - Question: Retro v0.6, R1: ¿tarea CTR-4 para la v0.7 que barra los leves de views.rs?
 - Recommendation: a) sí, con los diez leves; b) solo los de tests (16, 20, 23, 94, 125); c) no
+- Answer: a
+- Answered: 2026-12-19
 
 ## Q-120
 - Refs: CTR-3
-- Status: open
+- Status: answered
 - Asked: 2026-12-19
 - Question: Retro v0.6, R2: ¿llevar al flujo el fallo del guardia de alcance con comodines y palabras sueltas?
 - Recommendation: a) sí: queda en «For Galivelop-workflow» para gw-harvest
+- Answer: a
+- Answered: 2026-12-19
