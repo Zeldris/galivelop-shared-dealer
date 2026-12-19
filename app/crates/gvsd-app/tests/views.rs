@@ -645,6 +645,15 @@ fn at_the_minimum_width_a_long_path_wraps_and_does_not_overflow() {
             height("e/74/a.txt")
         );
         assert!(shows(&runner, &strings::files_count(2)));
+        // The Pieza says the same path inside its details: it wraps and does not overflow either.
+        let piece = runner.find_many(|node, element| {
+            Label::try_downcast(element)
+                .filter(|label| label.text != path.as_str() && label.text.contains(&path))
+                .map(|_| node.layout().area)
+        });
+        assert_eq!(piece.len(), 1, "{name}: {piece:?}");
+        assert!(piece[0].max_x() <= size.0 + 0.5, "{name}: {:?}", piece[0]);
+        assert!(piece[0].height() > height("e/74/a.txt") * 1.5, "{name}");
     }
 }
 
@@ -846,6 +855,54 @@ fn each_action_launches_its_order() {
         Some((strings::REPLY_FIELD, "On it")),
         strings::ACT_REPLY,
         &format!("reply {dest} {ID} On it"),
+    );
+}
+
+#[test]
+fn withdraw_from_open_and_waiting_goes_to_the_cli() {
+    let origin = "acme/galivelop-grun";
+    for status in ["open", "waiting"] {
+        act(
+            &format!("withdraw-{status}"),
+            status,
+            origin,
+            None,
+            strings::ACT_WITHDRAW,
+            &format!("withdraw {origin} {ID} None"),
+        );
+    }
+}
+
+#[test]
+fn withdraw_a_notice_goes_to_the_cli() {
+    let origin = "acme/galivelop-grun";
+    let mut show = fixture("show.json");
+    show["channel"] = Value::String("notice".into());
+    show["status"] = Value::String("open".into());
+    show.as_object_mut().expect("object").remove("request_type");
+    let (_place, fake, mut runner) =
+        detail_of("withdraw-notice", show, origin, Vec::new(), (1280., 800.));
+    assert!(shows(&runner, strings::ACT_WITHDRAW));
+    assert!(!shows(&runner, strings::ACT_REPLY));
+    click(&mut runner, strings::ACT_WITHDRAW);
+    wait_confirm_delay(&mut runner);
+    click(&mut runner, strings::CONFIRM);
+    wait_call(&mut runner, &fake, &format!("withdraw {origin} {ID} None"));
+}
+
+#[test]
+fn reply_does_nothing_with_an_empty_or_blank_text() {
+    let (_place, fake, mut runner) = detail_as("reply-empty", "seen", "acme/gart", Vec::new());
+    click(&mut runner, strings::ACT_REPLY);
+    click(&mut runner, strings::REPLY_FIELD);
+    runner.write_text("   ");
+    runner.sync_and_update();
+    click(&mut runner, strings::ACT_REPLY);
+    runner.poll(Duration::from_millis(5), Duration::from_millis(300));
+    assert!(
+        !fake.calls().iter().any(|call| call.starts_with("reply")),
+        "{:?}",
+        fake.calls()
     );
 }
 
@@ -1475,7 +1532,24 @@ mod portal_theme {
             assert!(started.elapsed() < Duration::from_secs(30), "no answer");
             std::thread::sleep(Duration::from_millis(10));
         }
-        println!("portal: {:?}", portal.latest());
+        let answer = portal.latest();
+        println!("portal: {answer:?}");
+        // With `GVSD_REAL_PORTAL=1` (a session with a portal) a «no preference» is a broken read, not an answer.
+        let required = std::env::var_os("GVSD_REAL_PORTAL").is_some();
+        assert!(real_answer_is_fine(answer, required), "{answer:?}");
+    }
+
+    /// Whether the answer of the real portal is acceptable: any, unless the portal is required to have a preference.
+    fn real_answer_is_fine(answer: Option<ColorScheme>, required: bool) -> bool {
+        !required || matches!(answer, Some(ColorScheme::Light | ColorScheme::Dark))
+    }
+
+    #[test]
+    fn a_required_portal_does_not_pass_with_no_preference() {
+        assert!(!real_answer_is_fine(Some(ColorScheme::NoPreference), true));
+        assert!(!real_answer_is_fine(None, true));
+        assert!(real_answer_is_fine(Some(ColorScheme::Dark), true));
+        assert!(real_answer_is_fine(Some(ColorScheme::NoPreference), false));
     }
 }
 
@@ -1638,6 +1712,31 @@ fn the_detail_of_a_change_shows_contract_draft_and_consumers_in_both_themes() {
 }
 
 #[test]
+fn the_last_of_twenty_consumers_is_reached_by_scrolling_the_detail() {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    let (_place, mut runner) = open_detail(
+        "change-scroll",
+        change_with_consumers(20),
+        size,
+        PreferredTheme::Dark,
+    );
+    let last = "acme/consumer-19 · ✗ objected";
+    assert!(
+        top(&runner, last) > size.1,
+        "it starts below the window: {}",
+        top(&runner, last)
+    );
+    runner.scroll((640., 400.), (0., -100_000.));
+    runner.sync_and_update();
+    assert!(
+        top(&runner, last) < size.1,
+        "it is in the window after scrolling: {}",
+        top(&runner, last)
+    );
+}
+
+#[test]
 fn a_published_and_adapted_change_shows_the_publication_the_closure_and_each_adaptation() {
     let mut show = fixture("change-show-adapted-commit-dropped.json");
     show["closed"] =
@@ -1765,6 +1864,28 @@ fn a_state_that_cannot_be_saved_says_so_also_in_the_buzon_it_leaves_for() {
     assert!(
         shows_part(&runner, &strings::not_remembered("")[..12]),
         "the Buzón shows why the Repo was not remembered"
+    );
+}
+
+#[test]
+fn a_theme_that_cannot_be_saved_does_not_say_the_repo_was_not_remembered() {
+    let place = Place::new("save-error-theme");
+    let blocker = place.0.join("blocker");
+    std::fs::write(&blocker, "x").expect("a file");
+    let app = gvsd_app::app(
+        Client::Ready(Arc::new(Fake::default())),
+        Some(StateFile::new(blocker.join("state.json"))),
+    );
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    wait_for(&mut runner, "acme/gart");
+    click(&mut runner, strings::TAB_SETTINGS);
+    click(&mut runner, strings::THEME_DARK);
+    assert!(shows_part(&runner, &strings::not_remembered("")[..12]));
+    assert!(
+        !shows_part(&runner, "recordar el Repo"),
+        "the theme is not a Repo"
     );
 }
 

@@ -25,24 +25,26 @@ Fuera: los leves de `views.rs` que piden el `gvsd` real o rutas temporales de ot
 
 ## Acceptance
 
-- [ ] (1 a 5 hechos; 6 a 10 en otro encargo) Cada uno de los diez, arreglado con su test (en rojo sin el arreglo) o, si no aplica, con el porqué en el Change log.
-- [ ] Sus entradas, fuera de `docs/records/pending.md`.
-- [ ] Check completo en verde.
+- [x] Cada uno de los diez, arreglado con su test (en rojo sin el arreglo) o, si no aplica, con el porqué en el Change log.
+- [x] Sus entradas, fuera de `docs/records/pending.md`.
+- [x] Check completo en verde.
 
 ## Files
 
 `app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/model.rs`, `app/crates/gvsd-app/src/strings.rs`,
-`app/crates/gvsd-app/src/layout.rs`, `app/crates/gvsd-app/src/lib.rs`, `app/crates/gvsd-app/tests/views.rs`, `docs/records/pending.md`,
+`app/crates/gvsd-app/src/layout.rs`, `app/crates/gvsd-client/src/contract.rs`, `app/crates/gvsd-app/src/lib.rs`, `app/crates/gvsd-app/tests/views.rs`, `docs/records/pending.md`,
 `docs/tasks/CTR-4.md`, `docs/handoff.md`
 
 ## Change log
 
 - 2026-12-19: creada por la retro de la v0.6 (R1, Q-119: los diez leves).
 - 2026-12-19: leves 1 a 5. (1) `SaveNotice` (`lib.rs`, bajo la barra, en todas las vistas) sustituye al aviso de Repos y Ajustes. (2) `channel_values` no tenía `change`: añadido y test; las listas siguen a mano porque `wire_enum!` (`gvsd-client/contract.rs`, fuera de Files) no expone sus variantes: un test con `match` exhaustivo avisa si el contrato crece. (3) Tests de «sin actualizar» en Repos, Mensajes y Detalle y de error en Mensajes y Detalle; el error en Repos no aplica: un `repo list` roto abre Preparación. (4) `Bar` ilumina `Model::back()`. (5) La respuesta de la acción entra en el scroll del Detalle.
+- 2026-12-19: leves 6 a 10 y cierre del 2. (2) `wire_enum!` expone `VALUES` (los textos de las variantes) y `channel_values`/`status_values` salen de él; el test centinela se sustituye por uno del contrato (`VALUES` sin `Other`) y otro de los filtros. (6) Tests de Retirar desde `open`, `waiting` y de un Aviso, y de Responder con texto vacío o en blanco (de cobertura: el código ya era correcto). (7) La prueba del portal real exige Claro u Oscuro con `GVSD_REAL_PORTAL` (sesión con portal); sin ella pasa como antes, porque un portal ausente es legítimo; el filtro tiene su test. (8) `not_remembered` dice «lo elegido (Repo o tema)». (9) El test mide también la ruta dentro de los detalles de la Pieza. (10) Test que desplaza el Detalle de 20 Consumidores hasta el último (de cobertura).
 
 ## Verification
 
 - Leves 1 a 5: tests nuevos en `tests/views.rs` y `views.rs`; sin los cambios de `src/`, fallan los de 1, 4 y 5 (comprobado con stash; el de 2 es evidente, falta `change`; el de 3 es de cobertura y pasa también sin cambios).
+- Leves 6 a 10: sin los cambios de `src/` (stash de `gvsd-app/src` y `gvsd-client/src`) solo falla el test del 8; los de 2 (no compila sin `VALUES`), 6, 7, 9 y 10 son de cobertura o prueban código del propio test.
 - fmt, clippy y test de Rust en verde.
 
 Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.
