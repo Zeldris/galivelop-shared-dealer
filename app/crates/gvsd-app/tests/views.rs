@@ -1535,7 +1535,7 @@ mod portal_theme {
         let answer = portal.latest();
         println!("portal: {answer:?}");
         // With `GVSD_REAL_PORTAL=1` (a session with a portal) a «no preference» is a broken read, not an answer.
-        let required = std::env::var_os("GVSD_REAL_PORTAL").is_some();
+        let required = std::env::var("GVSD_REAL_PORTAL").as_deref() == Ok("1");
         assert!(real_answer_is_fine(answer, required), "{answer:?}");
     }
 
