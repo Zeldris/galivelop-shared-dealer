@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "not_allowed",
+    "message": "agree on C-000001 is not allowed (wrong_repo): acme/galivelop-runtime cannot agree it: it is not a consumer of this contract change",
+    "reason": "wrong_repo"
+  }
+}

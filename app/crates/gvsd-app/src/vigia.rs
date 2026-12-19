@@ -125,7 +125,7 @@ fn notification(news: &[&InboxItem]) -> Option<Notification> {
     let mut lines: Vec<String> = news
         .iter()
         .take(MAX_LINES)
-        .map(|item| strings::notification_line(&item.from, &item.title))
+        .map(|item| strings::notification_line(&item.channel, &item.from, &item.title))
         .collect();
     if news.len() > MAX_LINES {
         lines.push(strings::notification_more(news.len() - MAX_LINES));
@@ -203,13 +203,29 @@ mod tests {
         );
         let note = first.notification.expect("notification");
         assert_eq!(note.title, "Novedad en el Buzón");
-        assert_eq!(note.body, "origen-M1: titulo M1");
+        assert_eq!(note.body, "Petición de origen-M1: titulo M1");
         assert_eq!(first.notified.0["a"]["M1"].action, "decide");
     }
 
     #[test]
+    fn the_notification_names_the_canal() {
+        for (channel, name) in [
+            (Channel::Request, "Petición"),
+            (Channel::Notice, "Aviso"),
+            (Channel::Announcement, "Anuncio"),
+            (Channel::Change, "Cambio de contrato"),
+        ] {
+            let mut change = item("M1", PendingAction::Ack, "t1");
+            change.channel = channel;
+            let first = round(&[inbox("a", vec![change])], &Notified::default());
+            let body = first.notification.expect("notification").body;
+            assert_eq!(body, format!("{name} de origen-M1: titulo M1"));
+        }
+    }
+
+    #[test]
     fn a_change_from_the_other_side_is_notified() {
-        let line = ["origen-M1: titulo M1"];
+        let line = ["Petición de origen-M1: titulo M1"];
         // The Origin replies in the thread of a Petición to this Repo.
         assert_eq!(
             after(
@@ -225,7 +241,7 @@ mod tests {
         delivered.to = "destino".to_string();
         let mut replied = by(delivered.clone(), Some("destino"));
         replied.updated = "t3".to_string();
-        assert_eq!(after(delivered, replied), ["yo: titulo M1"]);
+        assert_eq!(after(delivered, replied), ["Petición de yo: titulo M1"]);
         // A CLI without `last_by`: a change that is not one of the moves of the Destination is news.
         assert_eq!(
             after(
@@ -306,7 +322,7 @@ mod tests {
             &[inbox("a", vec![item("M1", PendingAction::Decide, "t3")])],
             &acked.notified,
         );
-        assert_eq!(lines(&replied), ["origen-M1: titulo M1"]);
+        assert_eq!(lines(&replied), ["Petición de origen-M1: titulo M1"]);
     }
 
     #[test]
@@ -329,9 +345,9 @@ mod tests {
         assert_eq!(
             lines(&first),
             [
-                "origen-M1: titulo M1",
-                "origen-M2: titulo M2",
-                "origen-M3: titulo M3",
+                "Petición de origen-M1: titulo M1",
+                "Petición de origen-M2: titulo M2",
+                "Petición de origen-M3: titulo M3",
                 "y 2 más"
             ]
         );
@@ -383,7 +399,10 @@ mod tests {
         let first = round(&inboxes, &Notified::default());
         assert_eq!(
             lines(&first),
-            ["origen-M9: titulo M9", "origen-M1: titulo M1"]
+            [
+                "Petición de origen-M9: titulo M9",
+                "Petición de origen-M1: titulo M1"
+            ]
         );
         assert_eq!(
             Notified::from_json(&first.notified.to_json()),

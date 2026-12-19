@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.2 -->
+<!-- galivelop-workflow v0.11.0 -->
 # gw-opt-tokens — notas del proyecto
 
 Las lee la skill `gw-opt-tokens` antes de proponer nada, y se actualizan cuando la persona aprueba un cambio. El flujo
@@ -42,10 +42,16 @@ las crea una vez; desde entonces son del proyecto.
   siguiente); se usa `tools/shot.sh` (arriba).
 - Tramos solapados de un mismo documento (`docs/design/h5-app.md` 4 veces, 126k; ficha de marca del ADE 3, 90k):
   leer por secciones de una vez (regla de `AGENTS.md`).
+- Encargos grandes a `gw-worker`: `CTR-3 A` hizo 122 llamadas con 94k de media (11,4 M, casi tanto como la sesión
+  principal); se parten según `.claude/gw/gw-orchestrate-dealer.md` (retro v0.6, G1).
+- Sondear un proceso en segundo plano con `tail` y `ps` en bucle: 108k arrastrados en `CTR-3`. Se lanza en segundo
+  plano y se espera su notificación, o `Monitor` con una condición (retro v0.6, G3).
 
 ## Ajustes en vigor
 
 - Ventana de compactación automática: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` en `.claude/settings.json`.
+- La implementación de un diseño cerrado se orquesta con la sesión en `sonnet medium`; opus, solo para el diseño o
+  una causa no evidente (`gw-selector`; retro v0.6, G2, desde la v0.7).
 
 ## Referencias medidas
 
@@ -65,3 +71,6 @@ las crea una vez; desde entonces son del proyecto.
 - 2026-12-07, sesión `d8ec08e1` desde `216f115` (H5, app y marca): principal sonnet 141 llamadas, contexto medio 105k
   (suelo 65k, techo 135k de media; 165k en el primer tramo), 1 compactación, 14,9 M de entrada (98 % caché).
   Subagentes: 5 (2 `gw-worker` y 1 Explore sonnet; 1 `gw-reviewer` y 1 general opus), 101 llamadas, 5,2 M.
+- 2026-12-19, sesión `ab5c1002` desde `371c88f` (v0.6, solo `CTR-3` y el cierre): principal opus 116 llamadas,
+  contexto medio 114k (suelo 68k, techo 145k de media; 166k en el primer tramo), 1 compactación, 13,3 M de entrada.
+  Subagentes: 11 sonnet (5 `gw-worker`, 5 `gw-reviewer`, 1 general), 312 llamadas, 20,5 M.

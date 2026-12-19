@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.message/1",
-  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios.",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected.",
   "type": "object",
   "required": [
     "kind",
@@ -29,7 +29,8 @@
       "enum": [
         "request",
         "notice",
-        "announcement"
+        "announcement",
+        "change"
       ]
     },
     "request_type": {
@@ -143,6 +144,9 @@
           },
           "text": {
             "$ref": "#/$defs/text"
+          },
+          "objection": {
+            "$ref": "#/$defs/repo"
           }
         }
       }
@@ -174,7 +178,11 @@
               "withdraw",
               "reply",
               "wait",
-              "return"
+              "return",
+              "agree",
+              "object",
+              "publish",
+              "adapt"
             ]
           },
           "at": {
@@ -262,6 +270,181 @@
           }
         }
       }
+    },
+    "contract": {
+      "type": "object",
+      "properties": {
+        "current": {
+          "$ref": "#/$defs/contractId"
+        },
+        "next": {
+          "$ref": "#/$defs/contractId"
+        },
+        "breaking": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "current",
+        "next",
+        "breaking"
+      ],
+      "additionalProperties": false
+    },
+    "draft": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "$ref": "#/$defs/commit"
+        },
+        "schema": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "commit",
+        "schema"
+      ],
+      "additionalProperties": false
+    },
+    "published": {
+      "type": "object",
+      "required": [
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "$ref": "#/$defs/commit"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "at": {
+          "$ref": "#/$defs/instant"
+        },
+        "without": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repo"
+          }
+        },
+        "despite": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repo"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "if": {
+        "required": [
+          "commit"
+        ]
+      },
+      "then": {
+        "properties": {
+          "version": false
+        }
+      },
+      "else": {
+        "required": [
+          "version"
+        ]
+      }
+    },
+    "consumers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "repo",
+          "response"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "$ref": "#/$defs/repo"
+          },
+          "response": {
+            "enum": [
+              "pending",
+              "seen",
+              "agreed",
+              "objected"
+            ]
+          },
+          "reason": {
+            "$ref": "#/$defs/text"
+          },
+          "answered": {
+            "type": "boolean"
+          },
+          "adapted": {
+            "type": "object",
+            "required": [
+              "at"
+            ],
+            "minProperties": 2,
+            "maxProperties": 2,
+            "additionalProperties": false,
+            "properties": {
+              "commit": {
+                "$ref": "#/$defs/commit"
+              },
+              "version": {
+                "$ref": "#/$defs/version"
+              },
+              "dropped": {
+                "const": true
+              },
+              "at": {
+                "$ref": "#/$defs/instant"
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "response": {
+              "const": "objected"
+            }
+          },
+          "required": [
+            "response"
+          ]
+        },
+        "then": {
+          "required": [
+            "reason",
+            "answered"
+          ]
+        },
+        "else": {
+          "properties": {
+            "answered": false
+          }
+        }
+      }
+    },
+    "closed": {
+      "type": "object",
+      "required": [
+        "at",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/instant"
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        }
+      }
     }
   },
   "additionalProperties": false,
@@ -286,9 +469,66 @@
         }
       },
       "else": {
+        "if": {
+          "properties": {
+            "channel": {
+              "const": "change"
+            }
+          },
+          "required": [
+            "channel"
+          ]
+        },
+        "else": {
+          "required": [
+            "to"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "change"
+          }
+        },
         "required": [
-          "to"
+          "channel"
         ]
+      },
+      "then": {
+        "required": [
+          "contract",
+          "draft",
+          "consumers"
+        ],
+        "properties": {
+          "to": false,
+          "request_type": false,
+          "version": false,
+          "wait": false,
+          "delivery": false,
+          "pieces": false,
+          "files": false,
+          "returns": false
+        }
+      },
+      "else": {
+        "properties": {
+          "contract": false,
+          "draft": false,
+          "published": false,
+          "consumers": false,
+          "closed": false,
+          "replies": {
+            "items": {
+              "properties": {
+                "objection": false
+              }
+            }
+          }
+        }
       }
     }
   ],
@@ -311,7 +551,7 @@
     },
     "short": {
       "type": "string",
-      "pattern": "^[PAN]-[0-9a-z]{6}$"
+      "pattern": "^[PANC]-[0-9a-z]{6}$"
     },
     "pieces": {
       "type": "array",
@@ -405,6 +645,19 @@
           ]
         }
       }
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$"
+    },
+    "contractId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_.]*/(0|[1-9][0-9]*)$",
+      "maxLength": 200
     }
   }
 }

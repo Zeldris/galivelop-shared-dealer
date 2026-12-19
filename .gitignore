@@ -10,7 +10,6 @@
 __pycache__/
 .claude/worktrees/
 # python
-__pycache__/
 *.py[cod]
 .venv/
 venv/

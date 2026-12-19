@@ -33,6 +33,7 @@ struct Fake {
     fail: Vec<&'static str>,
     show: Option<Value>,
     list: Option<Value>,
+    inbox: Option<Value>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -51,6 +52,7 @@ impl Fake {
         }
         let mut value = match (call, &self.show) {
             ("show", Some(show)) => show.clone(),
+            ("inbox", _) => self.inbox.clone().unwrap_or_else(|| fixture(name)),
             ("list", _) => self.list.clone().unwrap_or_else(|| fixture(name)),
             _ => fixture(name),
         };
@@ -115,6 +117,20 @@ impl Gvsd for Fake {
             "reply",
             format!("reply {repo} {id} {text}"),
             "write-reply.json",
+        )
+    }
+    fn agree(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "agree",
+            format!("agree {repo} {id} {reason:?}"),
+            "write-ack.json",
+        )
+    }
+    fn object(&self, repo: &str, id: &str, reason: &str) -> Result<WriteAnswer, CallError> {
+        self.answer(
+            "object",
+            format!("object {repo} {id} {reason}"),
+            "write-ack.json",
         )
     }
     fn init(&self, data: &str, create: bool) -> Result<gvsd_client::contract::Init, CallError> {
@@ -1466,4 +1482,242 @@ fn ajustes_turns_the_vigia_off_and_sets_its_frequency() {
     let saved =
         std::fs::read_to_string(place.0.join("gvsd-app").join("vigia.json")).expect("saved");
     assert_eq!(saved, "{\"enabled\": false, \"minutes\": 6}\n");
+}
+
+/// The detail of a change of contract `acme/gworld` has to decide on: its Buzón item and its message.
+fn on_a_change_to_decide() -> (Place, Arc<Fake>, TestingRunner) {
+    let place = Place::new("change-decide");
+    place.remember("acme/gworld");
+    let inbox = fixture("change-inbox-consumer-decide.json");
+    let mut show = fixture("change-show-seen.json");
+    show["id"] = inbox["items"][0]["id"].clone();
+    show["short"] = inbox["items"][0]["short"].clone();
+    let fake = Arc::new(Fake {
+        inbox: Some(inbox),
+        show: Some(show),
+        ..Fake::default()
+    });
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Lock 2");
+    click(&mut runner, &strings::open_message("C-000001"));
+    wait_for(&mut runner, strings::ACT_AGREE);
+    (place, fake, runner)
+}
+
+#[test]
+fn a_change_to_decide_offers_agree_and_object_and_an_empty_objection_says_why() {
+    let (_place, fake, mut runner) = on_a_change_to_decide();
+    assert!(shows(&runner, strings::ACT_OBJECT));
+    click(&mut runner, strings::ACT_OBJECT);
+    wait_for(
+        &mut runner,
+        &marked(MARK_ERROR, strings::OBJECTION_NEEDS_REASON),
+    );
+    assert!(
+        !fake.calls().iter().any(|call| call.starts_with("object")),
+        "no call without a motivo: {:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn agree_goes_to_the_cli_without_a_motivo() {
+    let (_place, fake, mut runner) = on_a_change_to_decide();
+    click(&mut runner, strings::ACT_AGREE);
+    let started = Instant::now();
+    while !fake.calls().iter().any(|call| call.starts_with("agree")) {
+        assert!(started.elapsed() < Duration::from_secs(10), "no agree call");
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    assert!(
+        fake.calls()
+            .contains(&"agree acme/gworld 00000000000000000000000001 None".to_owned()),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+/// `change-show.json` with `count` Consumers: the two of the fixture first, then pending, seen, agreed and objected
+/// ones in turn, the last of them with a long motivo.
+fn change_with_consumers(count: usize) -> Value {
+    let mut show = fixture("change-show.json");
+    let consumers = show["consumers"].as_array_mut().expect("consumers");
+    if count == 1 {
+        // The one that objected, the richest.
+        consumers.remove(0);
+    }
+    consumers.truncate(2.min(count));
+    for n in consumers.len()..count {
+        let repo = format!("acme/consumer-{n:02}");
+        consumers.push(match n % 4 {
+            0 => serde_json::json!({"repo": repo, "response": "pending"}),
+            1 => serde_json::json!({"repo": repo, "response": "seen"}),
+            2 => serde_json::json!({"repo": repo, "response": "agreed", "reason": "fine"}),
+            _ => serde_json::json!({
+                "repo": repo,
+                "response": "objected",
+                "reason": "needs the old field ".repeat(12),
+                "answered": false,
+            }),
+        });
+    }
+    show
+}
+
+/// Every label of the window ends inside it.
+fn nothing_overflows(runner: &TestingRunner, width: f32, name: &str) {
+    let wide = runner.find_many(|node, element| {
+        Label::try_downcast(element)
+            .filter(|_| node.layout().area.max_x() > width + 0.5)
+            .map(|label| (label.text.to_string(), node.layout().area.max_x()))
+    });
+    assert!(wide.is_empty(), "{name}: wider than {width}: {wide:?}");
+}
+
+#[test]
+fn the_detail_of_a_change_shows_contract_draft_and_consumers_in_both_themes() {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    for count in [1, 20] {
+        for (theme_name, theme) in WINDOWS {
+            let name = format!("{count} consumers, {theme_name}");
+            let (_place, runner) = open_detail(
+                &format!("change-{count}-{theme_name}"),
+                change_with_consumers(count),
+                size,
+                theme,
+            );
+            let text = |text: &str| assert!(shows(&runner, text), "{name}: {text:?}");
+            text(strings::CONTRACT);
+            text(&strings::contract_change(
+                "grun.lock/1",
+                "grun.lock/2",
+                true,
+            ));
+            text(&strings::draft(
+                "0000000000000000000000000000000000000000",
+                "schemas/grun.lock.2.json",
+            ));
+            text(strings::CONSUMERS);
+            text("acme/gworld · ✗ objected");
+            text(&strings::consumer_reason("worlds reads pid on Windows"));
+            text(strings::objection_answered(true));
+            if count == 20 {
+                text("acme/gvoice · ✓ agreed");
+                text("acme/consumer-19 · ✗ objected");
+                text("acme/consumer-16 · ○ pending");
+                text("acme/consumer-17 · ◐ seen");
+            }
+            // The order: cuerpo, Contrato, Consumidores, Hilo.
+            let order = [
+                strings::BODY,
+                strings::CONTRACT,
+                strings::CONSUMERS,
+                strings::THREAD,
+            ]
+            .map(|section| top(&runner, section));
+            assert!(
+                order.windows(2).all(|pair| pair[0] < pair[1]),
+                "{name}: {order:?}"
+            );
+            nothing_overflows(&runner, size.0, &name);
+        }
+    }
+}
+
+#[test]
+fn a_published_and_adapted_change_shows_the_publication_the_closure_and_each_adaptation() {
+    let mut show = fixture("change-show-adapted-commit-dropped.json");
+    show["closed"] =
+        serde_json::json!({"at": "2000-01-02T00:00:00.000Z", "reason": "done by hand"});
+    for (name, theme) in WINDOWS {
+        let (_place, runner) = open_detail(
+            &format!("change-adapted-{name}"),
+            show.clone(),
+            min_size(),
+            theme,
+        );
+        let text = |text: &str| assert!(shows(&runner, text), "{name}: {text:?}");
+        text(&strings::published(
+            None,
+            Some("0.5.0"),
+            "2000-01-01T00:00:00.000Z",
+        ));
+        text(&strings::published_without(&[
+            "acme/gart".to_owned(),
+            "acme/gworld".to_owned(),
+        ]));
+        text(&strings::published_despite(&["acme/gvoice".to_owned()]));
+        text(&strings::published_reason("it has to go"));
+        text(&strings::closed("2000-01-02T00:00:00.000Z", "done by hand"));
+        text("acme/gart · ○ pending");
+        text("acme/gworld · ◐ seen");
+        text(strings::objection_answered(true));
+        text(&strings::adapted(
+            Some("0000000000000000000000000000000000000000"),
+            None,
+            false,
+            "2000-01-01T00:00:00.000Z",
+        ));
+        text(&strings::adapted(
+            None,
+            None,
+            true,
+            "2000-01-01T00:00:00.000Z",
+        ));
+        nothing_overflows(&runner, min_size().0, name);
+    }
+}
+
+#[test]
+fn an_unknown_response_of_a_consumer_shows_as_it_came() {
+    let mut show = fixture("change-show.json");
+    show["consumers"][0]["response"] = Value::String("vetoed".to_owned());
+    let (_place, runner) = open_detail("change-unknown", show, (1280., 800.), PreferredTheme::Dark);
+    assert!(shows(&runner, "acme/gvoice · · vetoed"));
+}
+
+#[test]
+fn agree_ignores_a_motivo_already_typed_in_the_objection_field() {
+    let (_place, fake, mut runner) = on_a_change_to_decide();
+    click(&mut runner, strings::OBJECTION_FIELD);
+    runner.write_text("not this way");
+    runner.sync_and_update();
+    click(&mut runner, strings::ACT_AGREE);
+    let started = Instant::now();
+    while !fake.calls().iter().any(|call| call.starts_with("agree")) {
+        assert!(started.elapsed() < Duration::from_secs(10), "no agree call");
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    let agrees: Vec<String> = fake
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("agree"))
+        .collect();
+    assert_eq!(
+        agrees,
+        vec!["agree acme/gworld 00000000000000000000000001 None".to_owned()]
+    );
+}
+
+/// The minimum size of the window.
+fn min_size() -> (f32, f32) {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    (width as f32, height as f32)
+}
+
+#[test]
+fn a_message_of_the_v0_5_shows_neither_contract_nor_consumers() {
+    for (name, theme) in WINDOWS {
+        let (_place, runner) = open_detail(
+            &format!("change-none-{name}"),
+            fixture("show.json"),
+            min_size(),
+            theme,
+        );
+        for section in [strings::CONTRACT, strings::CONSUMERS] {
+            assert!(!shows(&runner, section), "{name}: {section}");
+        }
+        assert!(shows(&runner, strings::THREAD) && shows(&runner, strings::EVENTS));
+    }
 }

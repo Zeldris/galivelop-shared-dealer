@@ -75,6 +75,18 @@ fondos de su tema.
 
 - «sin actualizar» (`stale`): ▲ en ámbar. Un error de la CLI: ✗ en `--peligro`, con su código y su motivo.
 
+### Respuesta de un Consumidor
+
+En el Detalle de un Cambio de contrato, icono y texto como los estados, con el valor de la CLI tal cual: `pending` ○
+`--tinta-2`, `seen` ◐ `--tinta-2`, `agreed` ✓ `--ok-texto`, `objected` ✗ `--peligro` (una Objeción es un rechazo, no un
+fallo, pero se lee igual). Un valor que la app no conoce sale como vino, con ·.
+
+## Notificaciones
+
+Una línea por mensaje nuevo: «<Canal> de <Origen>: <título>», con el Canal en español (Petición, Aviso, Anuncio, Cambio de
+contrato; uno desconocido, como lo escribe la CLI) y el Origen tal cual. Sin emoji ni exclamaciones; si hay más
+mensajes que líneas, la última dice «y N más».
+
 ## Sin rojo
 
 Como el ADE y GVTerm: el fallo, el rechazo y el peligro van en magenta `--peligro`, siempre con ✗.

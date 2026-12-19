@@ -12,12 +12,15 @@ import re
 import unittest
 from pathlib import Path
 
-from gvsd import ids, schemas
+from gvsd import git, ids, schemas
 from tests.test_cli_messages import MessagesTestCase
+from tests.test_change import GVOICE, GWORLD
+from tests.test_cli_publish import PublishTestCase
 from tests.test_fetch import commit_files
 
 FIXTURES = Path(__file__).resolve().parents[1] / "app" / "crates" / "gvsd-client" / "tests" / "fixtures"
 WRITE = "GVSD_WRITE_FIXTURES"
+CHANGE = "change-"  # the fixtures of the Canal `change` come from ChangeFixturesTest
 REGENERATE = f"{WRITE}=1 python3 -B -m unittest tests.test_app_fixtures"
 # Read on import: the tests of the data repo replace the environment while they run.
 WRITING = os.environ.get(WRITE) == "1"
@@ -52,7 +55,7 @@ class Normalizer:
             self.ulid(found)
         for real, marker in self.ulids.items():
             text = text.replace(real, marker)
-            text = re.sub(rf"\b([PAN])-{real[-6:].lower()}\b", rf"\1-{marker[-6:].lower()}", text)
+            text = re.sub(rf"\b([PANC])-{real[-6:].lower()}\b", rf"\1-{marker[-6:].lower()}", text)
         text = INSTANT.sub(FIXED_INSTANT, text)
         text = SHA.sub(FIXED_SHA, text)
         return text.replace(self.root, "<root>")
@@ -135,11 +138,11 @@ class AppFixturesTest(MessagesTestCase):
         if WRITING:
             FIXTURES.mkdir(parents=True, exist_ok=True)
             for stale in FIXTURES.glob("*.json"):
-                if stale.name not in self.produced:
+                if stale.name not in self.produced and not stale.name.startswith(CHANGE):
                     stale.unlink()
             for name, text in self.produced.items():
                 (FIXTURES / name).write_text(text, encoding="utf-8")
-        stored = {path.name for path in FIXTURES.glob("*.json")}
+        stored = {path.name for path in FIXTURES.glob("*.json") if not path.name.startswith(CHANGE)}
         self.assertEqual(stored, set(self.produced), f"the fixtures in {FIXTURES} differ from the scenario; "
                                                      f"regenerate them with: {REGENERATE}")
         for name, text in sorted(self.produced.items()):
@@ -157,6 +160,122 @@ class AppFixturesTest(MessagesTestCase):
         self.assertEqual(json.loads(first), {"message": "0" * 25 + "1", "short": "P-000001", "at": FIXED_INSTANT,
                                              "commit": FIXED_SHA, "path": "<root>/data"})
         self.assertEqual(json.loads(again), {"id": "0" * 25 + "1"})
+
+
+class ChangeFixturesTest(PublishTestCase):
+    """Las fixtures `change-*` (Canal «Cambio de contrato», v0.6): un cambio con dos Consumidores, una Conformidad, una
+    Objeción contestada, publicado y adaptado por uno. Mismo patrón y misma orden de regenerar que `AppFixturesTest`."""
+
+    def setUp(self):
+        super().setUp()
+        self.produced = {}
+        self.normalize = Normalizer(self.root)
+
+    def fixture(self, name, document, kind=None):
+        if kind:
+            self.assertEqual(schemas.validate(document), [], document)
+        text = self.normalize(document)
+        if kind:
+            self.assertEqual(schemas.validate(json.loads(text)), [], text)
+        self.produced[f"{CHANGE}{name}.json"] = text
+
+    def scenario(self):
+        write = lambda *args, **kwargs: self.succeeds(*args, *VIA, **kwargs)  # noqa: E731
+        sent = self.change()
+        short = sent["short"]
+        self.fixture("write-change", sent)
+        self.fixture("inbox-consumer-ack", write("inbox", "--repo", "gworld"), "gvsd.inbox/1")
+        write("ack", short, "--repo", "gworld")
+        write("ack", short, "--repo", "gvoice")
+        self.fixture("inbox-consumer-decide", write("inbox", "--repo", "gworld"), "gvsd.inbox/1")
+        self.fixture("write-agree", write("agree", short, "--repo", "gvoice", "--person", "--reason", "fine"))
+        self.fixture("write-object", write("object", short, "--repo", "gworld", "--person", "--reason",
+                                           "worlds reads pid on Windows"))
+        self.fixture("inbox-owner-answer", write("inbox", "--repo", "owner"), "gvsd.inbox/1")
+        write("reply", short, "--objection", "gworld", "pid stays", "--repo", "owner")
+        self.fixture("show", write("show", short), "gvsd.message/1")
+        write("agree", short, "--repo", "gworld", "--person")
+        self.fixture("inbox-owner-publish", write("inbox", "--repo", "owner"), "gvsd.inbox/1")
+        write("publish", short, "--commit", self.draft, "--repo", "owner", cwd=self.code)
+        self.fixture("inbox-consumer-adapt", write("inbox", "--repo", "gvoice"), "gvsd.inbox/1")
+        self.fixture("show-published", write("show", short), "gvsd.message/1")
+        # `--version` sin Anuncio solo avisa por stderr: se llama sin `succeeds`.
+        code, out, err = self.run_cli("adapt", short, "--repo", "gvoice", "--version", "1.0", "--json", *VIA,
+                                      cwd=self.code)
+        self.assertEqual(code, 0, out)
+        self.assertIn("has not announced version 1.0", err)
+        self.fixture("write-adapt", json.loads(out))
+        self.fixture("show-adapted", write("show", short), "gvsd.message/1")
+        code, out, err = self.run_cli("agree", short, "--person", "--repo", "owner", "--json", *VIA)
+        self.assertEqual((code, err), (1, ""), out)
+        error = json.loads(out)
+        self.assertEqual((error["error"]["code"], error["error"].get("reason")), ("not_allowed", "wrong_repo"), out)
+        self.fixture("error-agree", error)
+        self.other_scenarios()
+
+    def other_scenarios(self):
+        """Lo que el cambio de arriba no cubre: publicado con `--version`, `--without` y `--despite-objections`,
+        adaptado con `--commit` y con `--dropped`, un Consumidor que solo vio el cambio, y un cambio cerrado.
+
+        Va al final: sus ULIDs reciben los últimos marcadores y las fixtures de arriba no cambian.
+        """
+        write = lambda *args, **kwargs: self.succeeds(*args, *VIA, **kwargs)  # noqa: E731
+        ours = "schemas/grun.other.2.json"
+        draft = self.commit({ours: '{"$id": "grun.other/2"}'})
+        self.push()
+        for repo in (GWORLD, GVOICE):
+            self.declare(repo, "grun.other/1")
+        sent = self.succeeds(*self.args("--also", "gart", contract="grun.other/1", to="grun.other/2", commit=draft,
+                                        schema=ours), cwd=self.code)
+        short = sent["short"]
+        write("ack", short, "--repo", "gworld")  # solo lo ha visto
+        write("ack", short, "--repo", "gvoice")
+        write("object", short, "--repo", "gvoice", "--person", "--reason", "needs the old pid")
+        write("reply", short, "--objection", "gvoice", "pid stays", "--repo", "owner")
+        self.fixture("show-seen", write("show", short), "gvsd.message/1")
+        code, out, err = self.run_cli("publish", short, "--version", "0.5.0", "--without", "gart", "--without",
+                                      "gworld", "--despite-objections", "--reason", "it has to go", "--person",
+                                      "--repo", "owner", "--json", *VIA, cwd=self.code)
+        self.assertEqual(code, 0, out)
+        self.assertIn("has not announced version 0.5.0", err)
+        self.fixture("write-publish", json.loads(out))
+        self.tags_remote("gvoice")
+        mine = self.work("gvoice-code", "https://github.com/acme/gvoice")
+        for args in (("checkout", "-q", "-b", "main"), ("config", "user.name", "t"), ("config", "user.email", "t@x")):
+            git.run(*args, cwd=mine)
+        (mine / "a.txt").write_text("a", encoding="utf-8")
+        git.run("add", "-A", cwd=mine)
+        git.run("commit", "-q", "-m", "x", cwd=mine)
+        sha = git.run("rev-parse", "HEAD", cwd=mine).stdout.strip()
+        git.run("push", "-q", "origin", "main", cwd=mine)
+        self.fixture("write-adapt-commit", write("adapt", short, "--repo", "gvoice", "--commit", sha, cwd=mine))
+        self.succeeds("consumes", "remove", "grun.other/1", "--repo", "gworld")
+        self.fixture("write-adapt-dropped", write("adapt", short, "--repo", "gworld", "--dropped", cwd=self.code))
+        self.fixture("show-adapted-commit-dropped", write("show", short), "gvsd.message/1")
+        # gworld still declares grun.lock/1: a compatible change reaches it alone, and the Dueño closes it.
+        quiet = self.succeeds(*self.args(to=None, schema="lock.md"), cwd=self.code)
+        write("publish", quiet["short"], "--commit", self.draft, "--repo", "owner", cwd=self.code)
+        self.fixture("write-close", write("close", quiet["short"], "--repo", "owner", "--person", "--reason",
+                                          "not needed any more"))
+        self.fixture("show-closed", write("show", quiet["short"]), "gvsd.message/1")
+
+    def test_change_fixtures_match_what_the_cli_gives(self):
+        self.scenario()
+        if WRITING:
+            FIXTURES.mkdir(parents=True, exist_ok=True)
+            for stale in FIXTURES.glob(f"{CHANGE}*.json"):
+                if stale.name not in self.produced:
+                    stale.unlink()
+            for name, text in self.produced.items():
+                (FIXTURES / name).write_text(text, encoding="utf-8")
+        stored = {path.name for path in FIXTURES.glob(f"{CHANGE}*.json")}
+        self.assertEqual(stored, set(self.produced), f"the fixtures in {FIXTURES} differ from the scenario; "
+                                                     f"regenerate them with: {REGENERATE}")
+        for name, text in sorted(self.produced.items()):
+            with self.subTest(fixture=name):
+                self.assertEqual((FIXTURES / name).read_text(encoding="utf-8"), text,
+                                 f"{name} differs from what the CLI gives (a contract change?); review it and "
+                                 f"regenerate the fixtures with: {REGENERATE}")
 
 
 if __name__ == "__main__":

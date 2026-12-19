@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from gvsd import core
 
 NOT_ADMIN = "not_admin"
 NOT_PERMITTED = "not_permitted"
 NO_EMAIL = "no_email"
 
 _AT = "__at__"
+# Lo que hace un Consumidor en un Cambio de contrato, aunque sea también el Dueño.
+_CONSUMER_EVENTS = frozenset({"ack", "agree", "object", "adapt"})
 
 # El único patrón de correo: lo usan `valid`, `cli._git_email` y los esquemas gvsd.event/1 y gvsd.member/1 (un test
 # comprueba que coinciden). Sin espacios, sin `/ \\ : * ? " < > |` (el correo da nombre a un archivo de Windows) y en
@@ -154,6 +158,7 @@ def audit(documents: Iterable[Any], events: Iterable[Any]) -> List[Problem]:
     ordered = sorted((e for e in events if _usable(e)), key=lambda e: (e["at"], e["id"]))
     created = {e["message"]: e["data"] for e in ordered if e["event"] == "created"}
     origins = {e["message"]: e["repo"] for e in ordered if e["event"] == "created"}
+    changes = _Changes(ordered)
     for event in ordered:
         if event["at"] < timeline.since:
             continue
@@ -166,19 +171,62 @@ def audit(documents: Iterable[Any], events: Iterable[Any]) -> List[Problem]:
         if perms is None:
             problems.append(Problem(NOT_PERMITTED, f"{email} no era Miembro el {event['at']}", event=event["id"]))
             continue
-        reason = denied(perms, event, created.get(event["message"]), origins.get(event["message"]))
+        if event["message"] in changes.ids:
+            data, origin = changes.at(event)
+        else:
+            data, origin = created.get(event["message"]), origins.get(event["message"])
+        reason = denied(perms, event, data, origin)
         if reason:
             problems.append(Problem(NOT_PERMITTED, f"{email}: {reason}", event=event["id"]))
     return problems
 
 
+class _Changes:
+    """Los Cambios de contrato de `audit`: el Dueño y los Consumidores que el mensaje tenía en cada evento.
+
+    Salen del núcleo, no del evento `created` ni del `publish` en crudo: uno que no se aplica (un segundo `created`, un
+    `publish` de otro Repo) no decide quién puede escribir. Antes de la publicación cuentan los Consumidores del
+    `created`; desde ella, también los que añadió.
+    """
+
+    def __init__(self, ordered: Sequence[Mapping[str, Any]]) -> None:
+        self.ids = {e["message"] for e in ordered if e["event"] == "created" and e["data"].get("channel") == "change"}
+        events = [e for e in ordered if e["message"] in self.ids]
+        self._messages = core.compute(events).messages
+        self._first = core.compute([e for e in events if e["event"] != "publish"]).messages
+        self._published: Dict[str, Tuple[str, str]] = {}
+        for event in events:
+            message = self._messages.get(event["message"])
+            if message is not None and message.publication is not None and event["event"] == "publish" \
+                    and event["repo"] == message.origin and event["at"] == message.publication.at:
+                self._published.setdefault(message.id, (event["at"], event["id"]))
+
+    def at(self, event: Mapping[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """`(data, origin)` para `denied`; `(None, None)` si ningún `created` vale: el núcleo ya lo informa."""
+        message = self._messages.get(event["message"])
+        if message is None:
+            return None, None
+        published = self._published.get(message.id)
+        if published is not None and (event["at"], event["id"]) < published:
+            message = self._first.get(message.id, message)
+        return message_data(message), message.origin
+
+
+def message_data(message: core.Message) -> Dict[str, Any]:
+    """Lo que `denied` mira de un mensaje ya calculado: su Canal, su Destino y sus Consumidores."""
+    return {"channel": message.channel, "to": message.to, "consumers": [c.repo for c in message.consumers]}
+
+
 def can_see(perms: Permissions, channel: str, origin: str, to: Optional[str],
-            subscribers: Iterable[str] = ()) -> bool:
+            subscribers: Iterable[str] = (), consumers: Iterable[str] = ()) -> bool:
     """Si `perms` deja ver un mensaje (lectura filtrada de la CLI, `docs/design/h3-cli.md`, «Permisos»).
 
     Peticiones y Avisos: el que recibe en su Destino, o el que puede enviar del Origen a ese Destino. Anuncios: el
     que puede enviar desde el Repo origen o recibir en alguno de los Repos suscritos a él (`subscribers`).
+    Cambios de contrato: el que recibe en algún Consumidor (`consumers`) o puede enviar del Dueño a alguno.
     """
+    if channel == "change":
+        return any(perms.can_receive(repo) or perms.can_send(origin, repo) for repo in consumers)
     if channel == "announcement":
         return perms.can_send_from(origin) or any(perms.can_receive(repo) for repo in subscribers)
     return bool(to) and (perms.can_receive(to) or perms.can_send(origin, to))
@@ -199,9 +247,37 @@ def denied(perms: Permissions, event: Mapping[str, Any], data: Optional[Mapping[
         return None
     if data.get("channel") == "announcement":
         return None if perms.can_send_from(repo) else f"no puede enviar desde {repo}"
+    if data.get("channel") == "change":
+        return _denied_change(perms, event, data.get("consumers"), origin)
     destination = data.get("to")
     if not isinstance(destination, str):
         return None
     if repo == origin:
         return None if perms.can_send(repo, destination) else f"no puede enviar de {repo} a {destination}"
     return None if perms.can_receive(repo) else f"no puede recibir en {repo}"
+
+
+def _denied_change(perms: Permissions, event: Mapping[str, Any], consumers: Any, origin: str) -> Optional[str]:
+    """`denied` en un Cambio de contrato: el Dueño envía a todos los Consumidores; un Consumidor recibe en su Repo.
+
+    `consumers` son los que el mensaje tiene al escribir el evento; un `publish` cuenta también los que añade. Si el
+    Dueño es además Consumidor, sus acciones de Consumidor piden recibir, y una respuesta que no contesta una Objeción
+    vale con cualquiera de los dos papeles.
+    """
+    kind, repo = event["event"], event["repo"]
+    added = event["data"].get("consumers", []) if kind == "publish" else []
+    if not _is_names(consumers) or not _is_names(added):
+        return None  # el evento no vale y el núcleo ya lo informa
+    receives = repo in consumers and perms.can_receive(repo)
+    as_consumer = repo in consumers and (
+        kind in _CONSUMER_EVENTS or kind == "reply" and "objection" not in event["data"] and receives)
+    if repo == origin and not as_consumer:
+        missing = [name for name in dict.fromkeys([*consumers, *added]) if not perms.can_send(repo, name)]
+        return f"no puede enviar de {repo} a {', '.join(missing)}" if missing else None
+    if repo not in consumers:
+        return f"{repo} no es el Dueño ni un Consumidor del Cambio de contrato"
+    return None if receives else f"no puede recibir en {repo}"
+
+
+def _is_names(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(name, str) for name in value)

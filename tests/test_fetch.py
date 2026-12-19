@@ -33,6 +33,17 @@ def can_link():
     return True
 
 
+def knows_sha256():
+    with tempfile.TemporaryDirectory() as folder:
+        return git.run("init", "-q", "--bare", "--object-format=sha256", folder, check=False).returncode == 0
+
+
+def remove_tree(folder):
+    """Borra un repo, también con sus objetos de solo lectura en Windows."""
+    shutil.rmtree(folder, onerror=lambda function, path, _: (os.chmod(path, stat.S_IWRITE), function(path)))
+
+
+SHA256 = unittest.skipUnless(knows_sha256(), "el git de esta máquina no hace repos sha256")
 LINKS = unittest.skipUnless(can_link(), "esta máquina no deja crear enlaces simbólicos")
 
 
@@ -194,7 +205,25 @@ class BringTest(FetchTestCase):
             self.fetch(message)
             message.delivery = {"commit": "1" * 64}
             self.refuses("not_available", "cannot fetch", message, into="other")
-        self.assertEqual(inits, [[], ["--object-format=sha256"]])
+        self.assertEqual(inits[0], [])
+        self.assertEqual(inits[-1], ["--object-format=sha256"])
+
+    def test_the_default_hash_of_the_environment_does_not_decide(self):
+        message = self.delivered({"a": b"x"})
+        with mock.patch.dict(os.environ, GIT_DEFAULT_HASH="sha256"):
+            self.assertEqual(self.statuses(self.fetch(message)), {"in/a": "written"})
+
+    @SHA256
+    def test_a_sha256_remote(self):
+        remove_tree(self.code)
+        git.run("init", "-q", "--bare", "--object-format=sha256", str(self.code))
+        git.run("config", "uploadpack.allowFilter", "true", cwd=self.code)
+        message = self.delivered({"e/a": b"x", "e/b": BINARY})
+        self.assertEqual(len(message.delivery["commit"]), 64)
+        for into, default in (("one", "sha1"), ("two", "sha256")):
+            with self.subTest(default=default), mock.patch.dict(os.environ, GIT_DEFAULT_HASH=default):
+                self.assertEqual(self.statuses(self.fetch(message, into=into)),
+                                 {f"{into}/a": "written", f"{into}/b": "written"})
 
 
 class NotAvailableTest(FetchTestCase):
@@ -220,7 +249,7 @@ class NotAvailableTest(FetchTestCase):
         message = self.delivered({"a": b"x"})
         message.delivery = {"commit": "1" * 40}
         self.refuses("not_available", "the commit is no longer there", message)
-        shutil.rmtree(self.code, onerror=lambda function, path, _: (os.chmod(path, stat.S_IWRITE), function(path)))
+        remove_tree(self.code)
         self.refuses("not_available", "cannot fetch the commit 1111111 of acme/gart", message)
 
     def test_an_object_that_is_not_a_commit(self):
@@ -262,6 +291,157 @@ class NotAvailableTest(FetchTestCase):
         message.files[1]["size"] = 10
         with mock.patch.object(git, "blob_digests", side_effect=AssertionError("a blob was copied")):
             self.assertNotIn("e/a", self.refuses("checksum", "e/big", message))
+
+
+class FilterSetUp:
+    """El mismo remoto, pero como los de verdad: deja pedir un commit sin sus archivos."""
+
+    def setUp(self):
+        super().setUp()
+        git.run("config", "uploadpack.allowFilter", "true", cwd=self.code)
+
+
+class FilterBringTest(FilterSetUp, BringTest):
+    """Todo lo de `BringTest`, con filtros."""
+
+
+class FilterNotAvailableTest(FilterSetUp, NotAvailableTest):
+    """Todo lo de `NotAvailableTest`, con filtros."""
+
+
+class OnlyListedTest(FilterSetUp, FetchTestCase):
+    """Lo que baja `fetch`: solo los archivos de la Entrega, y todo solo si no hay otra manera."""
+    FILES = {"e/a.bin": BINARY, "e/ñ o.txt": b"con espacio", "e/sub/c": b"c"}
+
+    def setUp(self):
+        super().setUp()
+        self.sha = commit_files(self.code, {**self.FILES, "e/big.bin": b"not delivered" * 100, "z/other": b"other",
+                                            "z/sub": b"", "z/link": b"../e/a.bin"},
+                                modes={"z/sub": "160000", "z/link": "120000"})
+        self.entries = [entry(path, data) for path, data in self.FILES.items()]
+        self.real = git.run
+
+    def oid(self, path):
+        return self.real("rev-parse", f"{self.sha}:{path}", cwd=self.code).stdout.strip()
+
+    def bring(self, change=lambda args, options: None):
+        """Los archivos llegan bien; devuelve los argumentos de cada `git fetch` y los blobs que bajaron, en todos los
+        repos temporales. `change` puede tocar las opciones de una llamada, o contestarla en vez de git."""
+        calls, blobs = [], set()
+        digests = git.blob_digests
+
+        def run(*args, **options):
+            if args[0] == "fetch":
+                calls.append(args)
+            answer = change(args, options)
+            return self.real(*args, **options) if answer is None else answer
+
+        def look(*args, **options):
+            for bare in self.tmp.glob("*/*.git"):
+                listed = self.real("cat-file", "--batch-all-objects", "--batch-check", cwd=bare).stdout
+                blobs.update(line.split()[0] for line in listed.splitlines() if " blob " in line)
+            return digests(*args, **options)
+        with mock.patch.object(git, "run", run), mock.patch.object(git, "blob_digests", look):
+            self.fetch(self.message(self.entries, self.sha))
+        self.assertEqual({path: (self.top / "in" / path[2:]).read_bytes() for path in self.FILES}, self.FILES)
+        return calls, blobs
+
+    def whole(self, calls):
+        return [call for call in calls if "--depth=1" in call and not any(arg.startswith("--filter") for arg in call)]
+
+    def test_a_blob_that_was_not_delivered_does_not_arrive(self):
+        calls, blobs = self.bring()
+        self.assertNotIn(self.oid("e/big.bin"), blobs, "a file that was not delivered was downloaded")
+        self.assertEqual(blobs, {self.oid(path) for path in self.FILES})
+        self.assertEqual((len(calls), self.whole(calls)), (2, []))
+
+    def test_a_remote_that_ignores_the_filter_is_asked_only_once(self):
+        git.run("config", "uploadpack.allowFilter", "false", cwd=self.code)
+        calls, blobs = self.bring()
+        self.assertIn(self.oid("e/big.bin"), blobs)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_remote_that_refuses_the_filter_sends_it_all(self):
+        git.run("config", "uploadpackfilter.allow", "false", cwd=self.code)
+        calls, _ = self.bring()
+        self.assertEqual((len(calls), len(self.whole(calls))), (2, 1))
+
+    def test_a_git_without_filters_gets_it_all(self):
+        def old(args, options):
+            if any(arg.startswith("--filter") for arg in args):
+                return git.GitResult(129, "", "error: unknown option `filter=blob:none'")
+        calls, _ = self.bring(old)
+        self.assertEqual(len(self.whole(calls)), 1)
+
+    def old_protocol(self, args, options):
+        """Con la versión 0 un remoto solo sirve lo que anuncia: las puntas de sus ramas."""
+        options["config"] = [option.replace("protocol.version=2", "protocol.version=0")
+                             for option in options.get("config", ())]
+
+    def test_a_remote_that_does_not_serve_a_loose_blob_sends_it_all(self):
+        calls, _ = self.bring(self.old_protocol)
+        self.assertEqual((len(calls), len(self.whole(calls))), (3, 1))
+
+    def test_a_remote_that_refuses_a_commit_that_is_not_a_tip(self):
+        commit_files(self.code, {"later": b"x"})
+        self.bring()  # con la versión 2 sí la sirve
+
+        def run(*args, **options):
+            self.old_protocol(args, options)
+            return self.real(*args, **options)
+        with mock.patch.object(git, "run", run):
+            self.assertIn("unadvertised object", self.refuses("not_available", "cannot fetch the commit",
+                                                              self.message(self.entries, self.sha), into="other"))
+
+    def test_folders_that_do_not_arrive_are_not_looked_for_later(self):
+        def no_folders(args, options):
+            if "--filter=blob:none" in args:
+                args = [arg.replace("blob:none", "tree:0") for arg in args]
+                return self.real(*args, **options)
+        calls, _ = self.bring(no_folders)  # si git las pidiera por su cuenta, no haría falta traerlo todo
+        self.assertEqual((len(calls), len(self.whole(calls))), (2, 1))
+
+    def test_the_remote_is_not_written_in_the_configuration_of_the_temporary_repos(self):
+        written = []
+
+        def look(args, options):
+            if args[0] == "cat-file":
+                written.append((Path(options["cwd"]) / "config").read_text(encoding="utf-8"))
+        self.bring(look)
+        self.assertEqual(len(written), 2)
+        self.assertIn("promisor", written[0])
+        self.assertNotIn("acme", "".join(written))
+        self.assertNotIn("url", "".join(written))
+
+    def test_many_files_are_asked_for_in_several_times(self):
+        with mock.patch.object(fetch, "_WANTS", 2):
+            calls, blobs = self.bring()
+        self.assertEqual([len(call) - call.index("--") - 2 for call in calls], [1, 2, 1])
+        self.assertEqual(blobs, {self.oid(path) for path in self.FILES})
+
+    def test_the_longest_list_fits_in_a_windows_command_line(self):
+        self.assertLess(fetch._WANTS * 65 + 2000, 32767)
+
+    def stop_at_the_files(self, error):
+        def run(*args, **options):
+            if args[0] == "fetch" and "--depth=1" not in args:
+                self.assertLessEqual(options["timeout"], 100)  # el plazo es uno para todo, no uno por vez
+                raise error
+            return self.real(*args, **options)
+        clock = mock.Mock(wraps=fetch.time, monotonic=mock.Mock(side_effect=[0.0, 1.0, fetch.FETCH_TIMEOUT - 100]))
+        return mock.patch.object(git, "run", run), mock.patch.object(fetch, "time", clock)
+
+    def test_no_answer_for_the_files_is_a_network_error_within_the_same_limit(self):
+        run, clock = self.stop_at_the_files(git.GitError("git fetch: timed out after 100 s", timed_out=True))
+        with run, clock:
+            self.refuses("network", "timed out", self.message(self.entries, self.sha))
+
+    def test_a_ctrl_c_while_the_files_arrive_leaves_nothing(self):
+        run, clock = self.stop_at_the_files(KeyboardInterrupt())
+        before = snapshot(self.top)
+        with run, clock, self.assertRaises(KeyboardInterrupt):
+            fetch.fetch(self.message(self.entries, self.sha), self.top, "in")
+        self.assertEqual((snapshot(self.top), list(self.tmp.iterdir())), (before, []))
 
 
 class CheckoutTest(FetchTestCase):
@@ -341,7 +521,7 @@ class CheckoutTest(FetchTestCase):
         top = self.root / "separate"
         git.run("init", "-q", "--separate-git-dir", str(top / "meta"), str(top))
         os.symlink(top, self.root / "alias", target_is_directory=True)
-        self.assertEqual(set(fetch._git_folders(self.root / "alias")), {("meta",)})
+        self.assertEqual(fetch._git_folders(self.root / "alias"), [Path("meta")])
 
     def test_no_file_goes_to_a_git_folder_with_another_name(self):
         top = self.root / "separate"
@@ -359,6 +539,69 @@ class CheckoutTest(FetchTestCase):
         self.refuses("usage", "inside the git folder", message, cwd=top, into="meta/x")
         self.assertEqual(self.statuses(self.fetch(message, cwd=top, into="in")),
                          {"in/META/config": "written", "in/b": "written"})
+
+    def separate(self, name):
+        """Un checkout del Origen con su carpeta de git dentro y llamada `name`."""
+        top = self.root / "separate"
+        (top / name).parent.mkdir(parents=True)
+        git.run("init", "-q", "--separate-git-dir", str(top / name), str(top))
+        git.run("remote", "add", "origin", "https://github.com/acme/galivelop-grun.git", cwd=top)
+        return top
+
+    @LINKS
+    def test_no_file_goes_to_a_git_folder_under_an_alias_of_its_name(self):
+        # Un enlace hace de nombre corto 8.3: otro nombre, la misma carpeta. Con `_kind` de Windows (ahí no es enlace).
+        top = self.separate("gitmetadata")
+        os.symlink(top / "gitmetadata", top / "GITMET~1", target_is_directory=True)
+        real = fetch._kind
+        kind = mock.patch.object(fetch, "_kind", lambda path: "folder" if path.name == "GITMET~1" else real(path))
+        for path in ("GITMET~1/hooks/pre-commit", "GITMET~1/new/deep/file", "GITMET~1/config", "GITMET~1"):
+            for force in (False, True):
+                with self.subTest(path=path, force=force), self.no_network(), kind:
+                    self.refuses("unsafe_path", "inside the git folder", self.delivered({path: b"x", "b": b"y"}),
+                                 cwd=top, into=".", force=force)
+        self.assertFalse((top / "gitmetadata" / "hooks" / "pre-commit").exists())
+
+    @LINKS
+    def test_a_nested_git_folder_is_found_by_the_alias_of_a_folder_above(self):
+        top = self.separate("long-folder-name/gitmetadata")
+        os.symlink(top / "long-folder-name", top / "LONG-F~1", target_is_directory=True)
+        message = self.delivered({"LONG-F~1/gitmetadata/config": b"x", "b": b"y"})
+        with self.no_network():
+            self.refuses("unsafe_path", "inside the git folder", message, cwd=top, into=".")
+
+    def test_a_folder_that_only_looks_like_the_git_one_is_not_it(self):
+        top = self.separate("gitmetadata")
+        (top / "GITMET~2").mkdir()
+        message = self.delivered({"GITMET~2/a": b"x", "gitmetadata2/b": b"y"})
+        self.assertEqual(self.statuses(self.fetch(message, cwd=top, into=".")),
+                         {"GITMET~2/a": "written", "gitmetadata2/b": "written"})
+
+    @unittest.skipUnless(sys.platform == "win32", "los nombres cortos 8.3 son de Windows")
+    def test_the_real_short_name_of_the_git_folder_on_windows(self):
+        import ctypes
+        top = self.separate("gitmetadata")
+        buffer = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(str(top / "gitmetadata"), buffer, len(buffer))
+        short = Path(buffer.value).name
+        if not short or short.casefold() == "gitmetadata":
+            self.skipTest("este disco no crea nombres cortos 8.3")
+        message = self.delivered({f"{short}/hooks/pre-commit": b"x", "b": b"y"})
+        with self.no_network():
+            self.refuses("unsafe_path", "inside the git folder", message, cwd=top, into=".")
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0, "permisos de POSIX, sin root")
+    def test_a_folder_that_cannot_be_read_is_an_error_and_nothing_is_written(self):
+        closed = self.top / "in" / "closed"
+        closed.mkdir(parents=True)
+        (self.top / "in").chmod(0)
+        self.addCleanup((self.top / "in").chmod, 0o755)
+        with self.no_network(), self.assertRaises(GvsdError) as caught:
+            fetch.fetch(self.delivered({"closed/a": b"x", "b": b"y"}), self.top, "in")
+        self.assertEqual(caught.exception.code, "git")
+        self.assertIn("Permission denied", caught.exception.message)
+        (self.top / "in").chmod(0o755)
+        self.assertEqual(snapshot(self.top), {"in": None, "in/closed": None})
 
 
 class PathsTest(FetchTestCase):
@@ -472,6 +715,108 @@ class ExistsTest(FetchTestCase):
         self.assertEqual(snapshot(self.top), {"a": b"mine"})
 
 
+@unittest.skipIf(sys.platform == "win32", "los permisos son de POSIX")
+class PrivateTest(FetchTestCase):
+    """Con `--force`, ni el contenido nuevo ni la copia del viejo se pueden leer un momento con los permisos del umask."""
+
+    NEW, OLD = "0" * 16, "1" * 16  # el temporal del contenido nuevo y la copia de seguridad del viejo
+
+    def replaced(self, mode, umask=0):
+        """Sustituye un archivo `mode` con ese umask; los permisos de cada temporal vistos en cada línea que corre."""
+        previous = os.umask(umask)
+        self.addCleanup(os.umask, previous)
+        target = self.top / "f"
+        target.unlink(missing_ok=True)
+        target.write_bytes(b"old")
+        target.chmod(mode)
+        message = self.delivered({"f": b"new"})
+        seen = {self.NEW: [], self.OLD: []}
+
+        def trace(frame, event, _):
+            if frame.f_code.co_filename not in (fetch.__file__, shutil.__file__):
+                return None
+            for name, modes in seen.items():
+                with contextlib.suppress(FileNotFoundError):
+                    found = stat.S_IMODE(os.lstat(self.top / f".gvsd-{name}.tmp").st_mode)
+                    if modes[-1:] != [found]:
+                        modes.append(found)
+            return trace
+        tracer = sys.gettrace()
+        with mock.patch.object(fetch.secrets, "token_hex", side_effect=[self.NEW, self.OLD]):
+            sys.settrace(trace)
+            try:
+                document = self.fetch(message, into=".", force=True)
+            finally:
+                sys.settrace(tracer)
+        self.assertEqual(self.statuses(document), {"f": "replaced"})
+        self.assertEqual((target.read_bytes(), stat.S_IMODE(target.stat().st_mode)), (b"new", mode))
+        self.assertEqual(snapshot(self.top), {"f": b"new"})
+        return seen
+
+    def test_the_backup_of_a_private_file_is_never_open_to_others(self):
+        for umask in (0o000, 0o022, 0o077):
+            with self.subTest(umask=oct(umask)):
+                self.assertEqual(self.replaced(0o600, umask)[self.OLD], [0o600])
+
+    def test_the_new_content_of_a_private_file_is_never_open_to_others(self):
+        for umask in (0o000, 0o022, 0o077):
+            with self.subTest(umask=oct(umask)):
+                self.assertEqual(self.replaced(0o600, umask)[self.NEW], [0o600])
+
+    def test_other_permissions_are_set_on_a_file_that_was_born_private(self):
+        for mode in (0o644, 0o640, 0o755, 0o444, 0o400):
+            with self.subTest(mode=oct(mode)):
+                self.assertEqual(self.replaced(mode), {self.NEW: [0o600, mode], self.OLD: [0o600, mode]})
+
+    def test_a_new_file_has_the_permissions_of_the_umask(self):
+        previous = os.umask(0)
+        self.addCleanup(os.umask, previous)
+        message = self.delivered({"a": b"x"})
+        for umask, mode in ((0o000, 0o666), (0o022, 0o644), (0o077, 0o600)):
+            with self.subTest(umask=oct(umask)):
+                os.umask(umask)
+                self.fetch(message, into=oct(umask))
+                self.assertEqual(stat.S_IMODE((self.top / oct(umask) / "a").stat().st_mode), mode)
+
+    def test_the_backup_keeps_the_content_permissions_and_dates(self):
+        target, backup = self.top / "f", self.top / "copy"
+        target.write_bytes(BINARY)
+        target.chmod(0o640)
+        os.utime(target, ns=(10 ** 18, 10 ** 18))
+        fetch._back_up(target, backup)
+        found = backup.stat()
+        self.assertEqual((backup.read_bytes(), stat.S_IMODE(found.st_mode), found.st_mtime_ns),
+                         (BINARY, 0o640, 10 ** 18))
+
+    def test_the_backup_never_writes_on_something_that_is_already_there(self):
+        target, backup, away = self.top / "f", self.top / "copy", self.top / "away"
+        target.write_bytes(b"secret")
+        away.write_bytes(b"mine")
+        for put in (lambda: backup.write_bytes(b"mine"), lambda: os.symlink(away, backup)):
+            put()
+            with self.assertRaises(FileExistsError):
+                fetch._back_up(target, backup)
+            self.assertEqual((backup.read_bytes(), away.read_bytes()), (b"mine", b"mine"))
+            backup.unlink()
+
+    def test_a_link_or_a_pipe_that_appears_at_the_last_moment_is_not_read(self):
+        away, backup = self.top / "away", self.top / "copy"
+        away.write_bytes(b"secret")
+        os.symlink(away, self.top / "link")
+        fetch._back_up(self.top / "link", backup)
+        self.assertEqual(os.readlink(backup), str(away))
+        backup.unlink()
+        os.mkfifo(self.top / "pipe")
+        with self.assertRaisesRegex(shutil.SpecialFileError, "named pipe"):
+            fetch._back_up(self.top / "pipe", backup)
+
+    def test_the_other_name_of_a_hard_link_keeps_its_content(self):
+        (self.top / "f").write_bytes(b"old")
+        os.link(self.top / "f", self.top / "other")
+        self.fetch(self.delivered({"f": b"new"}), into=".", force=True)
+        self.assertEqual(snapshot(self.top), {"f": b"new", "other": b"old"})
+
+
 class UndoTest(FetchTestCase):
     """Un fallo en cualquier paso de la escritura deja el checkout como estaba."""
 
@@ -502,7 +847,7 @@ class UndoTest(FetchTestCase):
                 self.refuses("git", "disk full; nothing was changed", self.files_message, force=True)
 
     def test_a_copy_that_fails_is_undone(self):
-        for nth in range(1, 5):
+        for nth in range(1, 7):  # cuatro archivos y las copias de los dos que se sustituyen
             for after in (False, True):
                 with self.subTest(nth=nth, after=after), \
                         self.failing(fetch, "_copy", nth, OSError("disk full"), after):
@@ -511,7 +856,8 @@ class UndoTest(FetchTestCase):
     def test_ctrl_c_is_undone_in_every_step(self):
         before = snapshot(self.top)
         handler = signal.getsignal(signal.SIGINT)
-        steps = [(fetch, "_bring", 1), (fetch, "_copy", 2), (fetch.shutil, "copy2", 1), (fetch, "_make_folders", 3)]
+        steps = [(fetch, "_bring", 1), (fetch, "_copy", 2), (fetch, "_copy", 3), (fetch, "_back_up", 1),
+                 (fetch.shutil, "copystat", 1), (fetch, "_make_folders", 3)]
         steps += [(fetch.os, "replace", nth) for nth in range(1, 5)]
         for module, name, nth in steps:
             for after in (False, True):
@@ -714,7 +1060,9 @@ class FetchCliTest(MessagesTestCase):
 
         def run(*args, **options):
             if "--depth=1" in args:
-                self.assertEqual(args[-2:], ("https://someone:s3cretpass@nowhere.invalid/acme/gart", self.sha))  # gw-allow-private: URL de ejemplo
+                self.assertEqual(args[-1], self.sha)
+                url = "https://someone:s3cretpass@nowhere.invalid/acme/gart"  # gw-allow-private: URL de ejemplo
+                self.assertIn(f"remote.{args[-2]}.url={url}", options["config"])
                 return stderr
             return real(*args, **options)
         with mock.patch.object(fetch.git, "run", run):

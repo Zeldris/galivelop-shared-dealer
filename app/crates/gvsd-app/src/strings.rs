@@ -2,6 +2,8 @@
 //!
 //! The values that come from `gvsd` (status, Canal, events, ids) are shown as the CLI writes them.
 
+use gvsd_client::contract::Channel;
+
 /// The name of the app, the title of its window.
 pub const APP_NAME: &str = "GVSDealer";
 
@@ -100,6 +102,12 @@ pub const ACT_REJECT: &str = "Rechazar";
 pub const ACT_CLOSE: &str = "Cerrar";
 pub const ACT_WITHDRAW: &str = "Retirar";
 pub const ACT_REPLY: &str = "Responder";
+pub const ACT_AGREE: &str = "Conforme";
+pub const ACT_OBJECT: &str = "Objetar";
+/// The field of the motivo of a Conformidad (optional) or an Objeción (required).
+pub const OBJECTION_FIELD: &str = "Motivo (obligatorio para Objetar)";
+/// Why an Objeción with no motivo is not sent.
+pub const OBJECTION_NEEDS_REASON: &str = "Escribe el motivo de la Objeción para poder objetar.";
 /// The second click asked by Retirar, Rechazar and Cerrar: the button says this until it goes.
 pub const CONFIRM: &str = "¿Seguro?";
 /// The field of the motivo of a Rechazo (optional).
@@ -141,6 +149,78 @@ pub fn delivery(commit: Option<&str>, version: Option<&str>, file: Option<&str>)
         .filter_map(|(name, value)| value.map(|value| format!("{name} {value}")))
         .collect();
     parts.join(" · ")
+}
+
+// The detail of a change of contract (v0.6).
+pub const CONTRACT: &str = "Contrato";
+pub const CONSUMERS: &str = "Consumidores";
+
+/// The two identifiers of the contract and whether the change breaks it.
+pub fn contract_change(current: &str, next: &str, breaking: bool) -> String {
+    let breaks = if breaking { "rompe" } else { "no rompe" };
+    format!("{current} → {next} · {breaks}")
+}
+
+/// The commit of the draft of the new contract and its schema.
+pub fn draft(commit: &str, schema: &str) -> String {
+    format!("Borrador: commit {commit} · esquema {schema}")
+}
+
+/// The publication: when, and as a commit or a version.
+pub fn published(commit: Option<&str>, version: Option<&str>, at: &str) -> String {
+    let what = delivery(commit, version, None);
+    if what.is_empty() {
+        format!("Publicado {at}")
+    } else {
+        format!("Publicado {at} · {what}")
+    }
+}
+
+/// The Consumers that had not answered, or objected, when it was published.
+pub fn published_without(repos: &[String]) -> String {
+    format!("Sin responder al publicar: {}", repos.join(", "))
+}
+pub fn published_despite(repos: &[String]) -> String {
+    format!("Con Objeción al publicar: {}", repos.join(", "))
+}
+pub fn published_reason(reason: &str) -> String {
+    format!("Motivo de publicar: {reason}")
+}
+
+pub fn closed(at: &str, reason: &str) -> String {
+    format!("Cerrado {at}: {reason}")
+}
+
+/// A Consumer: its Repo and its response as the CLI writes it.
+pub fn consumer(repo: &str) -> String {
+    repo.to_owned()
+}
+pub fn consumer_reason(reason: &str) -> String {
+    format!("Motivo: {reason}")
+}
+pub fn objection_answered(answered: bool) -> &'static str {
+    if answered {
+        "Objeción contestada por el Dueño"
+    } else {
+        "Objeción sin contestar"
+    }
+}
+/// How a Consumer adapted: by commit, by version or by dropping the contract. They exclude each other: the CLI
+/// writes `dropped` or one target (`gvsd/cli.py`, `adapt`: `{"dropped": True}` or `change.target`).
+pub fn adapted(commit: Option<&str>, version: Option<&str>, dropped: bool, at: &str) -> String {
+    let how = if dropped {
+        "dejó de usarlo".to_owned()
+    } else {
+        match (commit, version) {
+            (None, None) => String::new(),
+            _ => delivery(commit, version, None),
+        }
+    };
+    if how.is_empty() {
+        format!("Adaptado {at}")
+    } else {
+        format!("Adaptado {at} · {how}")
+    }
 }
 
 /// A Pieza: its key and what it is.
@@ -397,9 +477,20 @@ pub fn notification_title(count: usize) -> String {
     }
 }
 
-/// A line of the Notificación: the Origen and the title of a message.
-pub fn notification_line(from: &str, title: &str) -> String {
-    format!("{from}: {title}")
+/// The name of a Canal, as the Notificación says it; an unknown one is named as the wire says it.
+pub fn channel_name(channel: &Channel) -> String {
+    match channel {
+        Channel::Request => "Petición".to_string(),
+        Channel::Notice => "Aviso".to_string(),
+        Channel::Announcement => "Anuncio".to_string(),
+        Channel::Change => "Cambio de contrato".to_string(),
+        Channel::Other(other) => other.clone(),
+    }
+}
+
+/// A line of the Notificación: the Canal, the Origen and the title of a message.
+pub fn notification_line(channel: &Channel, from: &str, title: &str) -> String {
+    format!("{} de {from}: {title}", channel_name(channel))
 }
 
 /// The last line of the Notificación when there are more messages than lines.

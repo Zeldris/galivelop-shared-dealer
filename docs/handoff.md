@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.2 -->
+<!-- galivelop-workflow v0.11.0 -->
 # Bitácora (traspaso)
 
 > Léela entera al empezar cualquier sesión. Lo que no está subido no existe: commit + push en cada punto estable,
@@ -8,23 +8,19 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.5-cierre`, fusionada en `version/0.5.0` por el PR #29 (`628d0f4`, CI verde) el 2026-12-16 |
-| **Fase / tarea** | **v0.5, Petición de activos con archivos**: diseño cerrado el 2026-12-15 (Q-99 a Q-103, según la recomendación) en [`docs/design/v0.5.md`](design/v0.5.md), ADR 0007 y glosario (Devolución, Pieza, Candidata). Tareas en orden: `ACT-1`, `ACT-2` y `ACT-3`, **hechas** y en `version/0.5.0` (registros en `docs/tasks/`). Ya en `version/0.5.0`: `EQP-4`, `GART-1`, `LEV-1` y `LEV-2`. De la v0.4 falta probar a mano `EQP-3` con dos personas y `VIG-2` en máquina real |
-| **Último punto estable** | `main` en `f2d79bb` (PR #24): **v0.4.0 publicada** el 2026-12-13, etiqueta `v0.4.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`) |
-| **Siguiente paso** | Cerrar la v0.5. **Hecho:** versión 0.5.0, notas en [`v0.5.0.md`](releases/v0.5.0.md), revisión y retro decidida (P1 a P4, [`retro`](records/retro-2026-12-16-v0.5-activos.md)), PR #29 fusionado y prueba declarada entre el Portal y el generador con la 0.5 instalada (`P-gtkgb4`), correcta: la persona cierra la v0.5 con ella. **Falta, en orden:** PR de esta rama a `version/0.5.0` con la marca de revisión; PR a `main` con la confirmación de la persona; etiqueta `v0.5.0` y Release. Después: flujo a la 0.11.0 en su rama (P4) y la v0.6, con [`LEV-3`](tasks/LEV-3.md). Presupuesto de compactaciones: 1. `P-r0td7b` sigue bloqueada (`P-1xkevx` sin entregar). |
+| **Rama** | `claude/v0.6-diseno`, desde `version/0.6.0` en `e54220a` |
+| **Fase / tarea** | **v0.5 publicada.** Flujo 0.11.0 fusionado en `version/0.6.0` (PR #32, confirmado por la persona). **v0.6 diseñada** ([`v0.6.md`](design/v0.6.md), Q-104 a Q-115 respondidas, todo «a»): `CTR-1`, `CTR-2` y `CTR-3`. `DSK-1` fusionada y `P-3h4zc1` entregada (`bd84c95`). `LEV-3` fusionada y aceptada (cada test, en rojo sin su arreglo). `CTR-1` fusionada (revisada: 7 hallazgos arreglados, 4 leves en `records/pending.md`). `CTR-2` fusionada. **`CTR-3` aceptada**: todas las tareas de la v0.6 hechas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
+| **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
+| **Siguiente paso** | **PR #34 `version/0.6.0` → `main` abierto (sin fusionar; falta la confirmación de la persona y el CI en verde).** **v0.6 fusionada en `version/0.6.0`** (PR #33, `c7d4425`, confirmado por la persona; CI en verde; retro aprobada y aplicada). Con la 0.6 instalada, el criterio de cierre de [`v0.6.md`](design/v0.6.md) «Tareas»: declarar los Consumos con `consumes scan` y hacer el cambio real. La persona: actualizar `gvsd` y la app a la 0.5.0 en las demás máquinas antes de usar Piezas o archivos. Presupuesto de compactaciones: 1. `P-r0td7b` sigue bloqueada (`P-1xkevx` sin entregar). |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
-
-## Para la próxima publicación
-
-v0.3 (la v0.2.0 ya está publicada). Flujo de ramas: rama de trabajo → PR → rama de versión → PR → `main`.
 
 ## Hecho (5 últimas)
 
-1. 2026-12-16 — 2026-12-16, prueba de la v0.5 con repos reales (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas): Piezas, Entrega incompleta rechazada, Entrega, Devolución, segunda Entrega, `fetch` (SHA-256 iguales; repetido, con conflicto y con `--force`) y cierre.
-2. 2026-12-16 — **ACT-3**: el Detalle de la app enseña Piezas, archivos y Devoluciones, solo lectura, y las skills `gvsd-send` y `gvsd-inbox` usan `--pieces-file`, `fetch`, `return` y `deliver` con Piezas. Revisada: 2 hallazgos leves, en `pending.md`. `P-xva4sd` comprobada y cerrada.
-3. 2026-12-15 — **ACT-2**: `gvsd fetch` trae al checkout del Origen los archivos de una Entrega, comprobados y todo o nada; `deliver` rechaza ya las rutas que no se podrían recibir (`gvsd/paths.py`). Revisada: 9 hallazgos, 8 arreglados y 1 en `pending.md`.
-4. 2026-12-15 — **ACT-1**: Piezas, archivos de la Entrega y Devolución por la CLI (`send --pieces-file`, `deliver --files/--piece/--candidate/--without`, `return`), en tres trozos revisados.
-5. 2026-12-11 — **v0.2.0 publicada**: PR #14 y #16 (`README.md` en beta 0.2) a `main`, etiqueta `v0.2.0` y Release verde.
+1. 2026-12-19 — **`CTR-3` aceptada** (`d7c810a`, `dbe307a`): en la app, Conforme y Objetar (con motivo obligatorio y cambio de respuesta hasta publicar), Acuse del Canal y Detalle de un Cambio con contrato, borrador y Consumidores (1 y 20, claro y oscuro, anchura mínima); `h5-app.md` y `docs/marca.md` al día. Revisadas, 9 hallazgos arreglados, 1 leve a `records/pending.md`; check completo y CI en verde.
+2. 2026-12-18 — **`CTR-3`, partes 1, 3 y 2a** (`9893009`, `dfe8bf9`, `dd27c4b`): `gvsd-client` lee el Canal `change` (fixtures de la CLI real); skills `gvsd-send` y `gvsd-inbox` con Cambios de contrato (test `NamedOrdersExistTest`); sello `(at, Repo)` por Consumidor en el Buzón y la Notificación del Vigía nombra el Canal. Revisadas, 5 hallazgos arreglados, 2 leves a `records/pending.md`; check completo en verde.
+3. 2026-12-17 — **`CTR-2`, partes 1 y 2a** (`3d0fb0d`, `f665234`): núcleo, esquemas, Buzón, lectura y permisos del Cambio de contrato; revisadas, con el check completo y el CI en verde.
+4. 2026-12-16 — **Flujo 0.11.0** (P4, PR #32, [`retro`](records/retro-2026-12-16-flujo-0.11.0.md)): copia directa, sin ediciones locales que fusionar; `AGENTS.md` y `CLAUDE.md` solo cambian de marca.
+5. 2026-12-16 — **v0.5.0 publicada**: PR #29, #30 y #31 a `main` (`371c88f`), etiqueta `v0.5.0` y Release verde.
 
 ## Pendiente
 

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gart import SchemaError
+from gart import SchemaError, kind_id
 from gvsd import ids, schemas
 
 U1 = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -22,6 +22,9 @@ def event(name, data, **extra):
 
 
 REQUEST = {"channel": "request", "to": "zeldris/gart", "title": "t", "request_type": "contrato"}
+CHANGE = {"channel": "change", "title": "t", "body": "b", "consumers": ["zeldris/gworld"],
+          "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
+          "draft": {"commit": "abc1234", "schema": "schemas/grun.lock.2.json"}}
 VALID = {
     "created request": event("created", REQUEST),
     "created request wait": event("created", dict(REQUEST, body="b", wait={"repo": "zeldris/gart", "version": "0.4"})),
@@ -37,6 +40,17 @@ VALID = {
     "withdraw": event("withdraw", {"reason": "x"}),
     "reply": event("reply", {"text": "hola"}),
     "wait": event("wait", {"wait": {"repo": "zeldris/gart", "version": "0.4"}}),
+    "created change": event("created", CHANGE),
+    "agree": event("agree", {}),
+    "agree reason": event("agree", {"reason": "x"}),
+    "object": event("object", {"reason": "x"}),
+    "reply objection": event("reply", {"text": "x", "objection": "zeldris/gworld"}),
+    "publish commit": event("publish", {"commit": "abc1234"}),
+    "publish version": event("publish", {"version": "0.5.0", "consumers": ["a/b"], "without": ["a/c"],
+                                         "despite": ["a/d"], "reason": "x"}),
+    "adapt commit": event("adapt", {"commit": "abc1234"}),
+    "adapt version": event("adapt", {"version": "1"}),
+    "adapt dropped": event("adapt", {"dropped": True}),
 }
 REPO = {"kind": "gvsd.repo/1", "repo": "zeldris/grun", "short": "grun", "added": AT, "subscriptions": ["zeldris/gart"]}
 ITEM = {"id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato", "status": "open",
@@ -166,14 +180,15 @@ class SchemasTest(unittest.TestCase):
                                           pieces=[{"key": "a" * 64, "description": "x"}])),
                     event("created", dict(REQUEST, request_type="activo",
                                           pieces=[{"key": "a", "description": "x"}] * 1000)),
-                    event("deliver", {"delivery": {"commit": "abc1234"}, "files": files}),
+                    event("deliver", {"delivery": {"commit": "c" * 40}, "files": files}),
+                    event("deliver", {"delivery": {"commit": "c" * 64}, "files": files}),
                     event("return", {"reason": "no vale"})):
             self.assertEqual(schemas.validate(doc), [])
 
     def test_assets_rejections(self):
         ok = {"path": "a", "size": 1, "sha256": "a" * 64}
         pieces = lambda items, **kw: event("created", dict(REQUEST, request_type=kw.get("t", "activo"), pieces=items))
-        deliver = lambda files, delivery=None: event("deliver", {"delivery": delivery or {"commit": "abc1234"},
+        deliver = lambda files, delivery=None: event("deliver", {"delivery": delivery or {"commit": "c" * 40},
                                                                   "files": files})
         piece = {"key": "a", "description": "x"}
         self.rejects(pieces([piece], t="otro"), "no value is allowed here")
@@ -187,6 +202,9 @@ class SchemasTest(unittest.TestCase):
         self.rejects(deliver([ok] * 1001), "at most 1000")
         self.rejects(deliver([ok], {"version": "0.4"}), "no value is allowed here")
         self.rejects(deliver([ok], {"file": "x"}), "no value is allowed here")
+        for size in (7, 39, 41, 63):
+            self.rejects(deliver([ok], {"commit": "c" * size}), "does not match")
+            self.assertEqual(schemas.validate(event("deliver", {"delivery": {"commit": "c" * size}})), [])
         self.rejects(deliver([dict(ok, size=-1)]), "must be at least 0")
         self.rejects(deliver([dict(ok, size=True)]), "integer")
         self.rejects(deliver([dict(ok, size=1.5)]), "integer")
@@ -206,7 +224,7 @@ class SchemasTest(unittest.TestCase):
         big, over = 9007199254740991, 9007199254740992
         piece = lambda **kw: event("created", dict(REQUEST, request_type="activo",
                                                    pieces=[dict({"key": "a", "description": "x"}, **kw)]))
-        file_ = lambda n: event("deliver", {"delivery": {"commit": "abc1234"},
+        file_ = lambda n: event("deliver", {"delivery": {"commit": "c" * 40},
                                             "files": [{"path": "a", "size": n, "sha256": "a" * 64}]})
         for doc in (piece(width=big, height=big), file_(big)):
             self.assertEqual(schemas.validate(doc), [])
@@ -222,6 +240,12 @@ class SchemasTest(unittest.TestCase):
         ev_defs, msg_defs = load("event")["$defs"], load("message")["$defs"]
         for name in ("pieces", "files", "pieceKey", "sha256"):
             self.assertEqual(ev_defs[name], msg_defs[name], name)
+
+    def test_every_commit_of_an_event_shares_its_definition(self):
+        text = (Path(schemas.__file__).parent / "schemas" / "gvsd.event.1.schema.json").read_text("utf-8")
+        self.assertEqual(text.count(json.loads(text)["$defs"]["commit"]["pattern"]), 1)
+        for commit in ("c" * 6, "c" * 65, "C" * 7, 1234567):
+            self.assertNotEqual(schemas.validate(event("deliver", {"delivery": {"commit": commit}})), [], commit)
 
     def test_message_with_assets(self):
         doc = dict(MESSAGE, pieces=[{"key": "a", "description": "x"}], files=[{"path": "a", "size": 1, "sha256": "a" * 64,
@@ -262,6 +286,104 @@ class SchemasTest(unittest.TestCase):
         bad = dict(ITEM)
         del bad["request_type"]
         self.rejects(dict(INBOX, items=[bad]), 'missing required property "request_type"')
+
+
+    def test_change_rejections(self):
+        created = lambda **extra: event("created", dict(CHANGE, **extra))
+        for name in ("title", "body", "contract", "draft", "consumers"):
+            data = dict(CHANGE)
+            del data[name]
+            self.rejects(event("created", data), f'missing required property "{name}"')
+        self.rejects(created(to="zeldris/gart"), 'unknown property "to"')
+        self.rejects(created(consumers=[]), "at least 1")
+        self.assertEqual(schemas.validate(created(consumers=[f"a/r{n}" for n in range(200)])), [])
+        self.rejects(created(consumers=[f"a/r{n}" for n in range(201)]), "at most 200")
+        self.rejects(created(consumers=["Zeldris/gart"]), "does not match")
+        self.rejects(created(draft={"commit": "xyz", "schema": "a"}), "does not match")
+        self.rejects(created(draft={"commit": "abc1234"}), 'missing required property "schema"')
+        for bad in ("grun.lock", "grun.lock/01", "Grun.lock/1", "lock/1"):
+            self.rejects(created(contract=dict(CHANGE["contract"], next=bad)), "does not match")
+        self.rejects(created(contract=dict(CHANGE["contract"], next="grun.lock/" + "1" * 191)), "at most 200")
+        self.rejects(created(contract=dict(CHANGE["contract"], breaking="si")), "boolean")
+        self.rejects(event("object", {}), 'missing required property "reason"')
+        self.rejects(event("agree", {"x": 1}), 'unknown property "x"')
+        self.rejects(event("reply", {"text": "x", "objection": "gworld"}), "does not match")
+        self.rejects(event("publish", {}), 'missing required property "version"')
+        self.rejects(event("publish", {"commit": "abc1234", "version": "1"}), "no value is allowed here")
+        self.rejects(event("publish", {"version": "1", "despite": ["a/b"]}), "reason")
+        for name in ("consumers", "without", "despite"):
+            self.rejects(event("publish", {"version": "1", "reason": "x", name: []}), "at least 1")
+        self.rejects(event("adapt", {}), "at least 1 properties")
+        self.rejects(event("adapt", {"commit": "abc1234", "version": "1"}), "at most 1 properties")
+        self.rejects(event("adapt", {"version": "1", "dropped": True}), "at most 1 properties")
+        self.rejects(event("adapt", {"dropped": False}), "/data/dropped")
+
+    def test_contract_id_is_the_one_of_gart_and_of_the_declarations(self):
+        load = lambda n: json.loads((Path(schemas.__file__).parent / "schemas" / f"gvsd.{n}.1.schema.json").read_text("utf-8"))
+        contract = load("event")["$defs"]["contractId"]
+        self.assertEqual(contract["pattern"], kind_id.PATTERN)
+        self.assertEqual(contract, load("consumes")["$defs"]["contract"]["properties"]["id"])
+
+    def test_change_in_the_inbox(self):
+        item = {k: v for k, v in ITEM.items() if k != "request_type"}
+        item.update(channel="change", short="C-9g5fav")
+        inbox = lambda base, **extra: dict(INBOX, items=[dict(base, **extra)])
+        for status, action in (("open", "ack"), ("open", "answer"), ("open", "publish"), ("published", "adapt")):
+            self.assertEqual(schemas.validate(inbox(item, status=status, action=action)), [])
+        self.rejects(inbox(item, request_type="contrato"), "no value is allowed here")
+        self.rejects(inbox(item, action="deliver"), "must be one of")
+        self.rejects(inbox(item, status="accepted"), "must be one of")
+        # Lo nuevo no entra en los otros Canales.
+        self.rejects(inbox(ITEM, status="published"), "must be one of")
+        self.rejects(inbox(ITEM, action="adapt"), "must be one of")
+
+class ChangeMessageTest(unittest.TestCase):
+    CHANGE = {"kind": "gvsd.message/1", "id": U1, "short": "C-9g5fav", "channel": "change", "status": "published",
+              "from": "zeldris/grun", "title": "t", "body": "b", "created": AT, "updated": AT, "replies": [], "events": [],
+              "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
+              "draft": {"commit": "abc1234", "schema": "s.json"}, "published": {"version": "1", "at": AT},
+              "consumers": [{"repo": "a/b", "response": "objected", "reason": "x", "answered": False},
+                            {"repo": "a/c", "response": "pending", "adapted": {"dropped": True, "at": AT}}]}
+
+    def test_valid_alone_and_in_a_list(self):
+        self.assertEqual(schemas.validate(self.CHANGE), [])
+        self.assertEqual(schemas.validate(dict(LIST, items=[self.CHANGE, MESSAGE])), [])
+
+    def test_each_field_belongs_to_its_channel(self):
+        for key in ("contract", "draft", "consumers"):
+            self.assertTrue(any(key in e for e in schemas.validate({k: v for k, v in self.CHANGE.items() if k != key})))
+        self.assertTrue(any("/to" in e for e in schemas.validate(dict(self.CHANGE, to="a/b"))))
+        for key in ("contract", "draft", "published", "consumers"):
+            for other in (MESSAGE, ANNOUNCEMENT):
+                errors = schemas.validate(dict(other, **{key: self.CHANGE[key]}))
+                self.assertTrue(any(f"/{key}" in e for e in errors), (key, errors))
+        without_to = {k: v for k, v in MESSAGE.items() if k != "to"}
+        self.assertTrue(any("to" in e for e in schemas.validate(without_to)))
+
+    def test_rejects_bad_consumers_and_publication(self):
+        for bad in ({"repo": "a/b", "response": "objected", "reason": "x"},
+                    {"repo": "a/b", "response": "agreed", "answered": True}, {"repo": "a/b", "response": "maybe"},
+                    {"repo": "a/b", "response": "seen", "adapted": {"commit": "abc1234", "version": "1", "at": AT}}):
+            errors = schemas.validate(dict(self.CHANGE, consumers=[bad]))
+            self.assertTrue(any("/consumers/0" in e for e in errors), (bad, errors))
+        errors = schemas.validate(dict(self.CHANGE, published={"at": AT}))
+        self.assertTrue(any("/published" in e for e in errors), errors)
+        for bad in ({"at": AT, "version": "1", "commit": "abc1234"}, {"at": AT, "version": "1", "without": ["x"]},
+                    {"at": AT, "version": "1", "reason": ""}):
+            self.assertTrue(any("/published" in e for e in schemas.validate(dict(self.CHANGE, published=bad))), bad)
+
+    def test_publication_reply_objection_and_closed(self):
+        published = {"commit": "abc1234", "at": AT, "without": ["a/c"], "despite": ["a/b"], "reason": "r"}
+        change = dict(self.CHANGE, published=published, closed={"at": AT, "reason": "r"},
+                      replies=[{"repo": "a/o", "actor": "agent", "at": AT, "text": "t", "objection": "a/b"}])
+        self.assertEqual(schemas.validate(change), [])
+        for key, value in (("closed", {"at": AT}), ("closed", {"at": AT, "reason": "r", "x": 1}),
+                           ("replies", [{"repo": "a/o", "actor": "agent", "at": AT, "text": "t", "objection": "no"}])):
+            self.assertTrue(any(f"/{key}" in e for e in schemas.validate(dict(change, **{key: value}))), key)
+        for other in (MESSAGE, ANNOUNCEMENT):
+            self.assertTrue(any("/closed" in e for e in schemas.validate(dict(other, closed=change["closed"]))))
+            reply = dict(other["replies"][0] if other["replies"] else MESSAGE["replies"][0], objection="a/b")
+            self.assertTrue(any("/replies/0" in e for e in schemas.validate(dict(other, replies=[reply]))))
 
 
 if __name__ == "__main__":

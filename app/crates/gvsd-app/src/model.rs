@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gvsd_client::contract::{Channel, Init, Status};
+use gvsd_client::contract::{Channel, Init, PendingAction, Status};
 use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer};
 
 use crate::setup::{Preparation, Report, SharedPrepare};
@@ -67,6 +67,10 @@ pub enum ActionKind {
     Close,
     Withdraw,
     Reply,
+    /// Conformidad with a change of contract.
+    Agree,
+    /// Objeción to a change of contract.
+    Object,
 }
 
 impl ActionKind {
@@ -113,13 +117,32 @@ pub enum Action {
     Withdraw,
     /// `reply <text>`.
     Reply(String),
+    /// `agree --person [--reason]`.
+    Agree(Option<String>),
+    /// `object --person --reason`: the reason is required.
+    Object(String),
+}
+
+/// Why an action was not sent at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// An Objeción with an empty or blank motivo.
+    EmptyReason,
 }
 
 /// The actions that make sense on `message` for the Repo `repo`, by its status and the role of `repo`.
 ///
 /// A mirror of the rules of the core (`gvsd/core.py`) only to hide what would be refused: the CLI has the last
 /// word, and an unknown status or Canal (a newer CLI) offers nothing.
-pub fn available(message: &Message, repo: &str) -> Vec<ActionKind> {
+///
+/// `pending` is what the Buzón says the item waits for (`None` if it is not in the Buzón): a change of contract
+/// offers Conformidad and Objeción only for `decide`; its other actions are the CLI's and an unknown
+/// one offers nothing.
+pub fn available(
+    message: &Message,
+    repo: &str,
+    pending: Option<&PendingAction>,
+) -> Vec<ActionKind> {
     let destination = message.to.as_deref() == Some(repo);
     let origin = message.from == repo;
     let status = &message.status;
@@ -158,9 +181,39 @@ pub fn available(message: &Message, repo: &str) -> Vec<ActionKind> {
                 kinds.push(ActionKind::Withdraw);
             }
         }
+        Channel::Change => kinds.extend(change_actions(message, repo, pending)),
         _ => {}
     }
     kinds
+}
+
+/// The actions of a Consumer on a change of contract: until it is published, its answer can change (v0.6), so the
+/// detail says it from the Consumer's own response when it carries it, and from the Buzón (`pending`) when not.
+/// The CLI asks for the Acuse before the first answer.
+fn change_actions(
+    message: &Message,
+    repo: &str,
+    pending: Option<&PendingAction>,
+) -> Vec<ActionKind> {
+    use gvsd_client::contract::ConsumerResponse as Response;
+    let breaking = message.contract.as_ref().is_some_and(|c| c.breaking);
+    if let Some(consumer) = message.consumers.iter().find(|c| c.repo == repo)
+        && message.status == Status::Open
+        && breaking
+    {
+        return match consumer.response {
+            Response::Pending => vec![ActionKind::Ack],
+            Response::Seen => vec![ActionKind::Agree, ActionKind::Object],
+            Response::Agreed => vec![ActionKind::Object],
+            Response::Objected => vec![ActionKind::Agree],
+            _ => Vec::new(),
+        };
+    }
+    match pending {
+        Some(PendingAction::Ack) => vec![ActionKind::Ack],
+        Some(PendingAction::Decide) => vec![ActionKind::Agree, ActionKind::Object],
+        _ => Vec::new(),
+    }
 }
 
 /// A call to `gvsd`.
@@ -224,6 +277,8 @@ impl Job {
                 Action::Close => self.client.close(repo, id, None),
                 Action::Withdraw => self.client.withdraw(repo, id, None),
                 Action::Reply(text) => self.client.reply(repo, id, text),
+                Action::Agree(reason) => self.client.agree(repo, id, reason.as_deref()),
+                Action::Object(reason) => self.client.object(repo, id, reason),
             })),
             Request::Prepare => match &self.preparer {
                 Some(preparer) => Answer::Prepared(Box::new(preparer.prepare())),
@@ -290,6 +345,8 @@ pub struct Model {
     action: Load<WriteAnswer>,
     /// The message and the action of the last action asked.
     acted: Option<(String, Action)>,
+    /// The last action the model did not send, and why.
+    refusal: Option<Refusal>,
     /// The drafts of the actions, by message id.
     drafts: HashMap<String, Draft>,
     /// The action of the detail waiting for its second click: opening a message, reloading or any other
@@ -396,6 +453,7 @@ impl Model {
             detail: Load::Idle,
             action: Load::Idle,
             acted: None,
+            refusal: None,
             drafts: HashMap::new(),
             confirming: None,
             save_error: None,
@@ -573,7 +631,16 @@ impl Model {
     /// The actions the person can take on the message of the detail, by the Repo que actúa.
     pub fn actions(&self) -> Vec<ActionKind> {
         match (self.detail.ready(), self.repo.as_deref()) {
-            (Some(message), Some(repo)) => available(message, repo),
+            (Some(message), Some(repo)) => {
+                let pending = self.inbox.ready().and_then(|inbox| {
+                    inbox
+                        .items
+                        .iter()
+                        .find(|item| item.id == message.id)
+                        .map(|item| &item.action)
+                });
+                available(message, repo, pending)
+            }
             _ => Vec::new(),
         }
     }
@@ -581,6 +648,11 @@ impl Model {
     /// Runs `action` on the message of the detail by the Repo que actúa, unless another action is running.
     pub fn act(&mut self, action: Action) {
         self.confirming = None;
+        self.refusal = None;
+        if matches!(&action, Action::Object(reason) if reason.trim().is_empty()) {
+            self.refusal = Some(Refusal::EmptyReason);
+            return;
+        }
         if self.acting() {
             return;
         }
@@ -590,6 +662,11 @@ impl Model {
         let id = message.id.clone();
         self.acted = Some((id.clone(), action.clone()));
         self.ask(Request::Act { repo, id, action });
+    }
+
+    /// Why the last action was not sent, until the next action or the next message opened.
+    pub fn refusal(&self) -> Option<Refusal> {
+        self.refusal
     }
 
     /// The action of the detail waiting for its second click, if any.
@@ -627,7 +704,10 @@ impl Model {
     pub fn set_draft(&mut self, id: &str, field: DraftField, text: String) {
         let draft = self.drafts.entry(id.to_owned()).or_default();
         match field {
-            DraftField::Reason => draft.reason = text,
+            DraftField::Reason => {
+                draft.reason = text;
+                self.refusal = None;
+            }
             DraftField::Reply => draft.reply = text,
         }
     }
@@ -879,6 +959,7 @@ impl Model {
 
     /// Opens the detail of the message `id`.
     pub fn open(&mut self, id: &str) {
+        self.refusal = None;
         if self.screen != Screen::Detail {
             self.back = self.screen;
         }
@@ -1007,7 +1088,9 @@ impl Model {
                     && let Some(draft) = self.drafts.get_mut(id)
                 {
                     match action {
-                        Action::Reject(_) => draft.reason.clear(),
+                        Action::Reject(_) | Action::Agree(_) | Action::Object(_) => {
+                            draft.reason.clear()
+                        }
                         Action::Reply(_) => draft.reply.clear(),
                         _ => {}
                     }
@@ -1110,6 +1193,12 @@ mod tests {
             self.next()
         }
         fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn agree(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            self.next()
+        }
+        fn object(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
             self.next()
         }
         fn init(&self, _: &str, _: bool) -> Result<gvsd_client::contract::Init, CallError> {
@@ -1360,6 +1449,11 @@ mod tests {
             pieces: Vec::new(),
             files: Vec::new(),
             returns: Vec::new(),
+            contract: None,
+            draft: None,
+            published: None,
+            closed: None,
+            consumers: Vec::new(),
             events: Vec::new(),
             stale: false,
             synced: None,
@@ -1401,7 +1495,7 @@ mod tests {
         ];
         for (message, repo, wanted) in cases {
             assert_eq!(
-                available(&message, repo),
+                available(&message, repo, None),
                 wanted,
                 "{:?} by {repo}",
                 message.status
@@ -1429,6 +1523,218 @@ mod tests {
             synced: None,
             items: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_change_offers_agree_and_object_only_to_decide() {
+        use ActionKind::*;
+        let change = message(Channel::Change, Status::Open);
+        assert_eq!(
+            available(&change, "acme/dest", Some(&PendingAction::Decide)),
+            vec![Agree, Object]
+        );
+        assert_eq!(
+            available(&change, "acme/dest", Some(&PendingAction::Ack)),
+            vec![Ack],
+            "the Acuse comes first, as in the other Canales"
+        );
+        for pending in [
+            PendingAction::Deliver,
+            PendingAction::Close,
+            PendingAction::Adapt,
+            PendingAction::Answer,
+            PendingAction::Publish,
+        ] {
+            assert_eq!(available(&change, "acme/dest", Some(&pending)), vec![]);
+        }
+        assert_eq!(available(&change, "acme/dest", None), vec![]);
+    }
+
+    #[test]
+    fn an_unknown_pending_action_offers_nothing_and_does_not_break_the_inbox() {
+        let unknown: PendingAction = serde_json::from_value(serde_json::json!("brand-new"))
+            .expect("an unknown action reads");
+        let change = message(Channel::Change, Status::Open);
+        assert_eq!(available(&change, "acme/dest", Some(&unknown)), vec![]);
+    }
+
+    /// A model on the detail of a change of contract the Buzón says to `decide`, with no call pending.
+    fn on_decide() -> Model {
+        let mut model = on_detail();
+        model.detail = Load::Ready(message(Channel::Change, Status::Open));
+        model.inbox = Load::Ready(Inbox {
+            kind: "gvsd.inbox/1".into(),
+            repo: "acme/dest".into(),
+            at: String::new(),
+            items: vec![
+                serde_json::from_value(serde_json::json!({
+                    "id": "01", "short": "C-000001", "channel": "change", "status": "open",
+                    "role": "destination", "action": "decide", "from": "acme/origin",
+                    "to": "acme/dest", "title": "t", "created": "", "updated": "", "replies": 0
+                }))
+                .expect("an item reads"),
+            ],
+            stale: false,
+            synced: None,
+            ack: None,
+        });
+        model
+    }
+
+    #[test]
+    fn the_detail_of_a_change_to_decide_offers_agree_and_object() {
+        let mut model = on_decide();
+        assert_eq!(model.actions(), vec![ActionKind::Agree, ActionKind::Object]);
+        model.inbox = Load::Idle;
+        assert_eq!(model.actions(), vec![], "not in the Buzón, no decision");
+    }
+
+    #[test]
+    fn an_objection_without_reason_is_not_sent_and_says_why() {
+        for blank in ["", "   ", "\n\t"] {
+            let mut model = on_decide();
+            model.act(Action::Object(blank.into()));
+            assert!(model.take_jobs().is_empty(), "no call for {blank:?}");
+            assert!(!model.acting());
+            assert_eq!(model.refusal(), Some(Refusal::EmptyReason));
+        }
+        let mut model = on_decide();
+        model.act(Action::Object("Reads pid".into()));
+        assert_eq!(model.take_jobs().len(), 1);
+        assert_eq!(model.refusal(), None, "a sent action leaves no refusal");
+    }
+
+    #[test]
+    fn a_failed_agree_or_object_keeps_what_the_person_wrote() {
+        for action in [
+            Action::Object("Reads pid".into()),
+            Action::Agree(Some("Reads pid".into())),
+        ] {
+            let mut model = on_decide();
+            model.set_draft("01", DraftField::Reason, "Reads pid".into());
+            model.act(action);
+            let outcome = model.take_jobs().remove(0).run();
+            model.apply(outcome);
+            assert!(matches!(model.action(), Some(Load::Failed(_))));
+            assert_eq!(model.draft("01").reason, "Reads pid");
+        }
+    }
+
+    /// A `gvsd` that accepts `agree` and `object` and nothing else.
+    struct Accepting;
+
+    impl Accepting {
+        fn written() -> Result<WriteAnswer, CallError> {
+            Ok(serde_json::from_str(include_str!(
+                "../../gvsd-client/tests/fixtures/write-ack.json"
+            ))
+            .expect("the fixture reads"))
+        }
+    }
+
+    impl Gvsd for Accepting {
+        fn repo_list(&self) -> Result<Repos, CallError> {
+            unimplemented!()
+        }
+        fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
+            Fake::default().next()
+        }
+        fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
+            Fake::default().next()
+        }
+        fn show(&self, _: &str) -> Result<Message, CallError> {
+            Fake::default().next()
+        }
+        fn ack(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            unimplemented!()
+        }
+        fn accept(&self, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            unimplemented!()
+        }
+        fn reject(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            unimplemented!()
+        }
+        fn close(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            unimplemented!()
+        }
+        fn withdraw(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            unimplemented!()
+        }
+        fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            unimplemented!()
+        }
+        fn agree(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            Self::written()
+        }
+        fn object(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            Self::written()
+        }
+        fn init(&self, _: &str, _: bool) -> Result<Init, CallError> {
+            unimplemented!()
+        }
+    }
+
+    /// An open breaking change whose Consumer `acme/dest` has `response`.
+    fn change_answered(response: &str) -> Message {
+        let mut change = message(Channel::Change, Status::Open);
+        change.contract = Some(
+            serde_json::from_value(serde_json::json!(
+                {"current": "a/1", "next": "a/2", "breaking": true}
+            ))
+            .expect("a contract"),
+        );
+        change.consumers = vec![
+            serde_json::from_value(serde_json::json!({"repo": "acme/dest", "response": response}))
+                .expect("a consumer"),
+        ];
+        change
+    }
+
+    #[test]
+    fn until_it_is_published_a_consumer_can_change_its_answer() {
+        use ActionKind::*;
+        for (response, wanted) in [
+            ("pending", vec![Ack]),
+            ("seen", vec![Agree, Object]),
+            ("agreed", vec![Object]),
+            ("objected", vec![Agree]),
+        ] {
+            assert_eq!(
+                available(&change_answered(response), "acme/dest", None),
+                wanted,
+                "{response}, out of the Buzón"
+            );
+        }
+        let mut published = change_answered("agreed");
+        published.status = Status::Published;
+        assert_eq!(available(&published, "acme/dest", None), vec![]);
+        assert_eq!(
+            available(&change_answered("agreed"), "acme/other", None),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn a_successful_agree_or_object_clears_the_draft() {
+        for action in [Action::Object("Reads pid".into()), Action::Agree(None)] {
+            let mut model = on_decide();
+            model.client = Arc::new(Accepting);
+            model.set_draft("01", DraftField::Reason, "Reads pid".into());
+            model.act(action);
+            let outcome = model.take_jobs().remove(0).run();
+            model.apply(outcome);
+            assert!(matches!(model.action(), Some(Load::Ready(_))));
+            assert_eq!(model.draft("01").reason, "");
+        }
+    }
+
+    #[test]
+    fn typing_the_motivo_clears_the_refusal() {
+        let mut model = on_decide();
+        model.act(Action::Object(" ".into()));
+        assert_eq!(model.refusal(), Some(Refusal::EmptyReason));
+        model.set_draft("01", DraftField::Reason, "R".into());
+        assert_eq!(model.refusal(), None);
     }
 
     #[test]
@@ -1635,6 +1941,12 @@ mod tests {
             Fake::default().next()
         }
         fn reply(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn agree(&self, _: &str, _: &str, _: Option<&str>) -> Result<WriteAnswer, CallError> {
+            Fake::default().next()
+        }
+        fn object(&self, _: &str, _: &str, _: &str) -> Result<WriteAnswer, CallError> {
             Fake::default().next()
         }
         fn init(&self, _: &str, _: bool) -> Result<Init, CallError> {
