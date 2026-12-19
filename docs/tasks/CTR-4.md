@@ -25,7 +25,7 @@ Fuera: los leves de `views.rs` que piden el `gvsd` real o rutas temporales de ot
 
 ## Acceptance
 
-- [ ] Cada uno de los diez, arreglado con su test (en rojo sin el arreglo) o, si no aplica, con el porqué en el Change log.
+- [ ] (1 a 5 hechos; 6 a 10 en otro encargo) Cada uno de los diez, arreglado con su test (en rojo sin el arreglo) o, si no aplica, con el porqué en el Change log.
 - [ ] Sus entradas, fuera de `docs/records/pending.md`.
 - [ ] Check completo en verde.
 
@@ -38,9 +38,11 @@ Fuera: los leves de `views.rs` que piden el `gvsd` real o rutas temporales de ot
 ## Change log
 
 - 2026-12-19: creada por la retro de la v0.6 (R1, Q-119: los diez leves).
+- 2026-12-19: leves 1 a 5. (1) `SaveNotice` (`lib.rs`, bajo la barra, en todas las vistas) sustituye al aviso de Repos y Ajustes. (2) `channel_values` no tenía `change`: añadido y test; las listas siguen a mano porque `wire_enum!` (`gvsd-client/contract.rs`, fuera de Files) no expone sus variantes: un test con `match` exhaustivo avisa si el contrato crece. (3) Tests de «sin actualizar» en Repos, Mensajes y Detalle y de error en Mensajes y Detalle; el error en Repos no aplica: un `repo list` roto abre Preparación. (4) `Bar` ilumina `Model::back()`. (5) La respuesta de la acción entra en el scroll del Detalle.
 
 ## Verification
 
-—
+- Leves 1 a 5: tests nuevos en `tests/views.rs` y `views.rs`; sin los cambios de `src/`, fallan los de 1, 4 y 5 (comprobado con stash; el de 2 es evidente, falta `change`; el de 3 es de cobertura y pasa también sin cambios).
+- fmt, clippy y test de Rust en verde.
 
 Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.

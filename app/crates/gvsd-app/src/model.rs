@@ -972,6 +972,11 @@ impl Model {
         self.go(Screen::Detail);
     }
 
+    /// The view the detail goes back to: the one it was opened from.
+    pub fn back(&self) -> Screen {
+        self.back
+    }
+
     /// Leaves the detail for the view it was opened from.
     pub fn close_detail(&mut self) {
         self.confirming = None;

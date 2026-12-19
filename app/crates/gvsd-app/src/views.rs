@@ -105,12 +105,13 @@ impl Component for Bar {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
         let screen = model.read().screen();
+        let origin = model.read().back();
         let acting = model
             .read()
             .repo()
             .map_or_else(|| strings::NO_REPO.to_owned(), strings::acting);
         let tab = move |text: &'static str, target: Screen| {
-            let on = screen == target || (screen == Screen::Detail && target == Screen::Messages);
+            let on = screen == target || (screen == Screen::Detail && target == origin);
             button(text, on, move || model.write().go(target))
         };
         let tabs = rect()
@@ -188,6 +189,28 @@ impl Component for UpdateNotice {
             .maybe_child(
                 button_text.map(|t| button(t, false, move || model.write().start_update())),
             )
+            .into_element()
+    }
+}
+
+/// The notice that the Repo or the theme could not be saved, under the bar on every view (`choose_repo` leaves the
+/// Repos for the Buzón, so it cannot live there).
+#[derive(PartialEq)]
+pub struct SaveNotice;
+
+impl Component for SaveNotice {
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let read = model.read();
+        rect()
+            .width(Size::fill())
+            .maybe_child(read.save_error().map(|error| {
+                para(
+                    marked(MARK_ERROR, &strings::not_remembered(error)),
+                    TEXT,
+                    palette().peligro,
+                )
+            }))
             .into_element()
     }
 }
@@ -324,13 +347,6 @@ impl Component for ReposView {
                 stale,
                 load.is_loading(),
             ))
-            .maybe_child(read.save_error().map(|error| {
-                para(
-                    marked(MARK_ERROR, &strings::not_remembered(error)),
-                    TEXT,
-                    palette().peligro,
-                )
-            }))
             .child(scroll(layout::content_height(height, 0.), content))
     }
 }
@@ -399,13 +415,6 @@ impl Component for SettingsView {
             .child(heading(strings::TAB_SETTINGS.to_owned(), false, false))
             .child(line(strings::THEME_TITLE, TEXT_TITLE, palette().tinta))
             .child(themes)
-            .maybe_child(read.save_error().map(|error| {
-                para(
-                    marked(MARK_ERROR, &strings::not_remembered(error)),
-                    TEXT,
-                    palette().peligro,
-                )
-            }))
             .child(line(strings::VIGIA_TITLE, TEXT_TITLE, palette().tinta))
             .child(para(strings::VIGIA_HELP, TEXT, palette().tinta_2))
             .child(switch)
@@ -497,10 +506,15 @@ fn shown(value: &Option<String>) -> &str {
 
 /// The values a filter offers: the names of the schemas, as the CLI writes them.
 fn channel_values() -> Vec<String> {
-    [Channel::Request, Channel::Notice, Channel::Announcement]
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect()
+    [
+        Channel::Request,
+        Channel::Notice,
+        Channel::Announcement,
+        Channel::Change,
+    ]
+    .iter()
+    .map(|value| value.as_str().to_owned())
+    .collect()
 }
 
 fn status_values() -> Vec<String> {
@@ -1182,10 +1196,13 @@ impl Component for DetailView {
                     }))
                     .child(heading(title, stale, load.is_loading())),
             )
-            .maybe_child(answer)
             .child(scroll(
                 layout::content_height(height, 0.),
-                body(load, |message| detail_content(message, kinds)),
+                rect()
+                    .width(Size::fill())
+                    .spacing(SPACING)
+                    .maybe_child(answer)
+                    .child(body(load, |message| detail_content(message, kinds))),
             ))
     }
 }
@@ -1412,6 +1429,20 @@ mod tests {
                 format!("{mark} {}", status.as_str())
             );
         }
+    }
+
+    #[test]
+    fn the_channel_filter_offers_every_channel_of_the_contract() {
+        // A new variant fails to build this match; then `channel_values` has to list it too.
+        let covered = |channel: &Channel| match channel {
+            Channel::Request | Channel::Notice | Channel::Announcement | Channel::Change => true,
+            Channel::Other(_) => false,
+        };
+        let values = channel_values();
+        for value in &values {
+            assert!(covered(&Channel::from(value.clone())), "{value}");
+        }
+        assert_eq!(values, ["request", "notice", "announcement", "change"]);
     }
 
     #[test]
