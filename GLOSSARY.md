@@ -25,14 +25,15 @@ no envía ni recibe mensajes.
 _Avoid_: almacén, base de datos, repo de mensajes
 
 **Buzón**:
-Los mensajes de un Repo que todavía piden algo de él: Peticiones sin cerrar y Avisos sin acuse.
+Los mensajes de un Repo que todavía piden algo de él: Peticiones sin cerrar, Avisos sin acuse y Cambios de contrato
+sin responder o sin adaptar.
 _Avoid_: bandeja, inbox, cola
 
 ## Canales
 
 **Canal**:
-La clase de un mensaje; decide qué espera el Origen y qué ciclo sigue. Hay cuatro: Petición, Aviso, Anuncio y
-Propuesta al flujo. Los canales no se mezclan.
+La clase de un mensaje; decide qué espera el Origen y qué ciclo sigue. Hay cinco: Petición, Aviso, Anuncio,
+Cambio de contrato y Propuesta al flujo. Los canales no se mezclan.
 _Avoid_: tipo (reservado para el Tipo de petición), tema, sala
 
 **Petición**:
@@ -54,6 +55,11 @@ _Avoid_: difusión, broadcast, release note
 **Suscripción**:
 Que un Repo reciba los Anuncios de otro.
 _Avoid_: seguimiento, watch
+
+**Cambio de contrato**:
+Mensaje del Dueño de un contrato a todos sus Consumidores: qué cambia, antes de publicarlo. No es la Petición de tipo
+`contrato`, con la que un Consumidor pide un cambio al Dueño.
+_Avoid_: propuesta de contrato, breaking change, migración
 
 **Propuesta al flujo**:
 Mensaje de un Repo a Galivelop-workflow con un cambio para el flujo de trabajo.
@@ -94,6 +100,29 @@ _Avoid_: variante, alternativa, propuesta
 **Espera de versión**:
 Condición de una Petición que se cumple cuando un Repo publica una versión igual o superior a la indicada.
 _Avoid_: bloqueo, dependencia
+
+## Cambios de contrato
+
+**Contrato**:
+Un formato compartido entre Repos con identificador de galivelop-artifacts (`grun.lock/1`).
+_Avoid_: esquema (es solo el archivo que lo describe), protocolo, API
+
+**Dueño**:
+El Repo que publica un Contrato: el de su namespace.
+_Avoid_: proveedor, autor
+
+**Consumidor**:
+El Repo que usa un Contrato de otro y lo tiene declarado; esa declaración es un **Consumo**.
+_Avoid_: cliente, dependiente, suscrito
+
+**Conformidad**:
+La decisión de la persona de que un Cambio de contrato no estorba a su Consumidor. Su contraria es la **Objeción**, con
+su motivo.
+_Avoid_: aceptación, aprobación, veto
+
+**Adaptado**:
+El Consumidor que ya usa el Contrato nuevo, con un commit o una versión que lo prueba, o que ha dejado de usarlo.
+_Avoid_: migrado, actualizado
 
 ## La app
 

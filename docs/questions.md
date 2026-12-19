@@ -928,3 +928,156 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: basta una orden para que el agente del Origen reciba los archivos comprobados; el botón puede venir después
 - Answer: a
 - Answered: 2026-12-15
+
+## Q-104
+- Refs:
+- Status: answered
+- Asked: 2026-12-16
+- Question: v0.6, forma: a) un Canal nuevo, un solo mensaje del dueño del contrato a todos sus consumidores, con un estado por consumidor; b) una Petición por consumidor, creadas de golpe y enlazadas entre sí; c) ampliar el Anuncio, sin respuesta de nadie
+- Recommendation: a: es un solo mensaje con una sola discusión, y se ve de un vistazo quién falta; con b hay que repetir el texto y reunir las respuestas a mano
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-105
+- Refs:
+- Status: answered
+- Asked: 2026-12-16
+- Question: v0.6, quién consume: a) cada Repo declara en el Repo de datos los contratos que consume, y una orden los busca en su checkout y propone la lista para confirmarla; b) solo la búsqueda automática, sin declarar nada; c) el dueño escribe los destinatarios a mano en cada Propuesta
+- Recommendation: a: es lo único que cubre las constantes en el código y las lecturas de --json; la búsqueda evita depender de la memoria
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-106
+- Refs:
+- Status: answered
+- Asked: 2026-12-16
+- Question: v0.6, qué se espera de cada consumidor: a) dos respuestas: antes del cambio, conforme u objeción con motivo, y después de publicarlo, adaptado; b) solo la de antes; c) solo la de después
+- Recommendation: a: son los dos fallos vistos: avisar tarde y copias que se quedan atrás sin que nadie lo note
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-107
+- Refs:
+- Status: answered
+- Asked: 2026-12-16
+- Question: v0.6, qué contratos: a) solo los que tienen identificador de gart (grun.lock/1, gvsd.inbox/1), y lo demás sigue como Petición de tipo contrato; b) también contratos con nombre libre (una variable de entorno, una orden de la CLI)
+- Recommendation: a: un identificador exacto permite saber quién es el dueño y quién consume; lo demás ya funciona como Petición
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-108
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, nombre del Canal nuevo: a) Cambio de contrato; b) Propuesta de contrato; c) otro
+- Recommendation: a: Cambio de contrato; «Propuesta» ya es del canal del flujo, y el Tipo de petición contrato (un consumidor pide al dueño que cambie algo) sigue igual
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-109
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, qué lleva el mensaje: a) el identificador de ahora y el nuevo (grun.lock/1 a grun.lock/2, o el mismo si es compatible), qué cambia y el commit del remoto del dueño con el borrador del esquema; b) además, una copia del esquema dentro del Repo de datos; c) solo texto
+- Recommendation: a: cada repo tiene el esquema en su remoto y el Repo de datos sigue llevando solo mensajes (ADR 0007)
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-110
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, cambios compatibles (un campo opcional nuevo): a) solo piden adaptado después de publicar; los que rompen piden las dos respuestas; b) todos piden las dos; c) los compatibles no piden nada
+- Recommendation: a: si es compatible nadie tiene que opinar antes, pero una copia vieja sigue siendo una copia vieja
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-111
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, quién responde en el consumidor: a) conforme u objeción lo decide la persona, con lo que el agente haya mirado en el código; adaptado lo apunta el agente con un commit comprobado en el remoto; b) todo el agente; c) todo la persona
+- Recommendation: a: como las Peticiones (Q-4): la persona decide, el agente prepara; adaptado es un hecho comprobable
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-112
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, una objeción: a) no bloquea, pero gvsd no deja marcar el cambio como publicado hasta que el dueño la conteste, y seguir adelante con ella lo decide la persona con un motivo; b) bloquea hasta que el consumidor la retire; c) es solo informativa
+- Recommendation: a: no para al dueño por un consumidor olvidado, y no deja pasar una objeción sin contestar
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-113
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, un consumidor que no contesta: a) sin plazo; al publicar, gvsd enseña quién falta y pide confirmarlo; b) con una fecha límite en el mensaje; c) bloquea hasta que conteste
+- Recommendation: a: la lista de quién falta ya avisa; un plazo solo añade fechas que vigilar
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-114
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, la app: a) el cambio sale en el Buzón con Conforme y Objetar, y su detalle enseña el estado de cada consumidor; crear y declarar, solo con la CLI; b) además crear cambios y declarar consumos desde la app; c) nada en la app
+- Recommendation: a: es donde ya decides las Peticiones; crear un cambio pide leer código y lo hace el agente
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-115
+- Refs:
+- Status: answered
+- Asked: 2026-12-17
+- Question: v0.6, caso real que cierra la versión: a) un cambio de grun.lock/1 (dueño galivelop-runtime; lo usan hoy voice-generator y worlds), con la versión para Windows como candidato si runtime la confirma; b) un cambio de gvsd.inbox/1, que es nuestro y solo lo lee el flujo; c) una prueba declarada
+- Recommendation: a: son consumidores de dos clases (copia en voice-generator, constante propia en worlds), justo lo que hoy no se ve
+- Answer: a
+- Answered: 2026-12-17
+
+## Q-116
+- Refs: CTR-3
+- Status: answered
+- Asked: 2026-12-19
+- Question: Retro v0.6, G1: ¿partir los encargos a gw-worker de más de ~50 llamadas o más de un módulo?
+- Recommendation: a) sí: nota en .claude/gw/gw-orchestrate-dealer.md
+- Answer: a
+- Answered: 2026-12-19
+
+## Q-117
+- Refs: CTR-3
+- Status: answered
+- Asked: 2026-12-19
+- Question: Retro v0.6, G2: ¿orquestar la implementación de un diseño cerrado desde sonnet medium, opus solo para diseño?
+- Recommendation: a) sí: la v0.7 se implementa con la sesión en sonnet medium
+- Answer: a
+- Answered: 2026-12-19
+
+## Q-118
+- Refs: CTR-3
+- Status: answered
+- Asked: 2026-12-19
+- Question: Retro v0.6, G3: ¿apuntar en Costes conocidos esperar procesos con Monitor o notificación, no sondeando?
+- Recommendation: a) sí: nota en .claude/gw/gw-opt-tokens.md
+- Answer: a
+- Answered: 2026-12-19
+
+## Q-119
+- Refs: CTR-3
+- Status: answered
+- Asked: 2026-12-19
+- Question: Retro v0.6, R1: ¿tarea CTR-4 para la v0.7 que barra los leves de views.rs?
+- Recommendation: a) sí, con los diez leves; b) solo los de tests (16, 20, 23, 94, 125); c) no
+- Answer: a
+- Answered: 2026-12-19
+
+## Q-120
+- Refs: CTR-3
+- Status: answered
+- Asked: 2026-12-19
+- Question: Retro v0.6, R2: ¿llevar al flujo el fallo del guardia de alcance con comodines y palabras sueltas?
+- Recommendation: a) sí: queda en «For Galivelop-workflow» para gw-harvest
+- Answer: a
+- Answered: 2026-12-19

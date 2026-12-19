@@ -1,0 +1,127 @@
+{
+  "$id": "gvsd.consumes.scan/1",
+  "$comment": "Lo que gvsd consumes scan --json devuelve: found (en archivos que no son .md, con declared), docs (solo en .md, sin proponer), gone (declarado y no visto en los archivos con seguimiento: no quiere decir que ya no se use, quitarlo es decision de quien lo declaro), skipped (archivos demasiado grandes, sin leer) y unreadable (archivos que no se pudieron leer, con el motivo). stale y synced solo van si el refresco fallo y se leyo el clon local.",
+  "type": "object",
+  "required": [
+    "kind",
+    "repo",
+    "found",
+    "docs",
+    "gone",
+    "skipped",
+    "unreadable"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.consumes.scan/1"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+    },
+    "found": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "paths",
+          "declared"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "declared": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "docs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "paths"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "gone": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unreadable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "stale": {
+      "const": true
+    },
+    "synced": {
+      "$ref": "#/$defs/instant"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    }
+  }
+}

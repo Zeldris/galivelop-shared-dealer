@@ -88,9 +88,6 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - ACT-1 (observación): `reason: " "` en un `return` vale en el esquema (la CLI sí lo rechaza), y los textos de una Pieza se aceptan sin recortar y con NUL.
 - ACT-1 (observación): `ops.py` y `delivery.py` usan ayudantes privados de `core.py` (`_is_relative_path`).
 - ACT-1 sin probar en Windows: `git.blob_digests` (hilos y `taskkill`); lo comprueba la persona con un `deliver --files` real.
-- ACT-2 (leve): el esquema del evento admite un `delivery.commit` de 7 a 64 hexadecimales junto a `files`, y `fetch` pide el sha entero (40 o 64). `deliver` siempre escribe el entero; solo pasaría con un evento hecho a mano. Exigirlo en el núcleo cuando hay `files`.
-- ACT-2 (leve): `fetch` baja el árbol entero del commit entregado, no solo los archivos de la Entrega; con un Destino grande se notará (mirar `--filter=blob:none`).
-- ACT-2 (observación): con `GIT_DEFAULT_HASH=sha256` en el entorno, `fetch` de un commit sha1 fallaría (por lectura).
 - ACT-2 (observación): `show` y otras lecturas tapan con `***` una ruta que contenga el usuario del remoto (8 letras o más); solo `fetch` enseña las suyas tal cual. `fetch.py` usa la privada `delivery._raw_origin`.
 - ACT-2 sin probar en Windows ni macOS (junctions, borrado de los objetos de git de solo lectura, Ctrl-C) ni contra GitHub real: lo comprueba la persona con un `gvsd fetch` de verdad.
 - ACT-3 (leve): el cliente Rust lee enteros que el esquema rechaza: `size` por encima de 2^53−1 escrito como entero, y `width` o `height` a 0 (`contract.rs`, `visit_u64`). Solo con un documento que no pasó por el esquema.
@@ -98,10 +95,31 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - ACT-3 (observación): ningún test del Detalle con una Petición devuelta y sin Entrega vigente (`accepted`, con `returns` y sin `delivery`); por lectura se ve bien.
 - ACT-3 (observación): el Detalle no está virtualizado y cada tecla de la respuesta lo rehace entero: 2-3 ms con 93 archivos y 93 Piezas, 21-26 ms con 1000 y 1000 (`opt-level=2`, sin ventana, 2026-12-16). Si molesta, separar el contenido del borrador.
 - `tests/test_members.py` y `tests/test_privacy.py` (leve): clases después del `if __name__ == "__main__"`, que no corren al ejecutar el archivo suelto (con `discover` sí).
-- Cierre v0.5 (leve): `fetch.py`, con `--force`, la copia de seguridad de un archivo 0600 (`shutil.copy2`) tiene un momento los permisos del umask con el contenido ya dentro; crearla 0600 y luego `copystat`.
-- Cierre v0.5 (leve): `fetch.py` `_copy`, entre `open(temp, "xb")` y `os.chmod` el temporal tiene los permisos del umask; con `mode`, crearlo ya 0600 (`O_BINARY` en Windows). Va con el anterior.
-- Cierre v0.5 (leve, sin confirmar en Windows): `fetch.py` `_outside_git` no ve el nombre corto 8.3 de una carpeta de git con otro nombre (`GITMET~1/hooks/pre-commit` con `--separate-git-dir`); comparar con `samefile` las carpetas que existen. El `.git` normal está cubierto.
+- LEV-3 (por comprobar en Windows, la persona): `python -B -m unittest -v tests.test_fetch.CheckoutTest.test_the_real_short_name_of_the_git_folder_on_windows`; nunca se ha ejecutado y se salta si el disco no crea nombres 8.3.
+- LEV-3 (observación, anterior): `fetch --force` conserva los permisos del archivo, pero no su grupo: la copia de seguridad y el archivo final de uno 0640 de un grupo restringido quedan legibles para el grupo primario de la persona (demostrado en la copia). Dejar la copia en 0600 y hacer `fchown` antes del `chmod`, sin bits de grupo si falla.
+- LEV-3 (observación, anterior, sin probar en Windows): `paths.py` solo reconoce `git~1`; si `.git` es un archivo y su nombre corto es otro, `--force` podría sustituirlo. Comparar también `top/.git` con `samefile`.
+- LEV-3 (leve, anterior): `skillsinstall.py` `_backup` crea `SKILL.md.bak` con los permisos del umask, sin copiar los del original.
 - Cierre v0.5 (observación): `fetch.py`, un segundo Ctrl-C en los microsegundos entre un fallo y `_uninterrupted` se salta el deshacer.
 - Cierre v0.5 (observación): `paths.check_paths` no mira la longitud: `deliver` acepta un nombre de más de 255 bytes en UTF-8, que Linux no admite.
-- Cierre v0.5 (nota al `--filter=blob:none` de ACT-2): `ls-tree -r -l` pide el tamaño de todos los blobs, así que el filtro solo no ahorra nada.
 - Cierre v0.5 (por comprobar, la persona): la primera Petición de activos nacida de una necesidad real del Portal. La v0.5 se cerró con una prueba declarada (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas). Si la prueba ya no hace falta, borrar `src/img/prueba-gvsd/` del Portal.
+- CTR-1 (leve): `consumes.tracked()` lee git en modo texto: un archivo cuyo nombre no es UTF-8 o lleva `\r` no se busca en `scan`. Usar `git.run(..., text=False)` y `os.fsdecode`, con las salidas a salvo de surrogates.
+- CTR-1 (leve): `scan` solo se salta `gart/` en la raíz: una copia en otra carpeta (`third_party/gart/`) propone ids que no se consumen. Saltar toda carpeta `gart` con su `VENDOR.json`.
+- CTR-1 (leve): `scan` solo mira si el archivo es un enlace, no sus carpetas: una carpeta con seguimiento cambiada en el disco por un enlace se lee fuera del checkout (salen el id y la ruta, no el contenido).
+- CTR-1 (leve): un `--where` de más de 500 caracteres o un id de más de 200 fallan con `bad_write` en vez de `usage` (`consumes.py`, `cli.py`).
+- CTR-1 (observación): `scan` propone también lo que solo nombran los tests y las copias de otros paquetes (`grun/` en voice-generator: 8 ids casi todos internos). Tenerlo en cuenta al declarar los Consumos reales para cerrar la v0.6.
+- LEV-3 (leve): `gvsd.message/1` (`gvsd/schemas/gvsd.message.1.schema.json`, `delivery.commit`) sigue admitiendo un sha corto junto a `files`; el evento ya no. Poner la misma condición, con su test.
+- LEV-3 (observación): `fetch` abre 2 conexiones en el caso normal (antes 1) y repite el primer intento si falla: con una llave SSH que pida toque o un gestor de credenciales con ventana, la persona lo ve más de una vez. Mirarlo en la prueba contra GitHub real.
+- LEV-3 (observación): el tamaño de los archivos de la Entrega se comprueba con los blobs ya descargados; un archivo mayor de lo declarado se baja antes de rechazarse.
+- LEV-3 (por comprobar, la persona): la descarga parcial de `fetch` contra GitHub real, en Windows y en macOS; y con un git antiguo de verdad (los tests lo simulan).
+- CTR-2 (leve): en Peticiones, Avisos y Anuncios, `show`, `list` e `inbox` en texto sacan título, cuerpo e Hilo sin escapar los caracteres de control (un `\r` o un ESC puede imitar o tapar una línea); el Cambio de contrato ya los escapa con `_plain` (`views.py`). `consumes.show` no escapa DEL, C1 ni los controles bidi.
+- CTR-2 (leve): `deliver --commit` acepta 4 a 6 cifras y falla tras leer el Repo de datos con `not_allowed` (`invalid`) y el texto del núcleo, en vez de `usage` antes de la red; `change` ya lo exige (`change.draft_commit`).
+- CTR-2 (leve): los errores de `change` sacan `--schema` sin escapar los caracteres de control, y los avisos de `_consumers` el nombre de un archivo de `consumes/` del Repo de datos (`change.py`).
+- CTR-2 (observación): v0.6.md cuenta como Consumidores a todos los que declaran; la CLI deja fuera, con aviso, a quien no está dado de alta (h3-cli.md). Decirlo también en v0.6.md.
+- CTR-2 (observación): sin test de que un reintento tras un push rechazado no repita el git del borrador de `change` (lo hace `Checker._done`).
+- CTR-2 (observación): `adapt` con dos Cambios abiertos del mismo contrato: adaptarse al segundo tras moverse al primero añade `next` y deja declarado el del primero (`change.py`, `_moved`); sin test.
+- CTR-2 (leve): `adapt` añade `next` a un `consumes/` con 500 contratos (`maxItems` de `gvsd.consumes/1`) y escribe un archivo que su esquema rechaza (`change.py`, `_moved`).
+- CTR-2 (leve): `publish --despite-objections --reason --person` sin Objeción mantenida se acepta y deja el actor `person` sin `despite` (`cli.py`, `_run_publish`); inocuo.
+- CTR-2 (leve): `nonlocal outcome` y `outcome = result` redundantes en `_run_publish` (`cli.py`).
+- CTR-3 (leve): en `gvsd-client` los campos obligatorios del esquema (`ContractChange.breaking`, `Draft.commit`, `Closed.reason`, `Published.at`, `Adapted.at`) no son `Option`: una CLI más nueva que omita uno rompe el Message entero (`contract.rs`); coherente con el esquema de hoy.
+- CTR-3 (leve): en el Buzón, `replies` de un Cambio de contrato cuenta todas las respuestas del Hilo, también las de otros Consumidores, aunque `updated` ya no las cuenta (`gvsd/inbox.py`).
+- CTR-3 (leve): con 20 Consumidores ningún test prueba que el último se alcance con el desplazamiento del Detalle; los tests solo miden la anchura (`app/crates/gvsd-app/tests/views.rs`).

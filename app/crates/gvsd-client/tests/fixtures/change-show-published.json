@@ -1,0 +1,138 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000001",
+  "short": "C-000001",
+  "channel": "change",
+  "status": "published",
+  "from": "acme/galivelop-runtime",
+  "title": "Lock 2",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [
+    {
+      "repo": "acme/galivelop-runtime",
+      "actor": "agent",
+      "at": "2000-01-01T00:00:00.000Z",
+      "text": "pid stays",
+      "objection": "acme/gworld"
+    }
+  ],
+  "body": "why",
+  "contract": {
+    "current": "grun.lock/1",
+    "next": "grun.lock/2",
+    "breaking": true
+  },
+  "draft": {
+    "commit": "0000000000000000000000000000000000000000",
+    "schema": "schemas/grun.lock.2.json"
+  },
+  "published": {
+    "commit": "0000000000000000000000000000000000000000",
+    "at": "2000-01-01T00:00:00.000Z"
+  },
+  "consumers": [
+    {
+      "repo": "acme/gvoice",
+      "response": "agreed",
+      "reason": "fine"
+    },
+    {
+      "repo": "acme/gworld",
+      "response": "agreed"
+    }
+  ],
+  "events": [
+    {
+      "id": "00000000000000000000000002",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-cli",
+        "email": "t@invalid"
+      }
+    },
+    {
+      "id": "00000000000000000000000005",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gworld",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000006",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gvoice",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000003",
+      "applied": true,
+      "event": "agree",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gvoice",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000004",
+      "applied": true,
+      "event": "object",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gworld",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000007",
+      "applied": true,
+      "event": "reply",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      },
+      "text": "pid stays"
+    },
+    {
+      "id": "00000000000000000000000008",
+      "applied": true,
+      "event": "agree",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gworld",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000009",
+      "applied": true,
+      "event": "publish",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app",
+        "email": "t@invalid"
+      }
+    }
+  ]
+}

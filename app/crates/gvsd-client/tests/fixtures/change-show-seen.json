@@ -1,0 +1,105 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000011",
+  "short": "C-000011",
+  "channel": "change",
+  "status": "open",
+  "from": "acme/galivelop-runtime",
+  "title": "Lock 2",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [
+    {
+      "repo": "acme/galivelop-runtime",
+      "actor": "agent",
+      "at": "2000-01-01T00:00:00.000Z",
+      "text": "pid stays",
+      "objection": "acme/gvoice"
+    }
+  ],
+  "body": "why",
+  "contract": {
+    "current": "grun.other/1",
+    "next": "grun.other/2",
+    "breaking": true
+  },
+  "draft": {
+    "commit": "0000000000000000000000000000000000000000",
+    "schema": "schemas/grun.other.2.json"
+  },
+  "consumers": [
+    {
+      "repo": "acme/gart",
+      "response": "pending"
+    },
+    {
+      "repo": "acme/gvoice",
+      "response": "objected",
+      "reason": "needs the old pid",
+      "answered": true
+    },
+    {
+      "repo": "acme/gworld",
+      "response": "seen"
+    }
+  ],
+  "events": [
+    {
+      "id": "00000000000000000000000012",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-cli",
+        "email": "t@invalid"
+      }
+    },
+    {
+      "id": "00000000000000000000000013",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gworld",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000014",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gvoice",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000015",
+      "applied": true,
+      "event": "object",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gvoice",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000016",
+      "applied": true,
+      "event": "reply",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-runtime",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      },
+      "text": "pid stays"
+    }
+  ]
+}

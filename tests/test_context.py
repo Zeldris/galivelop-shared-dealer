@@ -184,5 +184,18 @@ class ActorTest(Failing):
             context.actor("robot", "x")
 
 
+class ChangeId(unittest.TestCase):
+    def test_the_short_id_of_a_contract_change(self):
+        full = ulid("7F3A2C")
+        data = {"channel": "change", "title": "t", "body": "b", "consumers": ["acme/gart"],
+                "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
+                "draft": {"commit": "abc1234", "schema": "s.json"}}
+        result = core.compute([dict(created(full), data=data)])
+        for given in (full, "C-7f3a2c", "c-7F3A2C", "7f3a2c"):
+            self.assertEqual(context.resolve_message(given, result).id, full)
+        with self.assertRaisesRegex(GvsdError, "did you mean C-7f3a2c"):
+            context.resolve_message("P-7f3a2c", result)
+
+
 if __name__ == "__main__":
     unittest.main()

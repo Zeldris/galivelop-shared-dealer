@@ -33,7 +33,11 @@
         "withdraw",
         "reply",
         "wait",
-        "return"
+        "return",
+        "agree",
+        "object",
+        "publish",
+        "adapt"
       ]
     },
     "at": {
@@ -95,7 +99,8 @@
                 "enum": [
                   "request",
                   "notice",
-                  "announcement"
+                  "announcement",
+                  "change"
                 ]
               }
             },
@@ -253,6 +258,80 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "channel": {
+                      "const": "change"
+                    }
+                  },
+                  "required": [
+                    "channel"
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "const": "change"
+                    },
+                    "title": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "contract": {
+                      "type": "object",
+                      "properties": {
+                        "current": {
+                          "$ref": "#/$defs/contractId"
+                        },
+                        "next": {
+                          "$ref": "#/$defs/contractId"
+                        },
+                        "breaking": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "current",
+                        "next",
+                        "breaking"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "draft": {
+                      "type": "object",
+                      "properties": {
+                        "commit": {
+                          "$ref": "#/$defs/commit"
+                        },
+                        "schema": {
+                          "$ref": "#/$defs/text"
+                        }
+                      },
+                      "required": [
+                        "commit",
+                        "schema"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "consumers": {
+                      "$ref": "#/$defs/repos"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "title",
+                    "body",
+                    "contract",
+                    "draft",
+                    "consumers"
+                  ],
+                  "additionalProperties": false
+                }
               }
             ]
           }
@@ -332,8 +411,7 @@
                 "maxProperties": 1,
                 "properties": {
                   "commit": {
-                    "type": "string",
-                    "pattern": "^[0-9a-f]{7,64}$"
+                    "$ref": "#/$defs/commit"
                   },
                   "version": {
                     "$ref": "#/$defs/version"
@@ -371,6 +449,24 @@
                     "files": false
                   }
                 }
+              },
+              {
+                "if": {
+                  "required": [
+                    "files"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "delivery": {
+                      "properties": {
+                        "commit": {
+                          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -395,6 +491,9 @@
             "properties": {
               "text": {
                 "$ref": "#/$defs/text"
+              },
+              "objection": {
+                "$ref": "#/$defs/repo"
               }
             },
             "required": [
@@ -469,6 +568,152 @@
             "required": [
               "reason"
             ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "agree"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "object"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "publish"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "commit": {
+                "$ref": "#/$defs/commit"
+              },
+              "version": {
+                "$ref": "#/$defs/version"
+              },
+              "consumers": {
+                "$ref": "#/$defs/repos"
+              },
+              "without": {
+                "$ref": "#/$defs/repos"
+              },
+              "despite": {
+                "$ref": "#/$defs/repos"
+              },
+              "reason": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "dependentRequired": {
+              "despite": [
+                "reason"
+              ]
+            },
+            "additionalProperties": false,
+            "if": {
+              "required": [
+                "commit"
+              ]
+            },
+            "then": {
+              "properties": {
+                "version": false
+              }
+            },
+            "else": {
+              "required": [
+                "version"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "adapt"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "commit": {
+                "$ref": "#/$defs/commit"
+              },
+              "version": {
+                "$ref": "#/$defs/version"
+              },
+              "dropped": {
+                "const": true
+              }
+            },
+            "minProperties": 1,
+            "maxProperties": 1,
             "additionalProperties": false
           }
         }
@@ -587,6 +832,23 @@
             "piece"
           ]
         }
+      }
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "contractId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_.]*/(0|[1-9][0-9]*)$",
+      "maxLength": 200
+    },
+    "repos": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/repo"
       }
     }
   }

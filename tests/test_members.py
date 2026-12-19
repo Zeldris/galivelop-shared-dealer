@@ -5,7 +5,8 @@ from pathlib import Path
 from gvsd import core, ids, members, ops, schemas
 from gvsd.datarepo import Snapshot
 from gvsd.errors import Refused
-from tests.test_core import DEST, MSG, ORIGIN, OTHER, at, created, ev
+from tests.test_core import (DEST, LATE, MSG, ORIGIN, OTHER, OWNER, USER_A, USER_B, adapt, agree, answer, at, change,
+                             created, ev, objection, publish)
 
 ADMIN = "ana@example.org"
 GUEST = "bob@example.net"
@@ -196,6 +197,145 @@ class UnreadableMembersCloseThePermissions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangePermissions(unittest.TestCase):
+    """Un Cambio de contrato (v0.6): la misma regla al escribir (`ops.authorize`) y en `check` (`audit`)."""
+
+    ALL = (USER_A, USER_B)
+
+    def admin(self):
+        return member(ADMIN, entry(T0, ADMIN, True, ["zeldris/*"], [("zeldris/*", "zeldris/*")]))
+
+    def people(self, receives=(), sends=()):
+        return [self.admin(), member(GUEST, entry(T1, ADMIN, False, receives, sends))]
+
+    def judge(self, people, before, event):
+        """Los motivos de `audit` sobre `event` (de GUEST), comprobando que escribirlo da lo mismo."""
+        before = [signed(e, ADMIN) for e in before]
+        event = signed(event, GUEST)
+        audited = [p for p in members.audit(people, [*before, event]) if p.event == event["id"]]
+        self.assertTrue(all(p.code == members.NOT_PERMITTED for p in audited), audited)
+        snapshot = Snapshot(before, {}, {p["email"]: p for p in people}, [], None, False, None)
+        found = core.compute(before).messages.get(MSG)
+        given = ({"channel": "change", "to": None, "consumers": [c.repo for c in found.consumers]}, found.origin) \
+            if found else ()
+        try:
+            ops.authorize(snapshot, event, *given)
+            written = []
+        except Refused as refused:
+            self.assertEqual(refused.code, members.NOT_PERMITTED)
+            written = [refused.message.partition(" is not permitted: ")[2]]
+        self.assertEqual([p.message.partition(": ")[2] for p in audited], written)
+        return written
+
+    def test_the_owner_needs_to_send_to_every_consumer(self):
+        owner_events = ([], change(1)), ([change(1)], publish(2)), ([change(1)], ev("withdraw", 2, OWNER)), \
+            ([change(1), publish(2)], ev("close", 3, OWNER, {"reason": "x"}, actor="person")), \
+            ([change(1)], ev("reply", 2, OWNER, {"text": "x"})), \
+            ([change(1), ev("ack", 2, USER_A), objection(3, USER_A)], answer(4, USER_A))
+        for before, event in owner_events:
+            with self.subTest(event=event["event"]):
+                some = self.people(sends=[(OWNER, USER_A)])
+                self.assertEqual(self.judge(some, before, event), [f"no puede enviar de {OWNER} a {USER_B}"])
+                self.assertEqual(self.judge(self.people(receives=self.ALL), before, event),
+                                 [f"no puede enviar de {OWNER} a {USER_A}, {USER_B}"])
+                both = self.people(sends=[(OWNER, USER_A), (OWNER, USER_B)])
+                self.assertEqual(self.judge(both, before, event), [])
+
+    def test_a_consumer_needs_to_receive_on_itself(self):
+        seen = [change(1), ev("ack", 2, USER_A)]
+        for before, event in (([change(1)], ev("ack", 2, USER_A)), (seen, agree(3, USER_A)), (seen, objection(3, USER_A)),
+                              ([change(1), publish(2)], adapt(3, USER_A)), (seen, ev("reply", 3, USER_A, {"text": "x"}))):
+            with self.subTest(event=event["event"]):
+                wrong = self.people(receives=[USER_B], sends=[(OWNER, "zeldris/*"), (USER_A, OWNER)])
+                self.assertEqual(self.judge(wrong, before, event), [f"no puede recibir en {USER_A}"])
+                self.assertEqual(self.judge(self.people(receives=[USER_A]), before, event), [])
+
+    def test_a_repo_that_is_neither_is_not_let_through(self):
+        everything = self.people(receives=["zeldris/*"], sends=[("zeldris/*", "zeldris/*")])
+        for event in (ev("ack", 2, OTHER), ev("reply", 2, OTHER, {"text": "x"}), publish(2, repo=OTHER),
+                      ev("withdraw", 2, OTHER)):
+            with self.subTest(event=event["event"]):
+                self.assertEqual(self.judge(everything, [change(1)], event),
+                                 [f"{OTHER} no es el Dueño ni un Consumidor del Cambio de contrato"])
+
+    def test_publishing_counts_the_consumers_it_adds(self):
+        people = self.people(sends=[(OWNER, USER_A), (OWNER, USER_B)])
+        event = publish(2, version="1", consumers=[LATE])
+        self.assertEqual(self.judge(people, [change(1)], event), [f"no puede enviar de {OWNER} a {LATE}"])
+
+    def test_a_consumer_added_at_publishing_counts_only_from_then_on(self):
+        people = self.people(receives=[LATE], sends=[(OWNER, USER_A), (OWNER, USER_B)])
+        added = publish(3, version="1", consumers=[LATE])
+        early, late = ev("reply", 2, OWNER, {"text": "x"}), ev("reply", 4, OWNER, {"text": "x"})
+        too_soon, adapted = ev("reply", 2, LATE, {"text": "x"}), adapt(5, LATE)
+        events = [signed(change(1), ADMIN), signed(added, ADMIN),
+                  *(signed(e, GUEST) for e in (early, late, too_soon, adapted))]
+        problems = members.audit(people, events)
+        self.assertEqual({p.event: p.message for p in problems}, {
+            too_soon["id"]: f"{GUEST}: {LATE} no es el Dueño ni un Consumidor del Cambio de contrato",
+            late["id"]: f"{GUEST}: no puede enviar de {OWNER} a {LATE}"})
+
+    def test_an_event_the_core_ignores_does_not_change_who_is_a_consumer(self):
+        people = self.people(receives=[OTHER])
+        for intruder in (publish(2, repo=OTHER, version="1", consumers=[OTHER]),
+                         change(2, repo=OTHER, consumers=[OTHER]),
+                         ev("created", 2, OTHER, {"channel": "announcement", "title": "t", "version": "1"})):
+            with self.subTest(event=intruder["event"], channel=intruder["data"].get("channel")):
+                self.assertEqual(self.judge(people, [change(1), intruder], ev("ack", 3, OTHER)),
+                                 [f"{OTHER} no es el Dueño ni un Consumidor del Cambio de contrato"])
+
+    def test_a_publish_of_another_repo_in_the_same_millisecond_does_not_move_the_publication(self):
+        people = self.people(receives=[LATE], sends=[(OWNER, USER_A), (OWNER, USER_B)])
+        id_of = "01J0000000000000000000000".__add__
+        foreign = ev("publish", 2, OTHER, {"version": "1", "consumers": [LATE]}, id=id_of("1"))
+        early = ev("reply", 2, LATE, {"text": "x"}, id=id_of("2"))
+        real = ev("publish", 2, OWNER, {"version": "1", "consumers": [LATE]}, id=id_of("3"))
+        events = [signed(e, ADMIN) for e in (change(1), foreign)] + [signed(e, GUEST) for e in (early, real)]
+        problems = {p.event: p.message for p in members.audit(people, events)}
+        self.assertEqual(problems.get(early["id"]),
+                         f"{GUEST}: {LATE} no es el Dueño ni un Consumidor del Cambio de contrato")
+
+    def test_an_owner_that_is_also_a_consumer(self):
+        mine = change(1, consumers=[USER_A, OWNER])
+        receives, sends = self.people(receives=[OWNER]), self.people(sends=[(OWNER, USER_A), (OWNER, OWNER)])
+        seen = [mine, ev("ack", 2, OWNER)]
+        self.assertEqual(self.judge(receives, [mine], ev("ack", 2, OWNER)), [])
+        self.assertEqual(self.judge(sends, [mine], ev("ack", 2, OWNER)), [f"no puede recibir en {OWNER}"])
+        for people in (receives, sends):  # una respuesta suelta vale con cualquiera de los dos papeles
+            self.assertEqual(self.judge(people, [mine], ev("reply", 2, OWNER, {"text": "x"})), [])
+        self.assertEqual(self.judge(receives, [*seen, objection(3, OWNER)], answer(4, OWNER)),
+                         [f"no puede enviar de {OWNER} a {USER_A}, {OWNER}"])
+        self.assertEqual(self.judge(receives, [mine], publish(2)), [f"no puede enviar de {OWNER} a {USER_A}, {OWNER}"])
+
+    def test_an_invalid_created_is_left_to_the_core(self):
+        for bad in (change(1, next="grun.lock/1"), change(1, consumers="zeldris/gworld")):
+            follower = signed(ev("ack", 2, OTHER), GUEST)
+            events = [signed(bad, ADMIN), follower]
+            self.assertEqual(members.audit(self.people(), events), [])
+            self.assertEqual(core.compute(events).ignored[-1].code, core.NO_CREATED)
+
+    def test_without_members_anything_goes(self):
+        event = change(1)
+        self.assertEqual(members.audit([], [event]), [])
+        snapshot = Snapshot([event], {}, {}, [], None, False, None)
+        ops.authorize(snapshot, ev("ack", 2, OTHER), {"channel": "change", "consumers": [USER_A]}, OWNER)
+        self.assertIs(ops.restrict(snapshot, None, at(5)), snapshot)
+
+    def test_who_sees_it(self):
+        events = [change(1), publish(2, version="1", consumers=[LATE])]
+        for receives, sends, visible in (
+                ([USER_B], [], True), ([LATE], [], True), ([], [(OWNER, USER_A)], True), ([], [(OWNER, LATE)], True),
+                ([OWNER], [], False), ([], [(USER_A, OWNER)], False), ([OTHER], [(OWNER, OTHER)], False), ([], [], False)):
+            with self.subTest(receives=receives, sends=sends):
+                people = {p["email"]: p for p in self.people(receives, sends)}
+                snapshot = Snapshot(events, {}, people, [], None, False, None)
+                self.assertEqual(len(ops.restrict(snapshot, GUEST, at(5)).events), 2 if visible else 0)
+        closed = Snapshot(events, {}, {}, [("members/x.json", "invalid")], None, False, None)
+        self.assertEqual(ops.restrict(closed, GUEST, at(5)).events, [])
+        with self.assertRaisesRegex(Refused, "members/x.json cannot be read"):
+            ops.authorize(closed, signed(ev("ack", 3, USER_A), GUEST), {"channel": "change", "consumers": [USER_A]}, OWNER)
 
 
 class OneEmailPattern(unittest.TestCase):

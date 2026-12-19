@@ -71,6 +71,11 @@ pub trait Gvsd {
     ) -> Result<WriteAnswer, CallError>;
     /// `reply <id> <text> --repo <repo>`.
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError>;
+    /// `gvsd agree <id> --person [--reason=…]` as `repo`, a Consumer of a change of contract (v0.6).
+    fn agree(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError>;
+    /// `gvsd object <id> --person --reason=…` as `repo`, a Consumer of a change of contract (v0.6); the
+    /// reason is required by the CLI.
+    fn object(&self, repo: &str, id: &str, reason: &str) -> Result<WriteAnswer, CallError>;
     /// `init --data=<data> [--create]`: sets up the data repo (`init` takes no `--via`, it writes no event).
     fn init(&self, data: &str, create: bool) -> Result<Init, CallError>;
 }
@@ -439,6 +444,16 @@ impl Gvsd for Launcher {
 
     fn reply(&self, repo: &str, id: &str, text: &str) -> Result<WriteAnswer, CallError> {
         self.call(&["reply"], Some(repo), &[], &[id, text], None)
+    }
+
+    fn agree(&self, repo: &str, id: &str, reason: Option<&str>) -> Result<WriteAnswer, CallError> {
+        let options = with_reason(vec![PERSON.into()], reason);
+        self.call(&["agree"], Some(repo), &options, &[id], None)
+    }
+
+    fn object(&self, repo: &str, id: &str, reason: &str) -> Result<WriteAnswer, CallError> {
+        let options = with_reason(vec![PERSON.into()], Some(reason));
+        self.call(&["object"], Some(repo), &options, &[id], None)
     }
 
     fn init(&self, data: &str, create: bool) -> Result<Init, CallError> {

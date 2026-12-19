@@ -8,19 +8,19 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/flujo-0.11.0`, desde `main` en `371c88f` |
-| **Fase / tarea** | **v0.5 publicada.** Flujo actualizado de la 0.10.2 a la 0.11.0 en esta rama (P4 de la [`retro`](records/retro-2026-12-16-v0.5-activos.md)); falta llevarlo a la rama de versión. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
+| **Rama** | `claude/v0.6-diseno`, desde `version/0.6.0` en `e54220a` |
+| **Fase / tarea** | **v0.5 publicada.** Flujo 0.11.0 fusionado en `version/0.6.0` (PR #32, confirmado por la persona). **v0.6 diseñada** ([`v0.6.md`](design/v0.6.md), Q-104 a Q-115 respondidas, todo «a»): `CTR-1`, `CTR-2` y `CTR-3`. `DSK-1` fusionada y `P-3h4zc1` entregada (`bd84c95`). `LEV-3` fusionada y aceptada (cada test, en rojo sin su arreglo). `CTR-1` fusionada (revisada: 7 hallazgos arreglados, 4 leves en `records/pending.md`). `CTR-2` fusionada. **`CTR-3` aceptada**: todas las tareas de la v0.6 hechas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | Fusionar el pull request de esta rama a `version/0.6.0` con el CI en verde y la confirmación de la persona ([`retro`](records/retro-2026-12-16-flujo-0.11.0.md) aprobada, revisión sin hallazgos). Después, la v0.6 (Cambios de contrato, [`roadmap-1.0.md`](design/roadmap-1.0.md)): su diseño con la persona, [`LEV-3`](tasks/LEV-3.md) y [`DSK-1`](tasks/DSK-1.md) (`P-3h4zc1`, aceptada; se entrega a galivelop-marketplace). La persona: actualizar `gvsd` y la app a la 0.5.0 en las demás máquinas antes de usar Piezas o archivos. Presupuesto de compactaciones: 1. `P-r0td7b` sigue bloqueada (`P-1xkevx` sin entregar). |
+| **Siguiente paso** | Cerrar la v0.6: fase 1 hecha (`bacfaa6`, sin hallazgos) y retro presentada ([`retro-2026-12-19-v0.6-contratos.md`](records/retro-2026-12-19-v0.6-contratos.md)); Q-116 a Q-120 contestadas (todo «a») y aplicadas; nueva tarea `CTR-4` (barrido de `views.rs`) para la v0.7. Falta: `reviewed.sh`, PR a `version/0.6.0` (skill `pr`) y fusionarlo con el CI en verde. Después, con la 0.6 instalada, el criterio de cierre de [`v0.6.md`](design/v0.6.md) «Tareas»: declarar los Consumos con `consumes scan` y hacer el cambio real. La persona: actualizar `gvsd` y la app a la 0.5.0 en las demás máquinas antes de usar Piezas o archivos. Presupuesto de compactaciones: 1. `P-r0td7b` sigue bloqueada (`P-1xkevx` sin entregar). |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ## Hecho (5 últimas)
 
-1. 2026-12-16 — **Flujo 0.11.0** (P4): copia directa, sin ediciones locales que fusionar; `AGENTS.md` y `CLAUDE.md` solo cambian de marca.
-2. 2026-12-16 — **v0.5.0 publicada**: PR #29, #30 y #31 a `main` (`371c88f`), etiqueta `v0.5.0` y Release verde.
-3. 2026-12-16 — 2026-12-16, prueba de la v0.5 con repos reales (`P-gtkgb4`, filas 73 y 74 de Tarkor repetidas): Piezas, Entrega incompleta rechazada, Entrega, Devolución, segunda Entrega, `fetch` (SHA-256 iguales; repetido, con conflicto y con `--force`) y cierre.
-4. 2026-12-16 — **ACT-3**: el Detalle de la app enseña Piezas, archivos y Devoluciones, solo lectura, y las skills `gvsd-send` y `gvsd-inbox` usan `--pieces-file`, `fetch`, `return` y `deliver` con Piezas. Revisada: 2 hallazgos leves, en `pending.md`. `P-xva4sd` comprobada y cerrada.
-5. 2026-12-15 — **ACT-2**: `gvsd fetch` trae al checkout del Origen los archivos de una Entrega, comprobados y todo o nada; `deliver` rechaza ya las rutas que no se podrían recibir (`gvsd/paths.py`). Revisada: 9 hallazgos, 8 arreglados y 1 en `pending.md`.
+1. 2026-12-19 — **`CTR-3` aceptada** (`d7c810a`, `dbe307a`): en la app, Conforme y Objetar (con motivo obligatorio y cambio de respuesta hasta publicar), Acuse del Canal y Detalle de un Cambio con contrato, borrador y Consumidores (1 y 20, claro y oscuro, anchura mínima); `h5-app.md` y `docs/marca.md` al día. Revisadas, 9 hallazgos arreglados, 1 leve a `records/pending.md`; check completo y CI en verde.
+2. 2026-12-18 — **`CTR-3`, partes 1, 3 y 2a** (`9893009`, `dfe8bf9`, `dd27c4b`): `gvsd-client` lee el Canal `change` (fixtures de la CLI real); skills `gvsd-send` y `gvsd-inbox` con Cambios de contrato (test `NamedOrdersExistTest`); sello `(at, Repo)` por Consumidor en el Buzón y la Notificación del Vigía nombra el Canal. Revisadas, 5 hallazgos arreglados, 2 leves a `records/pending.md`; check completo en verde.
+3. 2026-12-17 — **`CTR-2`, partes 1 y 2a** (`3d0fb0d`, `f665234`): núcleo, esquemas, Buzón, lectura y permisos del Cambio de contrato; revisadas, con el check completo y el CI en verde.
+4. 2026-12-16 — **Flujo 0.11.0** (P4, PR #32, [`retro`](records/retro-2026-12-16-flujo-0.11.0.md)): copia directa, sin ediciones locales que fusionar; `AGENTS.md` y `CLAUDE.md` solo cambian de marca.
+5. 2026-12-16 — **v0.5.0 publicada**: PR #29, #30 y #31 a `main` (`371c88f`), etiqueta `v0.5.0` y Release verde.
 
 ## Pendiente
 

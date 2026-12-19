@@ -371,6 +371,24 @@ fn the_writes_pass_the_repo_and_the_person() {
         expect("withdraw", &["--reason=Wrong repo"], &["P-00000a"])
     );
     launcher
+        .agree("acme/gart", "C-00000a", Some("Fine"))
+        .expect("agreed");
+    assert_eq!(
+        fake.args(),
+        expect("agree", &["--person", "--reason=Fine"], &["C-00000a"])
+    );
+    launcher
+        .agree("acme/gart", "C-00000a", None)
+        .expect("agreed");
+    assert_eq!(fake.args(), expect("agree", &["--person"], &["C-00000a"]));
+    launcher
+        .object("acme/gart", "C-00000a", "Reads pid")
+        .expect("objected");
+    assert_eq!(
+        fake.args(),
+        expect("object", &["--person", "--reason=Reads pid"], &["C-00000a"])
+    );
+    launcher
         .reply("acme/gart", "P-00000a", "A reply with spaces")
         .expect("replied");
     assert_eq!(

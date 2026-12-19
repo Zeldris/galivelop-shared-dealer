@@ -56,6 +56,12 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   `checksum` (tamaño o `sha256` distinto del de la Entrega), `exists` (en su sitio hay otra cosa) y `unsafe_path` (una
   ruta entregada que no se puede escribir sin peligro en cualquier plataforma).
 
+- Códigos de la v0.6 (`docs/design/v0.6.md`): `not_owner` (el contrato es de otro Repo; el mensaje lo nombra),
+  `no_consumers` (nadie a quien avisar: no se crea), `wrong_schema` (el `$id` del borrador no es el que toca),
+  `missing_response` (publicar sin la respuesta de alguien, que no se nombra con `--without`), `objection_open` (publicar
+  con una Objeción sin contestar, o contestada y mantenida sin `--despite-objections`) y `still_declared` (`adapt
+  --dropped` de un contrato que el Repo aún declara).
+
 ### El Repo que actúa (por defecto)
 
 - Sin `--repo`: el `owner/nombre` del `origin` de la carpeta actual, en minúsculas (Q-28), sacado de la ruta de la
@@ -69,15 +75,17 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 - **Repo:** `owner/nombre` (en minúsculas al guardarlo y sin `.git`) o el nombre corto de su alta. Un nombre corto desconocido da
   `unknown_repo`.
-- **Mensaje:** el ULID entero, el id corto (`P-7f3a2c`, la letra se comprueba) o sus 6 caracteres solos, sin
+- **Mensaje:** el ULID entero, el id corto (`P-7f3a2c`, la letra se comprueba; `C-7f3a2c` en un Cambio de contrato) o sus 6 caracteres solos, sin
   distinguir mayúsculas. Si dos mensajes casan, `ambiguous_id` con la lista de ids enteros; si ninguno,
   `unknown_message`.
 
 ### Actor
 
-- `actor.kind` es `agent` en todo, salvo en `accept` y `reject`, que solo vale la persona (h1 §Estado): la CLI escribe
-  `person` solo con la opción explícita `--person` (Q-33); sin ella, `accept` y `reject` fallan con `usage` y el mensaje
-  recuerda que esa decisión es de la persona. `actor.via` es lo de `--via`.
+- `actor.kind` es `agent` en todo, salvo en `accept`, `reject`, `agree` y `object`, que solo vale la persona (h1 §Estado):
+  la CLI escribe `person` solo con la opción explícita `--person` (Q-33); sin ella, los cuatro fallan con `usage` y el
+  mensaje recuerda que esa decisión es de la persona. `close` también la admite: en un Cambio de contrato hace falta (sin
+  ella, `not_allowed` con motivo `not_person`); en una Petición es opcional y solo cambia el `actor.kind` escrito.
+  `actor.via` es lo de `--via`.
 
 ## Subcomandos
 
@@ -93,6 +101,43 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 - Con permisos activos (v0.4), `repo add` y `subscribe` exigen ser Miembro con permisos sobre ese Repo: ver «Equipos».
 - Las Suscripciones propuestas al dar de alta (ddd §Suscripciones) no entran en la v0.1: no hay de dónde deducirlas
   sin leer el repo Destino. **(por defecto)**
+
+### Consumos (v0.6, `docs/design/v0.6.md`, ADR 0008)
+
+| Orden | Qué hace |
+|---|---|
+| `consumes add <id>… [--where <ruta o nota>]` | el Repo que actúa declara que consume esos contratos; ya declarado con el mismo `where` (o sin él), no escribe nada; con otro, lo cambia |
+| `consumes remove <id>…` | deja de declararlos; lo que no estaba no escribe nada |
+| `consumes list [--contract <id>]` | lo declarado por cada Repo; con `--contract`, solo los Repos que lo declaran |
+| `consumes scan` | solo lectura: lo que encuentra en el checkout y lo que falta por declarar |
+
+- `<id>` es `<namespace>.<nombre>/<versión>` de galivelop-artifacts (`gart/kind_id.py`); mal formado, `usage`. Uno del
+  propio Repo (su namespace en `gart/namespaces.json`, comparando solo el nombre del Repo) es `not_allowed`; un
+  namespace que no está en la tabla se admite. El Repo que actúa tiene que estar dado de alta (`unknown_repo`).
+- Permisos: `add` y `remove` piden lo mismo que `subscribe` (`authorize_repo`). La escritura se rehace sobre el estado
+  nuevo si el remoto avanzó (ADR 0004): dos máquinas que declaran a la vez conservan las dos. Los contratos se guardan
+  ordenados por identificador; `added` es el instante de la primera declaración.
+- `--json` de `add` y `remove`: `{"repo", "action": "added"|"removed"|"unchanged", "changed", "unchanged", "contracts",
+  "commit", "attempts"}`. `list`: `gvsd.consumes.list/1` (`{"consumes": [<gvsd.consumes/1>…]}` por Repo, con `stale` y
+  `synced` si el refresco falló).
+- **`scan`** corre en el checkout (la raíz del repo de git de la carpeta actual), con el Repo de datos para saber lo
+  declarado. Lee los archivos con seguimiento de git (`git ls-files -s -z`: nombres con espacios, `ñ` o saltos de línea
+  llegan enteros; en un conflicto de merge, cada archivo una vez), sin seguir enlaces, sin submódulos, sin `gart/`
+  (copia ajena) y sin binarios (un NUL en los primeros 8 KiB); uno borrado del disco se salta, uno de más de 1 MiB se
+  salta y se dice en `skipped`, y uno que no se pudo leer se dice en `unreadable` (`{path, reason}`). Busca los
+  identificadores de los namespaces de la tabla que no son del propio Repo y los de los que el Repo ya declara (aunque
+  la tabla no los conozca), enteros: ni dentro de otro nombre
+  (`xgrun.lock/1`) ni con más versión (`grun.lock/1.5`, `gworld.pack/01`); `w3.org/2000` no sale porque `w3` no está en
+  la tabla.
+- `--json` de `scan`: `gvsd.consumes.scan/1`: `found` (`{id, paths, declared}`, en archivos que no son `.md`), `docs`
+  (`{id, paths}`: solo en `.md`, sin proponer), `gone` (declarado y no visto en los archivos con seguimiento, con su `where`: puede
+  que se lea de otra forma, sin nombrar el identificador, o en un archivo que no se leyó; `scan` no sugiere nunca
+  `remove`), `skipped` y `unreadable`, con `stale` y `synced` si el refresco falló. Siempre salida 0. La orden que
+  sugiere para declarar lo que falta lleva `--repo` y `--data` si se dieron, y el texto de `where` y de las rutas
+  nunca imprime un salto de línea ni un carácter de control sin comillas.
+- Un `consumes/` ilegible o inválido del propio Repo no se da por vacío: `add` y `remove` son `bad_write` (con la ruta
+  y el motivo), y `scan` y `list` avisan por stderr sin tocar el `--json` de stdout.
+- `check` informa de un `consumes/` ilegible o inválido y de uno cuyo Repo no está dado de alta (`unregistered_repo`).
 
 ### Crear
 
@@ -114,6 +159,46 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
 
+**Cambio de contrato (v0.6).** `change <contrato> [--to <contrato>] --title <texto> (--body … | --body-file …) --commit
+<sha> --schema <ruta> [--also <repo>]... [--breaking]` escribe su `created` (`gvsd/change.py`):
+
+- El Repo que actúa es el Dueño según `gart/namespaces.json` (`not_owner`); un namespace que no está en la tabla vale, con
+  un aviso. `--to` es una versión mayor del mismo contrato. Sin `--to`, es compatible; `--breaking` sin `--to`, solo en
+  una `/0`. El cuerpo es obligatorio, como en el esquema. `--commit` lleva 7 cifras como mínimo y un contrato, 200 caracteres como máximo (los del esquema). Todo lo demás es `usage`, antes de la red.
+- **Consumidores:** los que declaran la versión de ahora en el momento de escribir, más los `--also` (dados de alta; repetir
+  uno no es un error). El propio Dueño no entra (`--also` con él, `not_allowed`, `same_repo`). Quien lo declara sin estar
+  dado de alta, o en un archivo que no se puede leer, queda fuera con un aviso. Ninguno: `no_consumers`.
+- **Borrador:** se comprueba como el commit de una Entrega, en un checkout del Dueño (`not_in_repo`, `not_pushed`).
+  `--schema` es un archivo de ese commit, desde la raíz: si falta, o es una carpeta, un enlace o un submódulo, `usage`. Si
+  es JSON (se llama `.json` o contiene un objeto JSON), su `$id` es la versión nueva o, sin `--to`, la de ahora
+  (`wrong_schema`); un `.json` que no se entiende es `usage`.
+- Dos cambios abiertos del mismo contrato valen.
+
+`publish <id> (--commit <sha> | --version <v>) [--without <repo>]... [--despite-objections --reason <texto> --person]`
+escribe el `publish` del Dueño (`gvsd/change.py`):
+
+- Un mensaje retirado es `not_allowed` (`after_final`) antes que nada: el núcleo ignoraría la retirada y el motivo sería un
+  `clock` falso. Después, el núcleo (Dueño, estado `open`, Canal) y el reloj, como en las demás transiciones.
+- **Los que entran:** los Repos dados de alta que declaran el contrato de ahora y aún no son Consumidores, sea cuando sea
+  que lo declararon (también antes del `created`, si se dieron de alta después); el Dueño no. Quien lo declara sin alta
+  queda fuera con un aviso. Un `publish` que añade alguno con un instante no posterior al `updated` del mensaje es
+  `not_allowed`, `clock`: contarían desde antes de lo ya escrito y `check` daría `not_permitted` a una respuesta
+  legítima del Dueño.
+- **Respuestas** (solo en un cambio que rompe): una Objeción sin contestar, `objection_open`, siempre; las que faltan
+  (`pending` o `seen`), `missing_response` con la lista, salvo que `--without` (repetible) las nombre todas, y nombrar a
+  otro es `usage`; una Objeción contestada y mantenida, `objection_open`, salvo `--despite-objections`, que pide `--reason`
+  y `--person` (`usage`). El evento deja escrito `without`, `despite` y `reason`.
+- `--commit` (7 cifras como mínimo) se comprueba en el remoto, en un checkout del Dueño (`not_in_repo`, `not_pushed`);
+  `--version` sin Anuncio del Dueño solo avisa, como en una Entrega.
+
+`adapt <id> (--commit <sha> | --version <v> | --dropped)` escribe el `adapt` de un Consumidor (`gvsd/change.py`):
+
+- El núcleo decide si vale (Consumidor, publicado, sin adaptar); el último que se adapta cierra el mensaje.
+- En la misma escritura, su `consumes/` pasa del contrato de ahora al nuevo, con su `where`; si no declaraba el de ahora,
+  se añade el nuevo; un cambio compatible no lo toca. Un `consumes/` que no se puede leer es `bad_write`.
+- `--dropped`: si aún declara el contrato de ahora o el nuevo, `still_declared` con la orden `consumes remove`.
+- `--commit` se comprueba en un checkout del Consumidor, como en `publish`; `--version`, igual.
+
 ### Transiciones
 
 | Orden | Evento | Extra |
@@ -121,9 +206,10 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 | `ack <id>` | `ack` | |
 | `accept <id> --person` / `reject <id> --person [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
 | `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>) [--files <ruta>]... [--piece <clave>=<ruta>]... [--candidate <clave>=<ruta>]... [--without <clave>]...` | `deliver` | §Entrega |
-| `close <id> [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
+| `close <id> [--person] [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
 | `return <id> --reason <texto>` | `return` | Devolución (v0.5): del Origen, de `delivered` a `accepted`; el motivo es obligatorio y no puede estar en blanco (`usage`). Con permisos activos exige `sends` del canal, como las demás acciones del Origen (`not_permitted`); desde el Destino o fuera de estado, `not_allowed` con su motivo |
-| `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | |
+| `agree <id> --person [--reason …]` / `object <id> --person --reason <texto>` | `agree` / `object` | un Consumidor de un Cambio de contrato, tras su Acuse y hasta que se publique |
+| `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | `--objection <repo>`: el Dueño contesta la Objeción de ese Consumidor; en otro Canal, `usage` |
 | `wait <id> <repo>@<versión>` | `wait` | |
 
 - Antes de escribir, la CLI aplica el evento con el núcleo sobre el estado del intento (`compute` con el evento nuevo
@@ -132,6 +218,8 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   **(por defecto)** El motivo va entre paréntesis en el mensaje y, con `--json`, en `error.reason`
   (`{"error": {"code": "not_allowed", "message", "reason"}}`). Si el evento nuevo, por su `at`, haría que otro ya escrito
   dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
+- En un Cambio de contrato, `clock` es también una respuesta que no es posterior a lo último del Consumidor que toca (h1
+  §Eventos contradictorios). Si aun con el reloj en hora no valdría, el motivo es ese otro.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve
   el Buzón ya con los estados nuevos. Es lo que llamará el gancho de inicio del flujo (H4). **(por defecto)**
   `stale` es el de lo que usó la escritura (que trae el remoto); sin nada que escribir, el de la lectura previa, con
@@ -183,10 +271,12 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - **Qué vale:** una Petición `delivered` o `closed` cuya Entrega lleva archivos; si no, `not_available`. `--piece` trae
   solo esas Piezas y sus candidatas; una clave sin archivos en la Entrega, `usage`.
 - **De dónde:** del `origin` del checkout con el dueño y el nombre del Destino (`home.complete_short`), con el git de la
-  máquina y sus credenciales. Se trae solo el commit entregado (`fetch --depth=1 --no-tags`, por su sha entero) a un repo
-  `--bare` temporal, sin plantilla ni ganchos de la máquina y nombrado con `--git-dir` (vale con
-  `safe.bareRepository=explicit`). Cualquier fallo es `not_available`; sin respuesta en 600 s,
-  `network`. La configuración de git propia del checkout (`.git/config`) no llega a ese repo temporal: un alias o unas
+  máquina y sus credenciales. Se trae solo el commit entregado (`fetch --depth=1 --no-tags`, por su sha entero) a repos
+  `--bare` temporales, sin plantilla ni ganchos de la máquina y nombrados con `--git-dir` (vale con
+  `safe.bareRepository=explicit`). Primero solo sus carpetas (`--filter=blob:none`) y luego, por su id, solo los blobs de
+  los archivos pedidos; si el remoto o el git de la máquina no lo permiten, el commit con todos sus archivos. Las
+  credenciales del remoto no se escriben en esos repos. Cualquier fallo es `not_available`; sin respuesta en 600 s entre
+  todas las llamadas, `network`. La configuración de git propia del checkout (`.git/config`) no llega a ese repo temporal: un alias o unas
   credenciales tienen que estar en la global.
 - **Dónde caen:** en `--into` (relativa a la carpeta actual; se crea), sin la carpeta común de **todas** las rutas de la
   Entrega, también con `--piece`: un archivo cae siempre en el mismo sitio. `--into` fuera del checkout o dentro de su
@@ -224,6 +314,11 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - **Esquemas nuevos (por defecto):** `gvsd.message/1` (lo que da `show --json` y cada item de `list --json`) y
   `gvsd.list/1` (`kind`, `at`, `stale`, `items`), para que la app (H5) lea un contrato y no la salida de turno.
   `gvsd.repos/1` para `repo list`. Los cuatro, con el formato de gart y validados en los tests.
+- **Cambio de contrato (v0.6):** el documento lleva `contract`, `draft`, `consumers` y, publicado, `published`, y no `to`;
+  `answered` solo va con `response: objected`; `published` lleva además `without`, `despite` y `reason` si los tiene, `closed` (`{at, reason}`) el `close` aplicado y cada respuesta `objection` si contesta una Objeción. `list --to <repo>` da los que tienen a ese Repo de Consumidor. `show` da en
+  texto el identificador de ahora y el nuevo, el borrador, la publicación y una línea por Consumidor. Sus textos libres
+  (título, cuerpo, motivos, Hilo, `via`) salen escapados si llevan caracteres de control, y los de varias líneas, con
+  sangría: no pueden imitar otra línea.
 - Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
 
 ### Equipos (v0.4, `docs/design/v0.4.md`)
@@ -255,13 +350,20 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - **Escribir:** todo evento lleva `actor.email` (`user.email` de git, en minúsculas) si hay. Con permisos activos, la
   `op` rechaza con `members.denied` (la misma regla de `check`): sin correo, `no_email`; no Miembro o fuera de
   permisos, `not_permitted`. Sin `members/`, nada cambia.
+- **Cambio de contrato (v0.6):** crear, publicar, cerrar, retirar y responder como Dueño piden `sends` del Dueño a todos
+  los Consumidores (al publicar, también a los que entran); `ack`, `agree`, `object`, `adapt` y responder como Consumidor,
+  `receives` en él. Un Repo que no es ninguno de los dos, `not_permitted`. `check` usa los Consumidores que el mensaje tenía
+  en el instante de cada evento: los que entran al publicar cuentan desde la publicación, y un `created` o un `publish` que
+  el núcleo ignora no cambia quiénes son. **(por defecto)** Si el Dueño es también Consumidor, sus acciones de
+  Consumidor piden `receives`, y una respuesta que no contesta una Objeción vale con cualquiera de los dos permisos.
 - **`repo add` y `subscribe`** (Q-97): con permisos activos, solo un Miembro admin o con `receives` o `sends` sobre ese
   Repo; si no, `not_permitted` (o `no_email`). `repo add` (alta o cambio de nombre corto) acepta `sends` con el Repo de
   origen o de destino (quien envía a un Repo lo da de alta para poder enviarle); `subscribe`, solo de origen o
   `receives` sobre el Repo que actúa (cambia lo que le llega). Sin `members/`, ni se pide el correo.
 - **Leer (`inbox`, `list`, `show`, `inbox --ack`; `check` no se filtra):** con permisos activos solo se ven los mensajes
   que `members.can_see` permite al correo: Petición o Aviso, si recibe en su Destino (`receives`) o puede enviar del
-  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Origen o recibir en un Repo suscrito al Origen. Lo demás se calcula
+  Origen a ese Destino (`sends`); Anuncio, si puede enviar desde el Origen o recibir en un Repo suscrito al Origen; Cambio de contrato,
+  si recibe en algún Consumidor o puede enviar del Dueño a alguno. Lo demás se calcula
   como si no existiera (salvo las versiones publicadas: cuentan todos los Anuncios, también los ocultos, para que una
   Espera dé el mismo estado a todos) (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
   acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
@@ -277,8 +379,8 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 
 ### `gvsd check`
 
-Informa de lo que no entra en el estado: `problems` del Snapshot (h2), eventos ignorados del núcleo con su motivo
-(h1), eventos inválidos y Repos de `to`, `wait` o `subscriptions` sin alta. `--json`, sin esquema propio
+Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/`), eventos ignorados del núcleo con su motivo
+(h1), eventos inválidos y Repos de `to`, `wait`, `consumers` o `subscriptions` sin alta. `--json`, sin esquema propio
 **(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
 Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**
 
@@ -288,13 +390,15 @@ Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(p
 |---|---|
 | `gvsd/cli.py` | `main`, el parser, salida y errores (lo de `init` sigue aquí) |
 | `gvsd/context.py` | el Repo que actúa, nombrar Repos y mensajes, `actor` |
-| `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta y Suscripción; comprobación con el núcleo |
+| `gvsd/ops.py` | las `op` de escritura: crear, transiciones, alta, Suscripción y Consumos; comprobación con el núcleo |
+| `gvsd/change.py` | crear un Cambio de contrato: qué cambia, sus Consumidores y su borrador |
+| `gvsd/consumes.py` | los Consumos: identificadores, nombre del archivo y `scan` |
 | `gvsd/delivery.py` | comprobar una Entrega en el repo de la carpeta actual |
 | `gvsd/paths.py` | qué rutas puede llevar una Entrega en cualquier plataforma; la usan `deliver` y `fetch` |
 | `gvsd/fetch.py` | `fetch`: traer los archivos de una Entrega, comprobarlos y escribirlos, todo o nada |
 | `gvsd/versions.py` | versiones publicadas por las etiquetas del remoto (consulta inyectable) |
 | `gvsd/views.py` | documentos de `list`, `show`, `repo list`, `check` y sus textos |
-| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1` |
+| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1`, `gvsd.consumes.1`, `gvsd.consumes.list.1`, `gvsd.consumes.scan.1` |
 
 ## Tests
 

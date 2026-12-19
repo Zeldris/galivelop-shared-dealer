@@ -15,11 +15,11 @@ import stat
 import sys
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
-from gvsd import core, git, home as homes, ids, lock, members as team, privacy, schemas
+from gvsd import consumes as consumption, core, git, home as homes, ids, lock, members as team, privacy, schemas
 from gvsd.errors import GvsdError
 
 MARK = "gvsd-data.json"
@@ -51,6 +51,7 @@ _ULID = ids.ULID_PATTERN.strip("^$")
 _EVENT_PATH = re.compile(rf"messages/{_ULID}/{_ULID}-[a-z]+\.json")
 _REPO_PATH = re.compile(r"repos/[A-Za-z0-9][A-Za-z0-9._-]*\.json")
 _MEMBER_PATH = re.compile(r"members/[^/\\]+\.json")
+_CONSUMES_PATH = re.compile(r"consumes/[A-Za-z0-9][A-Za-z0-9._-]*\.json")
 # Nombres de dispositivo de Windows: reservados también con cualquier extensión.
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?", re.IGNORECASE)
 _MAX_NAME = 255
@@ -65,6 +66,7 @@ class Snapshot:
     synced: Optional[str]
     stale: bool
     head: Optional[str]  # `None`: el remoto no tiene commits
+    consumes: Dict[str, dict] = field(default_factory=dict)  # `owner/nombre` -> gvsd.consumes/1 (vacío antes de la v0.6)
 
 
 @dataclass(frozen=True)
@@ -361,6 +363,8 @@ class DataRepo:
                 kind = "gvsd.repo/1"
             elif _MEMBER_PATH.fullmatch(path):
                 kind = "gvsd.member/1"
+            elif _CONSUMES_PATH.fullmatch(path):
+                kind = "gvsd.consumes/1"
             else:
                 raise _bad_write(f"{path!r} is not a path an operation may write")
             problems = schemas.validate(document)
@@ -371,6 +375,8 @@ class DataRepo:
                     expected = event_path(document["message"], document["id"], document["event"])
                 elif kind == "gvsd.member/1":
                     expected = team.path(document["email"])
+                elif kind == "gvsd.consumes/1":
+                    expected = consumption.path(document["repo"])
                 else:
                     expected = repo_path(document["repo"])
             except ValueError as exc:
@@ -392,6 +398,12 @@ class DataRepo:
                 # `a__b/c` y `a/b__c` dan el mismo nombre de archivo.
                 for other in snapshot.repos:
                     if other != document["repo"] and repo_path(other) == path:
+                        raise _bad_write(f"{path} already belongs to {other}")
+            if kind == "gvsd.consumes/1":
+                if consumption.duplicated(document):
+                    raise _bad_write(f"{path}: a contract is declared twice")
+                for other in snapshot.consumes:
+                    if other != document["repo"] and consumption.path(other) == path:
                         raise _bad_write(f"{path} already belongs to {other}")
             if kind == "gvsd.member/1":
                 # `x@y__at__z` y `x__at__y@z` dan el mismo nombre de archivo.
@@ -454,6 +466,7 @@ class DataRepo:
         events: List[dict] = []
         repos: Dict[str, dict] = {}
         people: Dict[str, dict] = {}
+        declared: Dict[str, dict] = {}
         problems: List[Tuple[str, str]] = []
         names = _by_folded_name(tree)
         for path in sorted(tree):
@@ -463,8 +476,9 @@ class DataRepo:
             is_repo = len(parts) == 2 and parts[0] == "repos"
             is_event = len(parts) == 3 and parts[0] == "messages"
             is_member = len(parts) == 2 and parts[0] == "members"
+            is_consumes = len(parts) == 2 and parts[0] == consumption.FOLDER
             # U+FFFD: un nombre que no es UTF-8.
-            if not (is_repo or is_event or is_member) or not path.endswith(".json") or tree[path] not in _REGULAR \
+            if not (is_repo or is_event or is_member or is_consumes) or not path.endswith(".json") or tree[path] not in _REGULAR \
                     or "�" in path:
                 problems.append((path, UNKNOWN_FILE))
                 continue
@@ -487,6 +501,16 @@ class DataRepo:
                     people[document["email"]] = document
                 else:
                     problem = MISPLACED
+            elif problem is None and is_consumes:
+                # Un `consumes/` que no se entiende solo se informa: no cierra permisos ni esconde lo demás.
+                if schemas.validate(document) or document["kind"] != "gvsd.consumes/1" \
+                        or consumption.duplicated(document) \
+                        or any(core.parse_instant(entry["added"]) is None for entry in document["contracts"]):
+                    problem = INVALID
+                elif path == _consumes_path_or_none(document["repo"]):
+                    declared[document["repo"]] = document
+                else:
+                    problem = MISPLACED
             elif problem is None:
                 if schemas.validate(document) or document["kind"] != "gvsd.repo/1":
                     problem = INVALID
@@ -496,7 +520,7 @@ class DataRepo:
                     problem = MISPLACED
             if problem:
                 problems.append((path, problem))
-        return Snapshot(events, repos, people, problems, self._synced(), stale, self._tip())
+        return Snapshot(events, repos, people, problems, self._synced(), stale, self._tip(), declared)
 
     # --- el clon ---
 
@@ -674,6 +698,13 @@ def _belongs(document: Any, folder: str, name: str) -> bool:
 def _repo_path_or_none(repo: str) -> Optional[str]:
     try:
         return repo_path(repo)
+    except ValueError:
+        return None
+
+
+def _consumes_path_or_none(repo: str) -> Optional[str]:
+    try:
+        return consumption.path(repo)
     except ValueError:
         return None
 

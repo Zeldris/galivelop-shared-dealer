@@ -58,6 +58,7 @@ gvsd-data/
   gvsd-data.json                               gvsd.data/1: marca de Repo de datos
   README.md                                    qué es y que no se edita a mano
   repos/<owner>__<nombre>.json                 gvsd.repo/1
+  consumes/<owner>__<nombre>.json              gvsd.consumes/1 (v0.6): los contratos que consume ese Repo
   messages/<id del mensaje>/<id del evento>-<event>.json   gvsd.event/1
 ```
 
@@ -77,7 +78,7 @@ gvsd-data/
 1. Toma el candado.
 2. Con `refresh`, `git fetch` (con tiempo límite **(por defecto)** de 20 s) y reset del clon al remoto. Si falla, sigue
    con lo local y marca `stale`.
-3. Lee `repos/*.json` y `messages/*/*.json` en orden de ruta.
+3. Lee `repos/*.json`, `consumes/*.json` y `messages/*/*.json` en orden de ruta.
 
 `Snapshot`:
 
@@ -85,7 +86,8 @@ gvsd-data/
 |---|---|
 | `events` | los eventos (diccionarios) cuyo archivo es JSON y cuyo nombre casa con su contenido (`message` = carpeta, `id` y `event` = nombre); los valida el núcleo |
 | `repos` | `owner/nombre` → documento `gvsd.repo/1` válido |
-| `problems` | `(ruta, motivo)` de lo que no entra: `bad_json`, `misplaced` (nombre o carpeta que no casa), `invalid` (Repo que no cumple su esquema), `unknown_file` |
+| `consumes` | `owner/nombre` → documento `gvsd.consumes/1` válido, sin identificadores repetidos y con instantes reales (vacío en un Repo de datos de antes de la v0.6) |
+| `problems` | `(ruta, motivo)` de lo que no entra: `bad_json`, `misplaced` (nombre o carpeta que no casa), `invalid` (Repo o Consumo que no cumple su esquema, o con un identificador repetido), `unknown_file` |
 | `synced` | instante de la última sincronización con éxito (guardado en `.git/gvsd-synced` del clon), o `None` |
 | `stale` | `True` si esta lectura pidió refresco y no lo consiguió |
 | `head` | commit leído |
@@ -119,8 +121,11 @@ gvsd-data/
 - `repos/<owner>__<nombre>.json`: crear o reemplazar; cumple `gvsd.repo/1` y su `repo` casa con el nombre. `repo_path` pasa
   `owner/nombre` a minúsculas (Q-28, `h1-nucleo.md` §Repo): dos grafías del mismo Repo dan el mismo archivo, y un
   documento con mayúsculas no cumple el esquema.
+- `consumes/<owner>__<nombre>.json` (v0.6, CTR-1): crear o reemplazar; cumple `gvsd.consumes/1`, sin identificador
+  repetido, y su `repo` casa con el nombre (el mismo que el de `repos/`). Un `consumes/` que no se entiende solo se
+  informa en `check`: no cierra los permisos (eso es `members/`) ni impide leer lo demás, y no se reescribe.
 - `gvsd-data.json` y `README.md`: solo `init`.
-- Una ruta que la lectura no entendió (en `Snapshot.problems`: un Miembro o un Repo ilegible) no se reescribe
+- Una ruta que la lectura no entendió (en `Snapshot.problems`: un Miembro, un Repo o un `consumes/` ilegible) no se reescribe
   (`bad_write`): se arregla o se borra a mano.
 - Un `Write` sin archivos es un error de quien llama (`bad_write`).
 

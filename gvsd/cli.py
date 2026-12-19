@@ -12,13 +12,14 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Union
 from urllib.parse import unquote
 
-from gvsd import __version__, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
+from gvsd import __version__, change, consumes as consumption, context, core, delivery, fetch, git, home as homes, ids, inbox, members as team, ops, privacy, skillsinstall as skills, versions, views
 from gvsd.datarepo import DataRepo, Snapshot, WriteResult
 from gvsd.errors import GvsdError
 
@@ -127,6 +128,19 @@ class _Parser(argparse.ArgumentParser):
     def __init__(self, *args, **kwargs) -> None:
         kwargs["allow_abbrev"] = False
         super().__init__(*args, **kwargs)
+        self.late: Optional[str] = None  # el argumento opcional que puede ir tras una opción (`parse_known_args`)
+
+    def parse_known_args(self, args=None, namespace=None):
+        """Como argparse, que da por vacío un argumento opcional si una opción lo separa del anterior
+        (`reply C-7f3a2c --objection gworld "text"`) y deja el texto sin reconocer: aquí va a `late`."""
+        found, extras = super().parse_known_args(args, namespace)
+        if self.late is not None and getattr(found, self.late, None) is None:
+            # Un `-` con un espacio no es una opción (argparse lo deja pasar en 3.14, no en 3.10): `"- punto uno"`.
+            plain = len(extras) == 1 and (not extras[0].startswith("-") or " " in extras[0])
+            if plain or len(extras) == 2 and extras[0] == "--":
+                setattr(found, self.late, extras[-1])
+                extras = []
+        return found, extras
 
     def error(self, message: str):
         raise GvsdError("usage", f"{message} ({self.format_usage().strip()})")
@@ -174,6 +188,7 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.add_argument("target", metavar="repo", help="owner/name or short name of a registered repo")
     subscribe.add_argument("--remove", action="store_true", help="unsubscribe instead")
     subscribe.set_defaults(run=_run_subscribe)
+    _add_consumes_commands(commands)
     _add_members_commands(commands)
     _add_message_commands(commands)
     _add_delivery_commands(commands)
@@ -199,10 +214,12 @@ def _add_read_commands(commands: Any) -> None:
     listing = commands.add_parser("list", parents=[_common(read=True)], help="list messages",
                                   description="List messages (default: the not final ones and the announcements of "
                                               f"the last {views.RECENT_DAYS} days).")
-    listing.add_argument("--channel", choices=("request", "notice", "announcement"), help="only this channel")
+    listing.add_argument("--channel", choices=("request", "notice", "announcement", "change"),
+                         help="only this channel")
     listing.add_argument("--status", choices=views.ALL_STATUSES, help="only this status (final ones included)")
     listing.add_argument("--from", dest="origin", metavar="REPO", help="only messages from this repo")
-    listing.add_argument("--to", metavar="REPO", help="only messages to this repo")
+    listing.add_argument("--to", metavar="REPO", help="only messages to this repo (a contract change, to one of its "
+                                                      "consumers)")
     listing.add_argument("--all", action="store_true", help="final messages and old announcements too")
     listing.set_defaults(run=_run_list)
     show = commands.add_parser("show", parents=[_common(read=True)], help="show a message with its thread and events",
@@ -222,6 +239,30 @@ def _add_read_commands(commands: Any) -> None:
     check = commands.add_parser("check", parents=[_common(read=True)], help="report what does not enter the state",
                                 description="Report problems of the data repo; exit 1 if there are any.")
     check.set_defaults(run=_run_check)
+
+
+def _add_consumes_commands(commands: Any) -> None:
+    """`consumes add|remove|list|scan` (`docs/design/h3-cli.md`, «Consumos»)."""
+    group = commands.add_parser("consumes", help="the contracts a repo consumes",
+                                description="The contracts (galivelop-artifacts ids) each repo says it consumes.")
+    group_commands = group.add_subparsers(dest="subcommand", required=True, metavar="subcommand")
+    for name, help_text in (("add", "declare that the acting repo consumes contracts"),
+                            ("remove", "declare that the acting repo no longer consumes contracts")):
+        command = group_commands.add_parser(name, parents=[_common(read=False)], help=help_text,
+                                            description=f"{help_text[0].upper()}{help_text[1:]}.")
+        command.add_argument("contracts", metavar="contract", nargs="+", help="like grun.lock/1")
+        if name == "add":
+            command.add_argument("--where", metavar="TEXT", help="a path or a note on where it is read")
+        command.set_defaults(run=_run_consumes_change, remove=name == "remove")
+    listing = group_commands.add_parser("list", parents=[_common(read=True)], help="list what each repo consumes",
+                                        description="List the declared consumes of every repo.")
+    listing.add_argument("--contract", metavar="ID", help="only the repos that consume this contract")
+    listing.set_defaults(run=_run_consumes_list)
+    scanning = group_commands.add_parser(
+        "scan", parents=[_common(read=True)], help="look for contracts in this checkout",
+        description="Look in the tracked files of the current checkout for contract ids of other repos, and show what "
+                    "is not declared yet and what is declared but no longer found. Writes nothing.")
+    scanning.set_defaults(run=_run_consumes_scan)
 
 
 def _add_members_commands(commands: Any) -> None:
@@ -271,11 +312,56 @@ def _add_message_commands(commands: Any) -> None:
     notify.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
     _add_text(notify, "--title", "--body", "--body-file")
     notify.set_defaults(run=_run_notify)
+    changing = commands.add_parser("change", parents=[_common(read=False)], help="tell the consumers of a contract "
+                                                                                 "that it changes",
+                                   description="Send a contract change to every repo that declares the contract. Run "
+                                               "it in a checkout of the owner, with the draft already pushed.")
+    changing.add_argument("contract", metavar="contract", help="the contract as it is now, like grun.lock/1")
+    changing.add_argument("--to", dest="following", metavar="CONTRACT",
+                          help="the version that breaks it, like grun.lock/2 (without it, the change is compatible)")
+    changing.add_argument("--breaking", action="store_true", help="it breaks without a new version: only in a /0 one")
+    _add_text(changing, "--title", "--body", "--body-file")
+    changing.add_argument("--commit", metavar="SHA", required=True,
+                          help="the commit with the draft, on a remote branch of the owner")
+    changing.add_argument("--schema", metavar="PATH", required=True,
+                          help="the schema in that commit, from the repo root; if it is JSON, its $id is checked")
+    changing.add_argument("--also", metavar="REPO", action="append", default=[],
+                          help="one more consumer, that does not declare it (repeatable)")
+    changing.set_defaults(run=_run_change)
+    publishing = commands.add_parser("publish", parents=[_common(read=False)], help="publish a contract change (the "
+                                                                                    "owner)",
+                                     description="Publish a contract change: from now on its consumers adapt to it. Run "
+                                                 "it in a checkout of the owner, with the commit already pushed.")
+    publishing.add_argument("message", metavar="id", help="the message: full id, C-xxxxxx or its 6 characters")
+    what = publishing.add_mutually_exclusive_group(required=True)
+    what.add_argument("--commit", metavar="SHA", help="the commit that publishes it, on a remote branch of the owner")
+    what.add_argument("--version", metavar="VERSION", help="the version that publishes it, like 0.5.0 (no v)")
+    publishing.add_argument("--without", metavar="REPO", action="append", default=[],
+                            help="publish without the answer of this consumer, knowingly (repeatable)")
+    publishing.add_argument("--despite-objections", dest="despite", action="store_true",
+                            help="publish although answered objections are maintained (needs --reason and --person)")
+    publishing.add_argument("--reason", metavar="TEXT", help="why it is published despite the objections")
+    publishing.add_argument("--person", action="store_true", help="the person decided it")
+    publishing.set_defaults(run=_run_publish)
+    adapting = commands.add_parser("adapt", parents=[_common(read=False)], help="say a consumer has adapted to a "
+                                                                                "published contract change",
+                                   description="Say the acting repo has adapted to a published contract change; its "
+                                               "declaration moves to the new contract. Run it in a checkout of the "
+                                               "consumer for --commit.")
+    adapting.add_argument("message", metavar="id", help="the message: full id, C-xxxxxx or its 6 characters")
+    what = adapting.add_mutually_exclusive_group(required=True)
+    what.add_argument("--commit", metavar="SHA", help="the commit that adapts it, on a remote branch of the consumer")
+    what.add_argument("--version", metavar="VERSION", help="the version that adapts it, like 0.5.0 (no v)")
+    what.add_argument("--dropped", action="store_true",
+                      help="it no longer uses the contract (remove it first with `gvsd consumes remove`)")
+    adapting.set_defaults(run=_run_adapt)
 
     for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
                             ("accept", "accept a request (the person's decision)"),
                             ("reject", "reject a request (the person's decision)"),
-                            ("close", "close a delivered request (the origin)"),
+                            ("agree", "agree with a contract change (a consumer; the person's decision)"),
+                            ("object", "object to a contract change (a consumer; the person's decision)"),
+                            ("close", "close a delivered request, or a published contract change (the origin)"),
                             ("return", "return a delivery that does not do (the origin)"),
                             ("withdraw", "withdraw a message (the origin)")):
         command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
@@ -283,16 +369,27 @@ def _add_message_commands(commands: Any) -> None:
         if name in ("accept", "reject"):
             command.add_argument("--person", action="store_true",
                                  help="the person decided it (only the person accepts or rejects)")
-        if name in ("reject", "close", "withdraw"):
+        if name in ("agree", "object"):
+            command.add_argument("--person", action="store_true",
+                                 help="the person decided it (only the person agrees or objects)")
+        if name == "close":
+            command.add_argument("--person", action="store_true",
+                                 help="the person decided it (a contract change needs it, and --reason)")
+        if name in ("reject", "close", "withdraw", "agree"):
             command.add_argument("--reason", metavar="TEXT", help="why")
+        if name == "object":
+            command.add_argument("--reason", metavar="TEXT", required=True, help="why the change does not do")
         if name == "return":
             command.add_argument("--reason", metavar="TEXT", required=True, help="why the delivery does not do")
         command.set_defaults(run=_run_transition, event=name)
     reply = commands.add_parser("reply", parents=[_common(read=False)], help="reply in the thread of a message",
-                                description="Add a reply to the thread of a request.")
+                                description="Add a reply to the thread of a request or a contract change.")
     reply.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     reply.add_argument("text", nargs="?", help="the reply")
     reply.add_argument("--text-file", metavar="PATH", help="read the reply from a file (- for stdin)")
+    reply.add_argument("--objection", metavar="REPO",
+                       help="the consumer whose objection to a contract change it answers (the owner)")
+    reply.late = "text"
     reply.set_defaults(run=_run_transition, event="reply")
     wait = commands.add_parser("wait", parents=[_common(read=False)], help="make a request wait for a version",
                                description="Make an open request wait until a repo publishes a version.")
@@ -447,6 +544,96 @@ def _run_subscribe(call: _Call) -> Output:
     verb = "unsubscribed" if options.remove else "subscribed"
     preposition = "from" if options.remove else "to"
     return document, [f"gvsd: {outcome['repo']} {verb} {preposition} {outcome['target']} (commit {result.commit[:7]})"]
+
+
+def _run_consumes_change(call: _Call) -> Output:
+    options = call.options
+    acting = context.acting_reference(options.repo, call.cwd)
+    contracts = [consumption.parse_id(text) for text in options.contracts]
+    where = _text(getattr(options, "where", None), None, "--where", call)
+    outcome: Dict[str, Any] = {}
+    try:
+        result = call.repo.write(ops.consumes_change(acting, contracts, options.remove, where, outcome,
+                                                     email=lambda: _git_email(call)))
+    except ops.Unchanged as unchanged:
+        document = {"repo": outcome["repo"], "action": "unchanged", "changed": [], "unchanged": outcome["unchanged"],
+                    "contracts": consumption.declared(unchanged.document), **_written(None)}
+        return document, [f"gvsd: {unchanged.message}: nothing written"]
+    document = {"repo": outcome["repo"], "action": outcome["action"], "changed": outcome["changed"],
+                "unchanged": outcome["unchanged"], "contracts": consumption.declared(outcome["document"]),
+                **_written(result)}
+    verb = "now consumes" if outcome["action"] == "added" else "no longer consumes"
+    return document, [f"gvsd: {outcome['repo']} {verb} {', '.join(outcome['changed'])} (commit {result.commit[:7]})"]
+
+
+def _run_consumes_list(call: _Call) -> Output:
+    options = call.options
+    contract = consumption.parse_id(options.contract) if options.contract else None
+    snapshot = call.repo.read(refresh=not options.no_refresh)
+    if snapshot.stale:
+        _warn_stale(call, snapshot)
+    for file, reason in snapshot.problems:
+        if file.startswith(f"{consumption.FOLDER}/"):
+            call.warn(f"{file} is {reason} in the data repo, so it is not listed: see gvsd check")
+    document = views.with_stale(consumption.list_document(snapshot.consumes, contract), snapshot.stale,
+                                snapshot.synced)
+    lines = []
+    for entry in document["consumes"]:
+        for item in entry["contracts"]:
+            note = f"  ({consumption.show(item['where'])})" if "where" in item else ""
+            lines.append(f"{entry['repo']}  {item['id']}{note}")
+    return document, lines or ["gvsd: nothing declared" + (f" for {contract}" if contract else "")
+                               + ": run gvsd consumes scan, then gvsd consumes add"]
+
+
+def _run_consumes_scan(call: _Call) -> Output:
+    options = call.options
+    snapshot = call.repo.read(refresh=not options.no_refresh)
+    if snapshot.stale:
+        _warn_stale(call, snapshot)
+    repo = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
+    top = git.run("rev-parse", "--show-toplevel", cwd=call.cwd, check=False)
+    if top.returncode != 0 or not top.stdout.strip():
+        raise GvsdError("usage", f"{call.cwd} is not inside a git checkout: run gvsd consumes scan in the repo")
+    own_file = consumption.path(repo)
+    for file, reason in snapshot.problems:
+        if file == own_file:
+            call.warn(f"{file} is {reason} in the data repo: what {repo} declares cannot be read, so nothing is "
+                      f"marked as declared (see gvsd check)")
+    current = snapshot.consumes.get(repo)
+    result = consumption.scan(top.stdout.rstrip("\n"), repo, declared=consumption.declared(current))
+    document = views.with_stale(consumption.scan_document(repo, result, current), snapshot.stale, snapshot.synced)
+    lines = [f"gvsd: scan of {repo}"]
+    for item in document["found"]:
+        mark = "declared" if item["declared"] else "NOT declared"
+        lines.append(f"  {item['id']}  {mark}  {consumption.preview(item['paths'])}")
+    if not document["found"]:
+        lines.append("  no contract of another repo found in the tracked files")
+    todo = [item["id"] for item in document["found"] if not item["declared"]]
+    if todo:
+        lines.append("gvsd: to declare them: " + _shell_line(
+            ["gvsd", "consumes", "add", *todo, *_given(options, "repo", "data")]))
+    for item in document["docs"]:
+        lines.append(f"  {item['id']}  only in docs, not proposed  {consumption.preview(item['paths'])}")
+    for item in document["gone"]:
+        note = f" ({consumption.show(item['where'])})" if "where" in item else ""
+        lines.append(f"  {item['id']}  declared, not seen in the tracked files{note}")
+    for name in document["skipped"]:
+        lines.append(f"  skipped (too large): {consumption.show(name)}")
+    for item in document["unreadable"]:
+        lines.append(f"  could not be read ({item['reason']}): {consumption.show(item['path'])}")
+    if document["gone"] and (document["skipped"] or document["unreadable"]):
+        lines.append("gvsd: some files were not read, so what is declared and not seen may be in them")
+    return document, lines
+
+
+def _given(options: argparse.Namespace, *names: str) -> List[str]:
+    """Las opciones `--repo` y `--data` tal como se dieron, para una orden que se sugiere: sin ellas valdría para otro Repo."""
+    return [part for name in names if getattr(options, name, None) for part in (f"--{name}", getattr(options, name))]
+
+
+def _shell_line(words: Sequence[str]) -> str:
+    return subprocess.list2cmdline(list(words)) if os.name == "nt" else shlex.join(words)
 
 
 def _text(value: Optional[str], path: Optional[str], what: str, call: _Call) -> Optional[str]:
@@ -660,11 +847,12 @@ def _versions(call: _Call, waits: Sequence[str] = (), *, refresh: bool = True) -
     return versions.published(homes.origin_url(call.cwd), call.warn, waits=waits, refresh=refresh)
 
 
-def _prefetch(found: ops.Versions, checker: Optional[delivery.Checker] = None) -> Callable[[Snapshot, ops.Op], None]:
+def _prefetch(found: Optional[ops.Versions], checker: Optional[delivery.Checker] = None) -> Callable[[Snapshot, ops.Op], None]:
     """Lee las etiquetas con el estado ya leído y congela la lectura; la `op` de prueba (su error lo da la escritura)."""
     def before(snapshot: Snapshot, op: ops.Op) -> None:
-        found(snapshot)
-        found.freeze()  # type: ignore[attr-defined]
+        if found is not None:
+            found(snapshot)
+            found.freeze()  # type: ignore[attr-defined]
         try:
             op(snapshot)  # el núcleo valida primero; si acepta, `confirm` hace su git aquí, fuera del candado
         except GvsdError as exc:  # lo que no sea del git de la Entrega lo da la escritura, con su código
@@ -696,10 +884,99 @@ def _run_notify(call: _Call) -> Output:
         acting, "notice", options.target, title, body, None, None, _actor(call), outcome))
 
 
+def _run_change(call: _Call) -> Output:
+    options = call.options
+    contract = change.plan(options.contract, options.following, options.breaking)
+    commit = change.draft_commit(options.commit)
+    schema = change.schema_path(options.schema)
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    if body is None:  # `gvsd.event/1` lo exige en este Canal: qué cambia y qué hay que hacer
+        raise GvsdError("usage", "a contract change needs a body: say what changes with --body or --body-file")
+    acting = context.acting_reference(options.repo, call.cwd)
+    namespace = consumption.namespace_of(options.contract)
+    if namespace not in consumption.namespaces():
+        call.warn(f"the namespace {namespace!r} is not in the table of known owners: nothing proves that the acting "
+                  f"repo owns {options.contract}")
+    checker = change.DraftChecker(commit, schema, contract["next"], call.cwd, call.warn)
+    outcome: Dict[str, Any] = {}
+
+    def make(result: Dict[str, Any]) -> ops.Op:
+        nonlocal outcome
+        outcome = result
+        return change.create(acting, contract, title, body, options.also, {**commit, "schema": schema}, _actor(call),
+                             result, confirm=checker)
+
+    written = _write_event(call, make, _prefetch(None, checker))
+    for note in outcome["notes"]:
+        call.warn(note)
+    return written
+
+
+def _checked(call: _Call, given: Dict[str, str], command: str) -> delivery.Checker:
+    """El `Checker` de `publish` y `adapt`: un commit en el remoto del Repo que actúa; una versión, solo con aviso."""
+    checker = delivery.Checker(given, call.cwd, call.warn)
+    checker.what = f"the commit of {command}"
+    return checker
+
+
+def _not_in_repo(exc: GvsdError, command: str, who: str) -> None:
+    """El `NO_ORIGIN` de la prueba del commit, dicho como en `deliver`; cualquier otro error sigue tal cual."""
+    if exc.message == context.NO_ORIGIN:  # con el Repo que actúa ya dado, solo lo lanza la prueba del commit
+        raise GvsdError("not_in_repo", f"the commit is checked in a checkout of the {who}, and this folder has no git "
+                                       f"origin that names a repo: run `{command}` from a checkout of the {who}") from exc
+
+
+def _run_publish(call: _Call) -> Output:
+    options = call.options
+    given = change.target(options.commit, options.version, "a publication")
+    reason = _text(options.reason, None, "reason", call)
+    if options.despite and (reason is None or not options.person):
+        raise GvsdError("usage", "publishing despite the objections is the person's decision: ask the person and, if "
+                                 "they decide, run it again with --reason \"...\" --person")
+    if reason is not None and not options.despite:
+        raise GvsdError("usage", "--reason says why it is published despite the objections: it needs "
+                                 "--despite-objections")
+    acting = context.acting_reference(options.repo, call.cwd)
+    actor = _actor(call, "person" if options.person else "agent")
+    checker = _checked(call, given, "publish")
+    found = _versions(call)
+    outcome: Dict[str, Any] = {}
+
+    def make(result: Dict[str, Any]) -> ops.Op:
+        nonlocal outcome
+        outcome = result
+        return change.publish(acting, options.message, given, options.without, options.despite, reason, actor, result,
+                              confirm=checker, versions=found)
+    try:
+        written = _write_event(call, make, _prefetch(found, checker))
+    except GvsdError as exc:
+        _not_in_repo(exc, "publish", "owner")
+        raise
+    for note in outcome["notes"]:
+        call.warn(note)
+    return written
+
+
+def _run_adapt(call: _Call) -> Output:
+    options = call.options
+    given = {"dropped": True} if options.dropped else change.target(options.commit, options.version, "an adaptation")
+    acting = context.acting_reference(options.repo, call.cwd)
+    checker = None if options.dropped else _checked(call, given, "adapt")
+    found = _versions(call)
+    try:
+        return _write_event(call, lambda outcome: change.adapt(
+            acting, options.message, given, _actor(call), outcome, confirm=checker, versions=found),
+            _prefetch(found, checker))
+    except GvsdError as exc:
+        _not_in_repo(exc, "adapt", "consumer")
+        raise
+
+
 def _run_transition(call: _Call) -> Output:
     options = call.options
     kind = options.event
-    if kind in ("accept", "reject") and not options.person:
+    if kind in ("accept", "reject", "agree", "object") and not options.person:
         raise GvsdError("usage", f"{kind} is the person's decision, not an agent's: ask the person and, if they "
                                  f"decide, run it again with --person")
     reason = _text(getattr(options, "reason", None), None, "reason", call)
@@ -714,7 +991,8 @@ def _run_transition(call: _Call) -> Output:
     actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
     found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
-        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found),
+        acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found,
+        objection=getattr(options, "objection", None)),
         _prefetch(found))
 
 

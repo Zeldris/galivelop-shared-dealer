@@ -399,5 +399,44 @@ class UnreadableMemberTest(MembersTestCase):
         self.assertIn(f"{path} has no valid entry", out)
 
 
+class ChangeAccessTest(MembersTestCase):
+    """Un Cambio de contrato con permisos activos, por la CLI."""
+
+    MESSAGE = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    SHORT = "C-9g5fav"
+
+    def change(self, *consumers):
+        self.hand(self.MESSAGE, "created", "acme/galivelop-grun", {
+            "channel": "change", "title": "t", "body": "b", "consumers": list(consumers),
+            "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
+            "draft": {"commit": "abc1234", "schema": "s.json"}}, email=ALICE)
+
+    def test_a_consumer_sees_and_acks_and_does_not_withdraw(self):
+        self.activate("--receives", "acme/gart")
+        self.change("acme/gart")
+        self.as_(self.gart, BOB)
+        self.assertEqual(self.succeeds("show", self.SHORT, cwd=self.gart)["channel"], "change")
+        message = self.refusal("not_permitted", "withdraw", self.SHORT, "--repo", "grun", cwd=self.gart)
+        self.assertIn("no puede enviar de acme/galivelop-grun a acme/gart", message)
+        self.assertEqual(len(self.succeeds("inbox", "--ack", cwd=self.gart)["ack"]["messages"]), 1)
+        self.assertTrue(self.succeeds("check")["ok"])
+
+    def test_who_only_sends_sees_it_and_inbox_ack_skips_it(self):
+        self.activate("--sends", "acme/galivelop-grun:acme/gart")
+        self.change("acme/gart")
+        self.as_(self.gart, BOB)
+        document = self.succeeds("inbox", "--ack", cwd=self.gart)
+        self.assertEqual((len(document["items"]), document["ack"]["messages"]), (1, []))
+        message = self.refusal("not_permitted", "ack", self.SHORT, cwd=self.gart)
+        self.assertIn("no puede recibir en acme/gart", message)
+
+    def test_nobody_else_sees_it(self):
+        self.activate("--receives", "acme/galivelop-grun")
+        self.change("acme/gart")
+        self.as_(self.gart, BOB)
+        self.assertEqual(self.succeeds("list", "--all", cwd=self.gart)["items"], [])
+        self.refusal("unknown_message", "show", self.SHORT, cwd=self.gart)
+
+
 if __name__ == "__main__":
     unittest.main()

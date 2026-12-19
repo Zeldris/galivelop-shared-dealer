@@ -2,7 +2,9 @@
 use std::time::Instant;
 
 use freya::prelude::*;
-use gvsd_client::contract::{Channel, DeliveredFile, EventEntry, Piece, Status};
+use gvsd_client::contract::{
+    Channel, ConsumerResponse, ConsumerState, DeliveredFile, EventEntry, Piece, Status,
+};
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
 use crate::layout::{self, ROW_HEIGHT, SPACING, TEXT, TEXT_SMALL, TEXT_TITLE};
@@ -677,6 +679,133 @@ fn file_block(file: &DeliveredFile) -> Rect {
         ))
 }
 
+/// The icon and colour of what a Consumer answered: never the colour alone (docs/marca.md §Estados); a value of a
+/// newer CLI shows as it came, with a neutral icon.
+pub fn response_mark(response: &ConsumerResponse, colours: &Palette) -> (&'static str, Rgb) {
+    match response {
+        ConsumerResponse::Pending => ("○", colours.tinta_2),
+        ConsumerResponse::Seen => ("◐", colours.tinta_2),
+        ConsumerResponse::Agreed => ("✓", colours.ok),
+        ConsumerResponse::Objected => ("✗", colours.peligro),
+        _ => ("·", colours.tinta_2),
+    }
+}
+
+/// A Consumer of a change of contract: its Repo and response, and under them, small, its motivo, whether its
+/// Objeción was answered and how it adapted.
+fn consumer_block(consumer: &ConsumerState) -> Rect {
+    let (mark, ink) = response_mark(&consumer.response, palette());
+    let mut block = rect()
+        .width(Size::fill())
+        .child(para(
+            format!(
+                "{} · {}",
+                strings::consumer(&consumer.repo),
+                marked(mark, consumer.response.as_str())
+            ),
+            TEXT,
+            ink,
+        ))
+        .maybe_child(consumer.reason.as_ref().map(|reason| {
+            para(
+                strings::consumer_reason(reason),
+                TEXT_SMALL,
+                palette().tinta_2,
+            )
+        }))
+        .maybe_child(consumer.answered.map(|answered| {
+            para(
+                strings::objection_answered(answered),
+                TEXT_SMALL,
+                palette().tinta_2,
+            )
+        }));
+    if let Some(adapted) = &consumer.adapted {
+        block = block.child(para(
+            strings::adapted(
+                adapted.commit.as_deref(),
+                adapted.version.as_deref(),
+                adapted.dropped,
+                &adapted.at,
+            ),
+            TEXT_SMALL,
+            palette().tinta_2,
+        ));
+    }
+    block
+}
+
+/// The contract, draft, publication and closure of a change of contract, and its Consumers.
+fn change_section(message: &Message, mut content: Rect) -> Rect {
+    if message.contract.is_some()
+        || message.draft.is_some()
+        || message.published.is_some()
+        || message.closed.is_some()
+    {
+        content = content.child(section(strings::CONTRACT));
+        if let Some(contract) = &message.contract {
+            content = content.child(para(
+                strings::contract_change(&contract.current, &contract.next, contract.breaking),
+                TEXT,
+                palette().tinta,
+            ));
+        }
+        if let Some(draft) = &message.draft {
+            content = content.child(para(
+                strings::draft(&draft.commit, &draft.schema),
+                TEXT,
+                palette().tinta,
+            ));
+        }
+        if let Some(published) = &message.published {
+            content = content.child(para(
+                strings::published(
+                    published.commit.as_deref(),
+                    published.version.as_deref(),
+                    &published.at,
+                ),
+                TEXT,
+                palette().tinta,
+            ));
+            if !published.without.is_empty() {
+                content = content.child(para(
+                    strings::published_without(&published.without),
+                    TEXT_SMALL,
+                    palette().tinta_2,
+                ));
+            }
+            if !published.despite.is_empty() {
+                content = content.child(para(
+                    strings::published_despite(&published.despite),
+                    TEXT_SMALL,
+                    palette().tinta_2,
+                ));
+            }
+            if let Some(reason) = &published.reason {
+                content = content.child(para(
+                    strings::published_reason(reason),
+                    TEXT_SMALL,
+                    palette().tinta_2,
+                ));
+            }
+        }
+        if let Some(closed) = &message.closed {
+            content = content.child(para(
+                strings::closed(&closed.at, &closed.reason),
+                TEXT,
+                palette().tinta,
+            ));
+        }
+    }
+    if !message.consumers.is_empty() {
+        content = content.child(section(strings::CONSUMERS));
+        for consumer in &message.consumers {
+            content = content.child(consumer_block(consumer));
+        }
+    }
+    content
+}
+
 fn event_line(event: &EventEntry) -> Rect {
     let mut words: Vec<String> = Vec::new();
     if let Some(name) = &event.event {
@@ -776,6 +905,7 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
             ),
             tokens::FUENTE_TEXTO,
         ));
+    content = change_section(message, content);
     if !message.pieces.is_empty() {
         content = content.child(section(strings::PIECES));
         for piece in &message.pieces {
@@ -925,6 +1055,16 @@ impl Component for Actions {
                 }
                 ActionKind::Close => (strings::ACT_CLOSE, Action::Close, true),
                 ActionKind::Withdraw => (strings::ACT_WITHDRAW, Action::Withdraw, true),
+                ActionKind::Agree => {
+                    // The field is the motivo of the Objeción: a Conformidad never takes it.
+                    (strings::ACT_AGREE, Action::Agree(None), true)
+                }
+                // A blank motivo is refused by the model, which says why: the button stays enabled.
+                ActionKind::Object => (
+                    strings::ACT_OBJECT,
+                    Action::Object(draft.reason.trim().to_owned()),
+                    true,
+                ),
                 ActionKind::Reply => {
                     let said = draft.reply.clone();
                     let written = !said.trim().is_empty();
@@ -958,6 +1098,15 @@ impl Component for Actions {
                         model,
                     ))
                 }
+                ActionKind::Object => {
+                    fields = fields.child(field(
+                        strings::OBJECTION_FIELD,
+                        &self.id,
+                        DraftField::Reason,
+                        reason_local,
+                        model,
+                    ))
+                }
                 ActionKind::Reply => {
                     fields = fields.child(field(
                         strings::REPLY_FIELD,
@@ -976,6 +1125,13 @@ impl Component for Actions {
             .child(section(strings::ACTIONS))
             .child(fields)
             .child(buttons)
+            .maybe_child(model.read().refusal().map(|_| {
+                line(
+                    marked(MARK_ERROR, strings::OBJECTION_NEEDS_REASON),
+                    TEXT,
+                    palette().peligro,
+                )
+            }))
             .maybe_child(
                 model
                     .read()

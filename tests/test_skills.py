@@ -179,5 +179,38 @@ class InstallTest(SkillsTestCase):
         self.assertFalse((self.target / ".claude").exists())
 
 
+class NamedOrdersExistTest(unittest.TestCase):
+    """Cada orden y opción de `gvsd` que nombran las skills existe en su `--help`."""
+
+    SUBCOMMANDS = {"consumes", "skills", "repo", "members"}
+
+    def test_orders_and_flags_named_in_skills_exist(self):
+        import re
+        import subprocess
+        import sys
+
+        helps = {}
+
+        def help_of(words):
+            if words not in helps:
+                run = subprocess.run([sys.executable, "-B", "-m", "gvsd", *words, "--help"],
+                                     capture_output=True, text=True)
+                helps[words] = run.stdout if run.returncode == 0 else None
+            return helps[words]
+
+        for name in NAMES:
+            text = (Path(skills.__file__).parent / "skills" / name / "SKILL.md").read_text()
+            for span in re.findall(r"`(gvsd [^`]+)`", text):
+                words = span.split()[1:]
+                if not words or words[0].startswith(("<", "-")):
+                    continue
+                order = tuple(words[:2]) if words[0] in self.SUBCOMMANDS else (words[0],)
+                with self.subTest(skill=name, span=span):
+                    found = help_of(order)
+                    self.assertIsNotNone(found, f"`gvsd {' '.join(order)}` no existe")
+                    for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", span):
+                        self.assertIn(flag, found, f"{flag} no está en `gvsd {' '.join(order)} --help`")
+
+
 if __name__ == "__main__":
     unittest.main()
