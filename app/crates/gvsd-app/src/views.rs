@@ -506,32 +506,17 @@ fn shown(value: &Option<String>) -> &str {
 
 /// The values a filter offers: the names of the schemas, as the CLI writes them.
 fn channel_values() -> Vec<String> {
-    [
-        Channel::Request,
-        Channel::Notice,
-        Channel::Announcement,
-        Channel::Change,
-    ]
-    .iter()
-    .map(|value| value.as_str().to_owned())
-    .collect()
+    Channel::VALUES
+        .iter()
+        .map(|value| (*value).to_owned())
+        .collect()
 }
 
 fn status_values() -> Vec<String> {
-    [
-        Status::Open,
-        Status::Waiting,
-        Status::Seen,
-        Status::Accepted,
-        Status::Delivered,
-        Status::Closed,
-        Status::Rejected,
-        Status::Withdrawn,
-        Status::Published,
-    ]
-    .iter()
-    .map(|value| value.as_str().to_owned())
-    .collect()
+    Status::VALUES
+        .iter()
+        .map(|value| (*value).to_owned())
+        .collect()
 }
 
 /// Mensajes: `list` with filters by Canal, estado and Repo, and the closed ones on demand.
@@ -1432,17 +1417,13 @@ mod tests {
     }
 
     #[test]
-    fn the_channel_filter_offers_every_channel_of_the_contract() {
-        // A new variant fails to build this match; then `channel_values` has to list it too.
-        let covered = |channel: &Channel| match channel {
-            Channel::Request | Channel::Notice | Channel::Announcement | Channel::Change => true,
-            Channel::Other(_) => false,
-        };
-        let values = channel_values();
-        for value in &values {
-            assert!(covered(&Channel::from(value.clone())), "{value}");
-        }
-        assert_eq!(values, ["request", "notice", "announcement", "change"]);
+    fn the_filters_offer_every_value_of_the_contract() {
+        assert_eq!(
+            channel_values(),
+            ["request", "notice", "announcement", "change"]
+        );
+        assert_eq!(status_values().len(), Status::VALUES.len());
+        assert!(status_values().contains(&"published".to_owned()));
     }
 
     #[test]

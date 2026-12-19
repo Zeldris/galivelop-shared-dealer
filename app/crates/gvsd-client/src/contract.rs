@@ -23,6 +23,9 @@ macro_rules! wire_enum {
         }
 
         impl $name {
+            /// Every value this version of the contract knows, as the CLI writes it.
+            pub const VALUES: &'static [&'static str] = &[$($text),+];
+
             /// The value as the CLI writes it.
             pub fn as_str(&self) -> &str {
                 match self {
@@ -558,6 +561,25 @@ pub struct WriteAnswer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_values_list_every_variant_and_only_them() {
+        use super::{Channel, Status};
+        assert_eq!(Channel::VALUES.len(), 4);
+        assert_eq!(Status::VALUES.len(), 9);
+        for text in Channel::VALUES {
+            assert!(!matches!(
+                Channel::from((*text).to_owned()),
+                Channel::Other(_)
+            ));
+        }
+        for text in Status::VALUES {
+            assert!(!matches!(
+                Status::from((*text).to_owned()),
+                Status::Other(_)
+            ));
+        }
+    }
+
     use super::*;
 
     #[test]
