@@ -117,6 +117,5 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - PRO-1 (leve): tests de `tests/test_cli_proposals.py` (líneas ~101 y ~115) y `test_usage_errors_name_the_reason` solo comprueban el código `usage`, no el texto del argumento que falta.
 - PRO-1 (leve): la clase `Proposal` de `tests/test_core.py` queda tras `if __name__ == "__main__"` (~línea 850): moverla encima.
 - PRO-1 (leve): los textos de ayuda de `accept` y `--person` en `cli.py` (~368, ~381) no mencionan Propuesta ni `defer`, y `docs/design/h1-nucleo.md:53` (fila `created`) no lista el canal `proposal`.
-- CON-1 (medio, para PRO-2): la app Rust no ve la respuesta de una Consulta: `Delivery` en `app/crates/gvsd-client/src/contract.rs:322` solo tiene `commit`, `version` y `file`, y `show --json` trae `delivery.answer`; añadirlo y pintarlo con el alcance y el plazo.
 - CON-1 (leve): `--answer` comparte grupo excluyente con `--commit`/`--version`/`--file`, así que con ellos manda el mensaje de argparse, no el `usage` de gvsd (`cli.py` ~1075); `deliver --answer` sobre una Petición que no es Consulta solo falla al escribir (`bad_content`).
 - CON-1 (leve): `core.py` ~315 pasa de 120 columnas y repite `data.get("request_type")`; `_consulta_problem` repite lo que ya garantiza el esquema (`pieces` vacío, formato de fecha); falta un test de `deliver --answer-file -` con stdin.

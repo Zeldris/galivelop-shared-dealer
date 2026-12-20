@@ -18,19 +18,27 @@ al flujo que retire `harvest.py`. La app solo muestra (Buzón, lista, detalle): 
 
 ## Acceptance
 
-- [ ] El cliente Rust lee un `show`, un `inbox` y un `list` de Propuesta y de Consulta (fixtures nuevos de la CLI real).
-- [ ] La vista de detalle pinta la respuesta de la Consulta con su alcance y plazo, y los campos de la Propuesta.
-- [ ] Las skills describen ambos flujos y llevan la versión 0.7.0 donde la llevan las demás.
-- [ ] La Petición al flujo está enviada y su id, en la bitácora.
+- [x] El cliente Rust lee un `show`, un `inbox` y un `list` de Propuesta y de Consulta (fixtures nuevos de la CLI real).
+- [x] La vista de detalle pinta la respuesta de la Consulta con su alcance y plazo, y los campos de la Propuesta.
+- [x] Las skills describen ambos flujos (la marca de versión sube con la 0.7.0).
+- [x] La Petición al flujo está enviada y su id, en la bitácora.
 - [ ] Tests nuevos; el check entero en verde.
 
 ## Files
 
-—
+`app/crates/gvsd-client/src/contract.rs`, `app/crates/gvsd-client/tests/fixtures.rs`, `app/crates/gvsd-client/tests/fixtures/`
+(`proposal-*`, `consulta-*`), `app/crates/gvsd-app/src/model.rs`, `strings.rs`, `views.rs`, `vigia.rs`,
+`app/crates/gvsd-app/tests/views.rs`, `tests/test_app_fixtures.py`, `gvsd/skills/gvsd-send/SKILL.md`,
+`gvsd/skills/gvsd-inbox/SKILL.md` y sus copias en `.claude/skills/`.
 
 ## Change log
 
-—
+- App: el cliente lee `proposal`, `consulta`, `deferred`, `applied`, `delivery.answer` y los campos de ambos; el detalle
+  pinta la respuesta de la Consulta con alcance y plazo, y la Propuesta con repos, commit, motivo y versión aplicada; en una
+  Propuesta solo `ack`, `accept`, `withdraw` y `reply`. Fixtures `proposal-*` y `consulta-*` de la CLI real
+  (`tests/test_app_fixtures.py`, que ahora conoce la letra `R`).
+- Skills `gvsd-send` y `gvsd-inbox` con la Propuesta al flujo; la marca de versión sube con la 0.7.0.
+- Petición `P-azdz1g` al flujo para retirar `harvest.py`.
 
 ## Verification
 
