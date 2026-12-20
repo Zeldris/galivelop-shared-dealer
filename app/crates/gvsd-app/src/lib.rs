@@ -223,6 +223,7 @@ fn root(model: State<Model>) -> Element {
     tokens::fonts(root, tokens::FUENTE_DATOS)
         .child(views::Bar)
         .child(views::UpdateNotice)
+        .child(views::SaveNotice)
         .child(
             rect()
                 .width(Size::fill())

@@ -645,6 +645,15 @@ fn at_the_minimum_width_a_long_path_wraps_and_does_not_overflow() {
             height("e/74/a.txt")
         );
         assert!(shows(&runner, &strings::files_count(2)));
+        // The Pieza says the same path inside its details: it wraps and does not overflow either.
+        let piece = runner.find_many(|node, element| {
+            Label::try_downcast(element)
+                .filter(|label| label.text != path.as_str() && label.text.contains(&path))
+                .map(|_| node.layout().area)
+        });
+        assert_eq!(piece.len(), 1, "{name}: {piece:?}");
+        assert!(piece[0].max_x() <= size.0 + 0.5, "{name}: {:?}", piece[0]);
+        assert!(piece[0].height() > height("e/74/a.txt") * 1.5, "{name}");
     }
 }
 
@@ -697,19 +706,31 @@ fn detail_as(
     repo: &str,
     fail: Vec<&'static str>,
 ) -> (Place, Arc<Fake>, TestingRunner) {
-    let place = Place::new(name);
-    place.remember(repo);
     let mut show = fixture("show.json");
     show["status"] = Value::String(status.into());
+    detail_of(name, show, repo, fail, (1280., 800.))
+}
+
+/// The detail of `show`, opened by the Repo `repo` from its Buzón in a window of `size`.
+fn detail_of(
+    name: &str,
+    show: Value,
+    repo: &str,
+    fail: Vec<&'static str>,
+    size: (f32, f32),
+) -> (Place, Arc<Fake>, TestingRunner) {
+    let place = Place::new(name);
+    place.remember(repo);
+    let body = show["body"].as_str().expect("a body").to_owned();
     let fake = Arc::new(Fake {
         show: Some(show),
         fail,
         ..Fake::default()
     });
-    let mut runner = start(fake.clone(), &place);
+    let mut runner = start_at(fake.clone(), &place, size);
     wait_for(&mut runner, "Need a contract");
     click(&mut runner, &strings::open_message("P-000001"));
-    wait_for(&mut runner, "The fields of the contract.");
+    wait_for(&mut runner, &body);
     (place, fake, runner)
 }
 
@@ -834,6 +855,54 @@ fn each_action_launches_its_order() {
         Some((strings::REPLY_FIELD, "On it")),
         strings::ACT_REPLY,
         &format!("reply {dest} {ID} On it"),
+    );
+}
+
+#[test]
+fn withdraw_from_open_and_waiting_goes_to_the_cli() {
+    let origin = "acme/galivelop-grun";
+    for status in ["open", "waiting"] {
+        act(
+            &format!("withdraw-{status}"),
+            status,
+            origin,
+            None,
+            strings::ACT_WITHDRAW,
+            &format!("withdraw {origin} {ID} None"),
+        );
+    }
+}
+
+#[test]
+fn withdraw_a_notice_goes_to_the_cli() {
+    let origin = "acme/galivelop-grun";
+    let mut show = fixture("show.json");
+    show["channel"] = Value::String("notice".into());
+    show["status"] = Value::String("open".into());
+    show.as_object_mut().expect("object").remove("request_type");
+    let (_place, fake, mut runner) =
+        detail_of("withdraw-notice", show, origin, Vec::new(), (1280., 800.));
+    assert!(shows(&runner, strings::ACT_WITHDRAW));
+    assert!(!shows(&runner, strings::ACT_REPLY));
+    click(&mut runner, strings::ACT_WITHDRAW);
+    wait_confirm_delay(&mut runner);
+    click(&mut runner, strings::CONFIRM);
+    wait_call(&mut runner, &fake, &format!("withdraw {origin} {ID} None"));
+}
+
+#[test]
+fn reply_does_nothing_with_an_empty_or_blank_text() {
+    let (_place, fake, mut runner) = detail_as("reply-empty", "seen", "acme/gart", Vec::new());
+    click(&mut runner, strings::ACT_REPLY);
+    click(&mut runner, strings::REPLY_FIELD);
+    runner.write_text("   ");
+    runner.sync_and_update();
+    click(&mut runner, strings::ACT_REPLY);
+    runner.poll(Duration::from_millis(5), Duration::from_millis(300));
+    assert!(
+        !fake.calls().iter().any(|call| call.starts_with("reply")),
+        "{:?}",
+        fake.calls()
     );
 }
 
@@ -1463,7 +1532,24 @@ mod portal_theme {
             assert!(started.elapsed() < Duration::from_secs(30), "no answer");
             std::thread::sleep(Duration::from_millis(10));
         }
-        println!("portal: {:?}", portal.latest());
+        let answer = portal.latest();
+        println!("portal: {answer:?}");
+        // With `GVSD_REAL_PORTAL=1` (a session with a portal) a «no preference» is a broken read, not an answer.
+        let required = std::env::var("GVSD_REAL_PORTAL").as_deref() == Ok("1");
+        assert!(real_answer_is_fine(answer, required), "{answer:?}");
+    }
+
+    /// Whether the answer of the real portal is acceptable: any, unless the portal is required to have a preference.
+    fn real_answer_is_fine(answer: Option<ColorScheme>, required: bool) -> bool {
+        !required || matches!(answer, Some(ColorScheme::Light | ColorScheme::Dark))
+    }
+
+    #[test]
+    fn a_required_portal_does_not_pass_with_no_preference() {
+        assert!(!real_answer_is_fine(Some(ColorScheme::NoPreference), true));
+        assert!(!real_answer_is_fine(None, true));
+        assert!(real_answer_is_fine(Some(ColorScheme::Dark), true));
+        assert!(real_answer_is_fine(Some(ColorScheme::NoPreference), false));
     }
 }
 
@@ -1626,6 +1712,31 @@ fn the_detail_of_a_change_shows_contract_draft_and_consumers_in_both_themes() {
 }
 
 #[test]
+fn the_last_of_twenty_consumers_is_reached_by_scrolling_the_detail() {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    let (_place, mut runner) = open_detail(
+        "change-scroll",
+        change_with_consumers(20),
+        size,
+        PreferredTheme::Dark,
+    );
+    let last = "acme/consumer-19 · ✗ objected";
+    assert!(
+        top(&runner, last) > size.1,
+        "it starts below the window: {}",
+        top(&runner, last)
+    );
+    runner.scroll((640., 400.), (0., -100_000.));
+    runner.sync_and_update();
+    assert!(
+        top(&runner, last) < size.1,
+        "it is in the window after scrolling: {}",
+        top(&runner, last)
+    );
+}
+
+#[test]
 fn a_published_and_adapted_change_shows_the_publication_the_closure_and_each_adaptation() {
     let mut show = fixture("change-show-adapted-commit-dropped.json");
     show["closed"] =
@@ -1720,4 +1831,176 @@ fn a_message_of_the_v0_5_shows_neither_contract_nor_consumers() {
         }
         assert!(shows(&runner, strings::THREAD) && shows(&runner, strings::EVENTS));
     }
+}
+
+/// Whether a label of the window contains `text`.
+fn shows_part(runner: &TestingRunner, text: &str) -> bool {
+    !runner
+        .find_many(|_, element| {
+            Label::try_downcast(element)
+                .filter(|label| label.text.contains(text))
+                .map(|_| ())
+        })
+        .is_empty()
+}
+
+#[test]
+fn a_state_that_cannot_be_saved_says_so_also_in_the_buzon_it_leaves_for() {
+    let place = Place::new("save-error");
+    // The folder of the state file is a file: saving fails.
+    let blocker = place.0.join("blocker");
+    std::fs::write(&blocker, "x").expect("a file");
+    let app = gvsd_app::app(
+        Client::Ready(Arc::new(Fake::default())),
+        Some(StateFile::new(blocker.join("state.json"))),
+    );
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    wait_for(&mut runner, "acme/gart");
+    click(&mut runner, &strings::choose_repo("acme/gart"));
+    wait_for(&mut runner, "Need a contract");
+    assert!(shows(&runner, &strings::inbox_of("acme/gart")));
+    assert!(
+        shows_part(&runner, &strings::not_remembered("")[..12]),
+        "the Buzón shows why the Repo was not remembered"
+    );
+}
+
+#[test]
+fn a_theme_that_cannot_be_saved_does_not_say_the_repo_was_not_remembered() {
+    let place = Place::new("save-error-theme");
+    let blocker = place.0.join("blocker");
+    std::fs::write(&blocker, "x").expect("a file");
+    let app = gvsd_app::app(
+        Client::Ready(Arc::new(Fake::default())),
+        Some(StateFile::new(blocker.join("state.json"))),
+    );
+    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    runner.sync_and_update();
+    runner.sync_and_update();
+    wait_for(&mut runner, "acme/gart");
+    click(&mut runner, strings::TAB_SETTINGS);
+    click(&mut runner, strings::THEME_DARK);
+    assert!(shows_part(&runner, &strings::not_remembered("")[..12]));
+    assert!(
+        !shows_part(&runner, "recordar el Repo"),
+        "the theme is not a Repo"
+    );
+}
+
+#[test]
+fn stale_and_error_show_in_the_repos_the_messages_and_the_detail() {
+    let stale = marked(MARK_STALE, strings::STALE);
+    let error = marked(MARK_ERROR, &strings::error_code("not_allowed"));
+    // Stale: the three views read the same fake.
+    let place = Place::new("stale-all");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake {
+        stale: true,
+        ..Fake::default()
+    });
+    let mut runner = start(fake, &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_REPOS);
+    wait_for(&mut runner, "acme/gart");
+    assert!(shows(&runner, &stale), "Repos");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    assert!(shows(&runner, &stale), "Mensajes");
+    click(&mut runner, strings::TAB_INBOX);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, "The fields of the contract.");
+    assert!(shows(&runner, &stale), "Detalle");
+    // Error: Mensajes and Detalle (a failing `repo list` opens Preparación instead of Repos).
+    let place = Place::new("error-messages");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake {
+        fail: vec!["list"],
+        ..Fake::default()
+    });
+    let mut runner = start(fake, &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, &error);
+    assert!(
+        shows(&runner, &strings::error_reason("wrong_repo")),
+        "Mensajes"
+    );
+    let place = Place::new("error-detail");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake {
+        fail: vec!["show"],
+        ..Fake::default()
+    });
+    let mut runner = start(fake, &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, &error);
+    assert!(
+        shows(&runner, &strings::error_reason("wrong_repo")),
+        "Detalle"
+    );
+}
+
+#[test]
+fn the_tab_lit_in_the_detail_is_the_one_it_was_opened_from() {
+    let lit = |runner: &TestingRunner, tab: &str| {
+        let on = [&tokens::DARK, &tokens::LIGHT].map(|palette| tokens::chamfer(palette, true));
+        let found = runner.find_many(|_, element| {
+            Rect::try_downcast(element)
+                .filter(|_| element.accessibility().builder.label() == Some(tab))
+                .map(|rect| on.contains(&rect.style.background))
+        });
+        assert_eq!(found.len(), 1, "{tab}");
+        found[0]
+    };
+    let (_place, _fake, mut runner) = detail_as("lit-inbox", "open", "acme/gart", Vec::new());
+    let from_inbox = (
+        lit(&runner, strings::TAB_INBOX),
+        lit(&runner, strings::TAB_MESSAGES),
+    );
+    click(&mut runner, strings::BACK);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_MESSAGES);
+    wait_for(&mut runner, "Gart 0.4");
+    click(&mut runner, &strings::open_message("P-000001"));
+    wait_for(&mut runner, "The fields of the contract.");
+    let from_messages = (
+        lit(&runner, strings::TAB_INBOX),
+        lit(&runner, strings::TAB_MESSAGES),
+    );
+    assert_ne!(from_inbox, from_messages);
+    assert!(
+        from_inbox.0 && !from_inbox.1,
+        "opened from the Buzón: {from_inbox:?}"
+    );
+    assert!(from_messages.1 && !from_messages.0, "{from_messages:?}");
+}
+
+#[test]
+fn the_answer_of_an_action_scrolls_with_the_detail() {
+    let (width, height) = layout::WINDOW_MIN_SIZE;
+    let size = (width as f32, height as f32);
+    let mut show = show_with_files(93);
+    show["status"] = Value::String("open".into());
+    show["id"] = Value::String(ID.into());
+    let (_place, _fake, mut runner) =
+        detail_of("answer-scrolls", show, "acme/gart", vec!["ack"], size);
+    click(&mut runner, strings::ACT_ACK);
+    let error = marked(MARK_ERROR, &strings::error_code("not_allowed"));
+    wait_for(&mut runner, &error);
+    let before = top(&runner, &error);
+    runner.scroll((480., 400.), (0., -100_000.));
+    runner.sync_and_update();
+    assert!(
+        !shows(&runner, &error) || top(&runner, &error) < before,
+        "the answer goes up with the content (it was at {before})"
+    );
+    let last = strings::ignored(Some("after_two"));
+    assert!(
+        top(&runner, &last) < size.1,
+        "the end of the detail is in the window"
+    );
 }

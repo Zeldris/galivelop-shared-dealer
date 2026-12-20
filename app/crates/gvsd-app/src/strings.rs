@@ -42,9 +42,9 @@ pub fn open_message(short: &str) -> String {
     format!("Abrir {short}")
 }
 
-/// When the choice of Repo could not be saved.
+/// When the choice of Repo or of theme could not be saved.
 pub fn not_remembered(error: &str) -> String {
-    format!("No se pudo recordar el Repo elegido: {error}")
+    format!("No se pudo recordar lo elegido (Repo o tema): {error}")
 }
 
 /// Subscriptions of a Repo.
