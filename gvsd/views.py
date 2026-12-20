@@ -65,7 +65,7 @@ def written_line(outcome: Mapping[str, Any], result: WriteResult) -> str:
         names = f": {', '.join(outcome['consumers'])}" if outcome.get("consumers") else ""
         return f"gvsd: {short} contract change sent to its consumers{names} (now {status}, commit {commit})"
     if outcome["event"] == "created":
-        what = "notice" if outcome["channel"] == "notice" else "request"
+        what = {"notice": "notice", "proposal": "proposal"}.get(outcome["channel"], "request")
         return f"gvsd: {short} {what} sent to {outcome['to']} (now {status}, commit {commit})"
     return f"gvsd: {short} {outcome['event']} written (now {status}, commit {commit})"
 
@@ -73,7 +73,8 @@ def written_line(outcome: Mapping[str, Any], result: WriteResult) -> str:
 # --- lecturas: `inbox`, `list`, `show`, `check` (`docs/design/h3-cli.md`, «Leer» y «`gvsd check`») ---
 
 RECENT_DAYS = 30  # los Anuncios que se ven sin `--all`
-ALL_STATUSES = ("open", "waiting", "seen", "accepted", "delivered", "closed", "rejected", "withdrawn", "published")
+ALL_STATUSES = ("open", "waiting", "seen", "accepted", "deferred", "delivered", "closed", "rejected", "applied", "withdrawn",
+                "published")
 _PROBLEM_TEXT = {
     datarepo.BAD_JSON: "the file is not readable JSON",
     datarepo.MISPLACED: "the file is not where its content says it belongs (or its name clashes with another by case)",
@@ -152,6 +153,13 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
         document["to"] = message.to
     if message.version is not None:
         document["version"] = message.version
+    if message.channel == "proposal":
+        if message.repos:
+            document["repos"] = list(message.repos)
+        for key, value in (("commit", message.commit), ("reason", message.reason),
+                           ("applied_version", message.applied_version)):
+            if value is not None:
+                document[key] = value
     for event in ordered:
         if event.get("event") == "created" and id(event) not in codes and "body" in event["data"]:
             document["body"] = event["data"]["body"]
@@ -323,6 +331,11 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     lines += [document["title"], f"created {document['created']}, updated {document['updated']}"]
     if "body" in document:
         lines += ["", document["body"]]
+    for key, label in (("repos", "repos"), ("commit", "commit"), ("reason", "reason"),
+                       ("applied_version", "applied in version")):
+        if key in document:
+            value = ", ".join(document[key]) if key == "repos" else document[key]
+            lines.append(f"{label}: {value}")
     if "wait" in document:
         wait = document["wait"]
         lines.append(f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})")

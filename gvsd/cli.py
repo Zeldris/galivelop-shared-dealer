@@ -214,7 +214,7 @@ def _add_read_commands(commands: Any) -> None:
     listing = commands.add_parser("list", parents=[_common(read=True)], help="list messages",
                                   description="List messages (default: the not final ones and the announcements of "
                                               f"the last {views.RECENT_DAYS} days).")
-    listing.add_argument("--channel", choices=("request", "notice", "announcement", "change"),
+    listing.add_argument("--channel", choices=("request", "notice", "proposal", "announcement", "change"),
                          help="only this channel")
     listing.add_argument("--status", choices=views.ALL_STATUSES, help="only this status (final ones included)")
     listing.add_argument("--from", dest="origin", metavar="REPO", help="only messages from this repo")
@@ -312,6 +312,14 @@ def _add_message_commands(commands: Any) -> None:
     notify.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
     _add_text(notify, "--title", "--body", "--body-file")
     notify.set_defaults(run=_run_notify)
+    proposing = commands.add_parser("propose", parents=[_common(read=False)], help="propose a change to the workflow",
+                                    description="Send a proposal to the workflow repo (it transports; the workflow "
+                                                "decides).")
+    proposing.add_argument("target", metavar="destination", help="owner/name or short name of the workflow repo")
+    _add_text(proposing, "--title", "--body", "--body-file")
+    proposing.add_argument("--repos", metavar="A,B", help="the repos the proposal affects, comma separated")
+    proposing.add_argument("--commit", metavar="SHA", help="a commit that shows it (hex, 7 to 64 characters)")
+    proposing.set_defaults(run=_run_propose)
     changing = commands.add_parser("change", parents=[_common(read=False)], help="tell the consumers of a contract "
                                                                                  "that it changes",
                                    description="Send a contract change to every repo that declares the contract. Run "
@@ -358,7 +366,9 @@ def _add_message_commands(commands: Any) -> None:
 
     for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
                             ("accept", "accept a request (the person's decision)"),
-                            ("reject", "reject a request (the person's decision)"),
+                            ("reject", "reject a request or a proposal (the person's decision)"),
+                            ("defer", "defer a proposal (the person's decision)"),
+                            ("apply", "say an accepted proposal is applied, in a workflow version"),
                             ("agree", "agree with a contract change (a consumer; the person's decision)"),
                             ("object", "object to a contract change (a consumer; the person's decision)"),
                             ("close", "close a delivered request, or a published contract change (the origin)"),
@@ -366,7 +376,7 @@ def _add_message_commands(commands: Any) -> None:
                             ("withdraw", "withdraw a message (the origin)")):
         command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
         command.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
-        if name in ("accept", "reject"):
+        if name in ("accept", "reject", "defer"):
             command.add_argument("--person", action="store_true",
                                  help="the person decided it (only the person accepts or rejects)")
         if name in ("agree", "object"):
@@ -379,6 +389,11 @@ def _add_message_commands(commands: Any) -> None:
             command.add_argument("--reason", metavar="TEXT", help="why")
         if name == "object":
             command.add_argument("--reason", metavar="TEXT", required=True, help="why the change does not do")
+        if name == "defer":
+            command.add_argument("--reason", metavar="TEXT", required=True, help="why it is deferred")
+        if name == "apply":
+            command.add_argument("--version", metavar="VERSION", required=True,
+                                 help="the workflow version that applies it, like 0.12.0 (no v)")
         if name == "return":
             command.add_argument("--reason", metavar="TEXT", required=True, help="why the delivery does not do")
         command.set_defaults(run=_run_transition, event=name)
@@ -884,6 +899,21 @@ def _run_notify(call: _Call) -> Output:
         acting, "notice", options.target, title, body, None, None, _actor(call), outcome))
 
 
+def _run_propose(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    if body is None:  # `gvsd.event/1` lo exige en este Canal
+        raise GvsdError("usage", "a proposal needs a body: say what is proposed with --body or --body-file")
+    repos = [item.strip() for item in options.repos.split(",")] if options.repos else None
+    if repos is not None and not all(repos):
+        raise GvsdError("usage", "--repos is a comma separated list of repos, with none empty")
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.create(
+        acting, "proposal", options.target, title, body, None, None, _actor(call), outcome, repos=repos,
+        commit=options.commit))
+
+
 def _run_change(call: _Call) -> Output:
     options = call.options
     contract = change.plan(options.contract, options.following, options.breaking)
@@ -976,7 +1006,7 @@ def _run_adapt(call: _Call) -> Output:
 def _run_transition(call: _Call) -> Output:
     options = call.options
     kind = options.event
-    if kind in ("accept", "reject", "agree", "object") and not options.person:
+    if kind in ("accept", "reject", "defer", "agree", "object") and not options.person:
         raise GvsdError("usage", f"{kind} is the person's decision, not an agent's: ask the person and, if they "
                                  f"decide, run it again with --person")
     reason = _text(getattr(options, "reason", None), None, "reason", call)
@@ -992,7 +1022,8 @@ def _run_transition(call: _Call) -> Output:
     found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
         acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found,
-        objection=getattr(options, "objection", None)),
+        objection=getattr(options, "objection", None),
+        version=getattr(options, "version", None)),
         _prefetch(found))
 
 

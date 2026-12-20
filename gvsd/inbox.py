@@ -14,6 +14,10 @@ _ACTIONS = {
     ("request", "destination", "accepted"): "deliver",
     ("request", "origin", "delivered"): "close",
     ("notice", "destination", "open"): "ack",
+    ("proposal", "destination", "open"): "ack",
+    ("proposal", "destination", "seen"): "decide",
+    ("proposal", "destination", "deferred"): "decide",
+    ("proposal", "destination", "accepted"): "apply",
 }
 
 

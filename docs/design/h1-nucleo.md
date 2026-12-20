@@ -31,7 +31,7 @@ El de galivelop-artifacts (gart), para que el namespace `gvsd` pase allí sin re
 
 - **Id** de mensaje y de evento: ULID (26 caracteres Crockford base32 en mayúsculas: 48 bits de milisegundos y 80
   aleatorios), generado con `secrets`; ordena por tiempo y no necesita contador compartido.
-- **Id corto** de un mensaje, para mostrar: letra del Canal (`P` Petición, `A` Aviso, `N` Anuncio, `C` Cambio de contrato), guion y los
+- **Id corto** de un mensaje, para mostrar: letra del Canal (`P` Petición, `A` Aviso, `N` Anuncio, `C` Cambio de contrato, `R` Propuesta al flujo), guion y los
   **6 últimos** caracteres del ULID en minúsculas (`P-7f3a2c`): los últimos son aleatorios, los primeros se repiten
   entre mensajes del mismo instante.
 - **Instante**: UTC en ISO 8601 con milisegundos y `Z` (`2026-12-05T15:32:07.123Z`).
@@ -111,6 +111,19 @@ cumple.
 - Anuncio: `created` y nada más; su estado es `published` y no tiene estado por Destino. Sus destinatarios son los
   Repos suscritos al Origen (`gvsd.repo/1`). Un Anuncio con `version` cumple las Esperas de versión de ese Repo.
 
+## Propuesta al flujo (v0.7, `docs/design/v0.7.md`)
+
+Canal `proposal`, de un Repo al Repo del flujo (`gvsd` transporta; el flujo decide). `created` lleva `title`, `to`,
+`body` (obligatorio), `repos` (Repos afectados, sin repetir) y `commit` (hexadecimal de 7 a 64 cifras), ambos opcionales;
+sin Piezas, Espera ni Entrega. Eventos: `ack`, `accept`, `reject`, `defer`, `apply`, `withdraw` y `reply`.
+
+- `open` → `seen` (`ack`, Destino) → `accepted` | `rejected` | `deferred` (`accept`, `reject`, `defer`: solo persona, del
+  Destino); `deferred` → `accepted` | `rejected`; `accepted` → `applied` (`apply` del Destino, con `version`, la del
+  flujo). `reject` y `defer` llevan `reason` no en blanco (`bad_content` si falta). `withdraw` del Origen mientras no sea
+  final; `reply` de Origen y Destino. Finales: `rejected`, `applied`, `withdrawn`.
+- El mensaje guarda `repos`, `commit`, `reason` (el de la última decisión: `accept` lo borra) y `applied_version`.
+- Los permisos (v0.4) la cubren como a Peticiones y Avisos: `sends` y `receives` por `to`.
+
 ## Cambio de contrato (v0.6)
 
 `origin` es el Dueño y `to` está vacío. El mensaje está `open`, `published`, `closed` (final) o `withdrawn` (final), y
@@ -178,6 +191,9 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 | Petición | Destino | `accepted` | `deliver` |
 | Petición | Origen | `delivered` | `close` |
 | Aviso | Destino | `open` | `ack` |
+| Propuesta | Destino | `open` | `ack` |
+| Propuesta | Destino | `seen`, `deferred` | `decide` (Aceptación, Rechazo o Aplazamiento de la persona) |
+| Propuesta | Destino | `accepted` | `apply` |
 | Cambio de contrato | Consumidor | `open`, rompe y `pending` | `ack` |
 | Cambio de contrato | Consumidor | `open`, rompe y `seen` | `decide` |
 | Cambio de contrato | Consumidor | `published` y sin adaptar | `adapt` |

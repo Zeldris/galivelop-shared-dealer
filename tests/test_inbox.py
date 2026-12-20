@@ -256,5 +256,24 @@ class ChangeInbox(unittest.TestCase):
         events += [ev("ack", 1, OWNER), agree(2, OWNER)]
         self.assertEqual(build(events, OWNER)["items"][0]["action"], "publish")
 
+
+class ProposalInboxTest(unittest.TestCase):
+    PROPOSAL = {"channel": "proposal", "to": DEST, "title": "p", "body": "b"}
+
+    def test_destination_actions_by_state_and_final_states_ask_nothing(self):
+        sequence = [("open", [], "ack"), ("seen", [ev("ack", 1, DEST)], "decide"),
+                    ("deferred", [ev("ack", 1, DEST), ev("defer", 2, DEST, {"reason": "r"}, "person")], "decide"),
+                    ("accepted", [ev("ack", 1, DEST), ev("accept", 2, DEST, {}, "person")], "apply")]
+        for status, more, action in sequence:
+            events = [ev("created", 0, ORIGIN, self.PROPOSAL)] + more
+            item = build(events, DEST)["items"][0]
+            self.assertEqual((item["status"], item["role"], item["action"], item["channel"]),
+                             (status, "destination", action, "proposal"))
+            self.assertEqual(build(events, ORIGIN)["items"], [])
+        final = [ev("created", 0, ORIGIN, self.PROPOSAL), ev("ack", 1, DEST), ev("accept", 2, DEST, {}, "person"),
+                 ev("apply", 3, DEST, {"version": "1"})]
+        self.assertEqual(build(final, DEST)["items"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

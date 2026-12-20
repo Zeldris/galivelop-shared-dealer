@@ -35,12 +35,18 @@ Decidido (Q-121 a Q-123); lo demás, por defecto y revisable:
 
 ## Files
 
-`gvsd/core.py`, `ids.py`, `context.py`, `members.py`, `ops.py`, `inbox.py`, `views.py`, `cli.py`, `schemas/*.json`,
-`tests/`, `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`.
+`gvsd/core.py`, `gvsd/ids.py`, `gvsd/context.py`, `gvsd/members.py`, `gvsd/ops.py`, `gvsd/inbox.py`, `gvsd/views.py`,
+`gvsd/cli.py`, `gvsd/schemas/gvsd.event.1.schema.json`, `gvsd/schemas/gvsd.message.1.schema.json`,
+`gvsd/schemas/gvsd.inbox.1.schema.json`, `tests/test_core.py`, `tests/test_schemas.py`, `tests/test_ids.py`,
+`tests/test_context.py`, `tests/test_members.py`, `tests/test_inbox.py`, `tests/test_cli_proposals.py`,
+`docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`.
 
 ## Change log
 
 Partes: A (núcleo, esquemas, ids, permisos) y B (ops, CLI, Buzón, vistas, diseño).
+
+- Parte A: `gvsd/core.py` (canal `proposal`, estados `deferred` y `applied`), `gvsd/ids.py`, `gvsd/context.py`, `gvsd/members.py`, los tres esquemas (`gvsd/schemas/gvsd.event.1.schema.json`, `gvsd/schemas/gvsd.message.1.schema.json`, `gvsd/schemas/gvsd.inbox.1.schema.json`) y `tests/test_core.py`, `tests/test_schemas.py`, `tests/test_ids.py`, `tests/test_context.py`, `tests/test_members.py`.
+- Parte B: `gvsd propose`, `defer`, `apply` y `reject --reason` en `gvsd/ops.py` y `gvsd/cli.py`; Buzón y vistas (`gvsd/inbox.py`, `gvsd/views.py`, `tests/test_inbox.py`, `tests/test_cli_proposals.py`); sin cambios en `gvsd/core.py` ni en los esquemas.
 
 ## Verification
 
