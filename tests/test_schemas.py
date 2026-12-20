@@ -111,6 +111,33 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("defer", {"reason": ""}), "at least 1 characters")
         self.rejects(event("defer", {"extra": 1}), 'unknown property "extra"')
 
+    def test_consulta_event_message_and_inbox(self):
+        consulta = dict(REQUEST, request_type="consulta")
+        full = dict(consulta, body="how?", paths=["src/a.rs", "docs"], commit="abc1234", deadline="2027-02-28")
+        for doc in (event("created", consulta), event("created", full),
+                    event("deliver", {"delivery": {"answer": "see src/a.rs"}})):
+            self.assertEqual(schemas.validate(doc), [])
+        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+            self.rejects(event("created", dict(REQUEST, **{name: value})), "no value is allowed")
+            self.rejects(event("created", dict(REQUEST, request_type="activo", **{name: value})), "no value is allowed")
+        self.rejects(event("created", dict(consulta, pieces=[{"key": "a", "description": "x"}])), "no value is allowed")
+        self.rejects(event("created", dict(consulta, deadline="28/02/2027")), "does not match")
+        self.rejects(event("created", dict(consulta, paths=[])), "at least 1")
+        self.rejects(event("created", dict(consulta, commit="XYZ")), "does not match")
+        self.rejects(event("deliver", {"delivery": {"answer": ""}}), "at least 1 characters")
+        self.rejects(event("deliver", {"delivery": {"answer": "x", "commit": "abc1234"}}), "at most 1")
+        self.rejects(event("deliver", {"delivery": {"answer": "x"}, "files": [
+            {"path": "a", "size": 1, "sha256": "a" * 64}]}), "no value is allowed")
+        message = dict(MESSAGE, request_type="consulta", status="delivered", delivery={"answer": "see src/a.rs"},
+                       paths=["src/a.rs"], commit="abc1234", deadline="2027-02-28")
+        del message["wait"]
+        self.assertEqual(schemas.validate(message), [])
+        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+            self.rejects(dict(message, request_type="contrato", **{name: value}), "no value is allowed")
+        item = dict(ITEM, request_type="consulta", deadline="2027-02-28")
+        self.assertEqual(schemas.validate(dict(INBOX, items=[item])), [])
+        self.rejects(dict(INBOX, items=[dict(item, deadline="soon")]), "does not match")
+
     def test_proposal_message_and_inbox(self):
         message = {"kind": "gvsd.message/1", "id": U1, "short": "R-9g5fav", "channel": "proposal", "status": "deferred",
                    "from": "zeldris/grun", "to": "zeldris/flujo", "title": "t", "body": "b", "created": AT, "updated": AT,

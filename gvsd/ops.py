@@ -22,7 +22,7 @@ _SHORT = re.compile(r"[a-z0-9][a-z0-9_-]*")  # el de `gvsd.repo/1`
 _MAX_SHORT = 40
 
 # Los Tipos de petición de `docs/design/h1-nucleo.md` (`tests/test_ops_events.py` los compara con el esquema).
-REQUEST_TYPES = ("contrato", "version", "integracion", "activo", "alta", "otro")
+REQUEST_TYPES = ("contrato", "version", "integracion", "activo", "consulta", "alta", "otro")
 _VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")  # el de `gvsd.event/1`
 _SUBJECT_TITLE = 60  # lo que cabe del título en la primera línea del commit del Repo de datos
 
@@ -602,6 +602,16 @@ def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Messag
         return f"{event['event']} of a proposal needs a reason (--reason)"
     if event["event"] == "reply" and "objection" in data:
         return f"{data['objection']} is not a consumer of this contract change"
+    if event["event"] == "created" and data.get("request_type") == "consulta":
+        problem = core._consulta_problem(data)
+        if problem is not None:
+            return f"a consulta cannot be created: {problem}"
+    if event["event"] == "deliver" and "answer" in (data.get("delivery") or {}):
+        return ("an answer is only the delivery of a consulta, and it has no files"
+                if message is not None and message.request_type == "consulta" else
+                "an answer is only the delivery of a consulta")
+    if event["event"] == "deliver" and message is not None and message.request_type == "consulta":
+        return "a consulta is delivered with an answer (--answer or --answer-file), not with a commit, version or file"
     pieces = data.get("pieces") or ()
     repeated = core._first_repeated(p["key"] for p in pieces)
     if repeated is not None:
@@ -692,7 +702,8 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
            wait: Optional[str], actor: Dict[str, str], outcome: Dict[str, Any], *,
            versions: Versions = no_versions, now: Clock = ids.now_instant,
            pieces: Optional[Sequence[Mapping[str, Any]]] = None, repos: Optional[Sequence[str]] = None,
-           commit: Optional[str] = None) -> Op:
+           commit: Optional[str] = None, paths: Optional[Sequence[str]] = None,
+           deadline: Optional[str] = None) -> Op:
     """`send` (`channel` `request`), `notify` (`notice`) y `propose` (`proposal`, con `repos` y `commit`): el
     `created` de un mensaje nuevo.
 
@@ -720,6 +731,10 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
             data["repos"] = [_registered(repo, snapshot) for repo in repos]
         if commit is not None:
             data["commit"] = commit
+        if paths is not None:
+            data["paths"] = list(paths)
+        if deadline is not None:
+            data["deadline"] = deadline
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
         authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)

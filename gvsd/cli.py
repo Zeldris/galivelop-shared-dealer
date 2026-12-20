@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+from datetime import datetime
 import json
 import os
 import re
@@ -306,6 +307,13 @@ def _add_message_commands(commands: Any) -> None:
     _add_text(send, "--title", "--body", "--body-file")
     send.add_argument("--pieces-file", metavar="PATH",
                       help="a JSON array of the pieces asked for, with --type activo (- for stdin)")
+    send.add_argument("--path", metavar="PATH", action="append", default=[],
+                      help="a file or folder of the destination the question is about, from its root (repeatable; "
+                           "only with --type consulta)")
+    send.add_argument("--commit", metavar="SHA",
+                      help="a commit of the destination the question is about (only with --type consulta)")
+    send.add_argument("--deadline", metavar="YYYY-MM-DD",
+                      help="the date by which the answer is wanted (only with --type consulta)")
     send.set_defaults(run=_run_send)
     notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
                                  description="Send a notice (a message that asks for nothing but to be seen).")
@@ -418,10 +426,12 @@ def _add_delivery_commands(commands: Any) -> None:
     deliver = commands.add_parser("deliver", parents=[_common(read=False)], help="deliver an accepted request",
                                   description="Deliver an accepted request, checked in the destination's checkout.")
     deliver.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
-    what = deliver.add_mutually_exclusive_group(required=True)
+    what = deliver.add_mutually_exclusive_group()
     what.add_argument("--commit", metavar="SHA", help="a commit that is on a remote branch")
     what.add_argument("--version", metavar="VERSION", help="a version, like 0.4 (not checked)")
     what.add_argument("--file", metavar="PATH", help="a file of the default branch of origin, from the repo root")
+    what.add_argument("--answer", metavar="TEXT", help="the answer of a consulta, as text (no files)")
+    what.add_argument("--answer-file", metavar="PATH", help="the answer of a consulta, from a file (- for stdin)")
     deliver.add_argument("--files", metavar="PATH", action="append", default=[],
                          help="a file or folder of the commit, from the repo root (repeatable; needs --commit)")
     deliver.add_argument("--piece", metavar="KEY=PATH", action="append", default=[],
@@ -876,18 +886,49 @@ def _prefetch(found: Optional[ops.Versions], checker: Optional[delivery.Checker]
     return before
 
 
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+
+
+def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
+    """`--path`, `--commit` y `--deadline` de `send`, solo con `--type consulta` (`usage` si no); los que se dieron."""
+    given = [name for name, value in (("--path", options.path), ("--commit", options.commit),
+                                      ("--deadline", options.deadline)) if value]
+    if options.type != "consulta":
+        if given:
+            raise GvsdError("usage", f"{given[0]} goes with --type consulta, not {options.type}")
+        return {}
+    if options.pieces_file is not None or options.wait is not None:
+        raise GvsdError("usage", f"a consulta is one question, with no {'--pieces-file' if options.pieces_file else '--wait'}")
+    scope: Dict[str, Any] = {}
+    if options.path:
+        scope["paths"] = list(dict.fromkeys(delivery._relative(path) for path in options.path))
+    if options.commit is not None:
+        scope["commit"] = delivery.parse(options.commit, None, None)["commit"]
+    if options.deadline is not None:
+        try:
+            if not _DATE.match(options.deadline):
+                raise ValueError
+            datetime.strptime(options.deadline, "%Y-%m-%d")
+        except ValueError:
+            raise GvsdError("usage", f"--deadline is a date like 2027-01-31, not {options.deadline!r}") from None
+    if options.deadline is not None:
+        scope["deadline"] = options.deadline
+    return scope
+
+
 def _run_send(call: _Call) -> Output:
     options = call.options
     title = _text(options.title, None, "title", call)
     pieces = _pieces(options, call)
     body = _text(options.body, options.body_file, "body", call)
+    scope = _consulta_scope(options)
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
     found = _versions(call, [options.wait] if options.wait else ())
     return _write_event(call, lambda outcome: ops.create(
         acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
-        versions=found, pieces=pieces), _prefetch(found))
+        versions=found, pieces=pieces, **scope), _prefetch(found))
 
 
 def _run_notify(call: _Call) -> Output:
@@ -1029,6 +1070,17 @@ def _run_transition(call: _Call) -> Output:
 
 def _run_deliver(call: _Call) -> Output:
     options = call.options
+    answer = _text(options.answer, options.answer_file, "answer", call)
+    if answer is not None:
+        if any((options.commit, options.version, options.file, options.files, options.piece, options.candidate,
+                options.without)):
+            raise GvsdError("usage", "an answer is the whole delivery of a consulta: it does not go with --commit, "
+                                     "--version, --file, --files, --piece, --candidate or --without")
+        acting = context.acting_reference(options.repo, call.cwd)
+        found = _versions(call)
+        return _write_event(call, lambda outcome: ops.transition(
+            acting, options.message, "deliver", _actor(call), outcome, delivery={"answer": answer}, versions=found),
+            _prefetch(found))
     given = delivery.parse(options.commit, options.version, options.file)
     selection = delivery.parse_selection(options.files, options.piece, options.candidate, options.without,
                                          "commit" in given)

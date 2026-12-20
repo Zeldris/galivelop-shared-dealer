@@ -140,6 +140,7 @@
                         "version",
                         "integracion",
                         "activo",
+                        "consulta",
                         "alta",
                         "otro"
                       ]
@@ -162,6 +163,15 @@
                     },
                     "pieces": {
                       "$ref": "#/$defs/pieces"
+                    },
+                    "paths": {
+                      "$ref": "#/$defs/paths"
+                    },
+                    "commit": {
+                      "$ref": "#/$defs/commit"
+                    },
+                    "deadline": {
+                      "$ref": "#/$defs/date"
                     }
                   },
                   "required": [
@@ -186,6 +196,25 @@
                       "else": {
                         "properties": {
                           "pieces": false
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "request_type": {
+                            "const": "consulta"
+                          }
+                        },
+                        "required": [
+                          "request_type"
+                        ]
+                      },
+                      "else": {
+                        "properties": {
+                          "paths": false,
+                          "commit": false,
+                          "deadline": false
                         }
                       }
                     }
@@ -463,6 +492,9 @@
                     "$ref": "#/$defs/version"
                   },
                   "file": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "answer": {
                     "$ref": "#/$defs/text"
                   }
                 },
@@ -923,6 +955,18 @@
       "maxItems": 200,
       "items": {
         "$ref": "#/$defs/repo"
+      }
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "paths": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/text"
       }
     }
   }

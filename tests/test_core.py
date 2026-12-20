@@ -859,6 +859,44 @@ def proposal(n=0, **extra):
     return ev("created", n, ORIGIN, dict(PROP, **extra))
 
 
+class Consulta(unittest.TestCase):
+    ASK = dict(request_type="consulta", paths=["src/a.rs"], commit="abc1234", deadline="2027-02-28")
+
+    def run_(self, *events, **ask):
+        result = core.compute([created(**dict(self.ASK, **ask)), ev("ack", 1, DEST), ev("accept", 2, DEST, actor="person"),
+                               *events])
+        return result.messages[MSG], codes(result)
+
+    def test_the_scope_and_the_deadline_are_kept(self):
+        m, bad = self.run_(ev("deliver", 3, DEST, {"delivery": {"answer": "see src/a.rs"}}))
+        self.assertEqual((m.paths, m.commit, m.deadline, m.delivery, m.files, m.status, bad),
+                         (["src/a.rs"], "abc1234", "2027-02-28", {"answer": "see src/a.rs"}, [], "delivered", []))
+
+    def test_a_consulta_is_delivered_only_with_an_answer(self):
+        for delivery in ({"commit": "abc1234"}, {"version": "0.4"}, {"file": "a.md"}):
+            m, bad = self.run_(ev("deliver", 3, DEST, {"delivery": delivery}))
+            self.assertEqual((m.status, bad), ("accepted", [core.BAD_CONTENT]), delivery)
+
+    def test_an_answer_is_only_for_a_consulta(self):
+        result = core.compute([created(), ev("ack", 1, DEST), ev("accept", 2, DEST, actor="person"),
+                               ev("deliver", 3, DEST, {"delivery": {"answer": "x"}})])
+        self.assertEqual((result.messages[MSG].status, codes(result)), ("accepted", [core.BAD_CONTENT]))
+
+    def test_an_answer_has_no_files(self):
+        file = {"path": "a", "size": 1, "sha256": "a" * 64}
+        m, bad = self.run_(ev("deliver", 3, DEST, {"delivery": {"answer": "x"}, "files": [file]}))
+        self.assertEqual((m.status, bad), ("accepted", [core.INVALID]))  # el esquema ya lo rechaza
+
+    def test_a_consulta_that_cannot_be_created_is_ignored(self):
+        for ask in ({"deadline": "2027-02-30"}, {"paths": ["../x"]}, {"paths": ["a", "a"]}):
+            result = core.compute([created(**dict(self.ASK, **ask))])
+            self.assertEqual((result.messages, codes(result)), ({}, [core.BAD_CONTENT]), ask)
+
+    def test_the_other_types_keep_no_scope(self):
+        m = one([created()])
+        self.assertEqual((m.paths, m.commit, m.deadline), ([], None, None))
+
+
 class Proposal(unittest.TestCase):
     """El Canal Propuesta al flujo (v0.7): `open` -> `seen` -> `accepted`/`rejected`/`deferred`; `accepted` -> `applied`."""
 

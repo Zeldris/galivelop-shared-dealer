@@ -56,6 +56,9 @@ del esquema y el estado de cada Consumidor.
   si ofreces varios para elegir, o `--without CLAVE` para entregar sin ella a sabiendas. Todas piden `--commit`.
   Cada Pieza necesita archivo o `--without`; si no, `missing_piece` dice cuáles faltan.
   `gvsd deliver <id> --commit <sha> --piece 73=entregas/73.svg --candidate 74=entregas/74-a.png --json`
+- Una Consulta (`request_type: consulta`) se entrega con texto, sin archivos ni commit:
+  `gvsd deliver <id> --answer "<texto>"` o `--answer-file <ruta>` (`-` la entrada estándar). Lee solo y cita rutas de
+  este repo; el plazo, si lo hay, es `deadline`.
 - No hay entregas parciales: el avance se cuenta en el Hilo con `gvsd reply`.
 - No borres la rama entregada hasta que la Petición esté cerrada: el Origen trae los archivos con `gvsd fetch` y,
   sin el commit, falla con `not_available`.

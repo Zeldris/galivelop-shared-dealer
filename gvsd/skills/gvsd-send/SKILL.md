@@ -24,7 +24,11 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
    córrela y repite.
 2. Petición:
    `gvsd send <destino> --type <tipo> --title "<qué>" --body-file - --json`, con el cuerpo por la entrada estándar.
-   - `--type`: `contrato`, `version`, `integracion`, `activo`, `alta` u `otro`.
+   - `--type`: `contrato`, `version`, `integracion`, `activo`, `consulta`, `alta` u `otro`.
+   - `consulta` («¿cómo funciona X?» en otro repo): una sola pregunta, sin archivos ni `--pieces-file` ni `--wait`; la
+     acotan `--path <ruta>` (repetible, desde la raíz del Destino) y `--commit <sha>`, y `--deadline AAAA-MM-DD` es el
+     plazo, opcionales. El Destino la contesta con texto (`gvsd deliver --answer`), que llega en `delivery.answer` de
+     `gvsd show <id>`.
    - El cuerpo dice qué se necesita, por qué, cómo se reconocerá la Entrega (commit, versión o archivo) y rutas
      concretas. El agente del Destino no conoce este repo.
    - Si depende de una versión de otro Repo: `--wait <repo>@<versión>` (Espera de versión).

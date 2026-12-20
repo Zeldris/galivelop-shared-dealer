@@ -74,5 +74,7 @@ def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
             "replies": len(message.replies), "last_by": last_by}
         if message.request_type is not None:
             item["request_type"] = message.request_type
+        if message.deadline is not None:
+            item["deadline"] = message.deadline
         items.append(item)
     return {"kind": "gvsd.inbox/1", "repo": repo, "at": at, "items": items}

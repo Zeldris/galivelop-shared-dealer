@@ -40,6 +40,7 @@
         "version",
         "integracion",
         "activo",
+        "consulta",
         "alta",
         "otro"
       ]
@@ -117,6 +118,9 @@
           "pattern": "^[0-9]+(\\.[0-9]+)*$"
         },
         "file": {
+          "$ref": "#/$defs/text"
+        },
+        "answer": {
           "$ref": "#/$defs/text"
         }
       }
@@ -466,6 +470,17 @@
     },
     "applied_version": {
       "$ref": "#/$defs/version"
+    },
+    "paths": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "deadline": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     }
   },
   "additionalProperties": false,
@@ -587,7 +602,6 @@
       "else": {
         "properties": {
           "repos": false,
-          "commit": false,
           "reason": false,
           "applied_version": false
         }
@@ -617,6 +631,43 @@
               "rejected",
               "withdrawn"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "request_type": {
+            "const": "consulta"
+          }
+        },
+        "required": [
+          "request_type"
+        ]
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "channel": {
+              "const": "proposal"
+            }
+          },
+          "required": [
+            "channel"
+          ]
+        },
+        "then": {
+          "properties": {
+            "paths": false,
+            "deadline": false
+          }
+        },
+        "else": {
+          "properties": {
+            "paths": false,
+            "deadline": false,
+            "commit": false
           }
         }
       }
@@ -748,6 +799,10 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_.]*/(0|[1-9][0-9]*)$",
       "maxLength": 200
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     }
   }
 }

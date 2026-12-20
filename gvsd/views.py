@@ -153,6 +153,12 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
         document["to"] = message.to
     if message.version is not None:
         document["version"] = message.version
+    if message.request_type == "consulta":
+        if message.paths:
+            document["paths"] = list(message.paths)
+        for key, value in (("commit", message.commit), ("deadline", message.deadline)):
+            if value is not None:
+                document[key] = value
     if message.channel == "proposal":
         if message.repos:
             document["repos"] = list(message.repos)
@@ -331,6 +337,10 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     lines += [document["title"], f"created {document['created']}, updated {document['updated']}"]
     if "body" in document:
         lines += ["", document["body"]]
+    if "paths" in document:
+        lines.append(f"about: {', '.join(document['paths'])}")
+    if "deadline" in document:
+        lines.append(f"answer wanted by: {document['deadline']}")
     for key, label in (("repos", "repos"), ("commit", "commit"), ("reason", "reason"),
                        ("applied_version", "applied in version")):
         if key in document:
@@ -341,7 +351,10 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
         lines.append(f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})")
     if "delivery" in document:
         (kind, value), = document["delivery"].items()
-        lines.append(f"delivery: {kind} {value}")
+        if kind == "answer":
+            lines += ["", "answer:", *(f"  {line}" for line in value.split("\n"))]
+        else:
+            lines.append(f"delivery: {kind} {value}")
     if "pieces" in document:
         lines += ["", "pieces:"]
         for piece in document["pieces"]:
@@ -381,7 +394,8 @@ def inbox_lines(document: Mapping[str, Any], announcements: Iterable[Mapping[str
     items = document["items"]
     lines = [f"gvsd: inbox of {document['repo']}: " + (f"{len(items)} pending" if items else "nothing pending")]
     lines += [f"{i['short']}  {i['action']:<7}  {_kind(i)}  from {i['from']}  "
-              f"{_plain(i['title']) if i['channel'] == 'change' else i['title']}" for i in items]
+              f"{_plain(i['title']) if i['channel'] == 'change' else i['title']}"
+              + (f"  (by {i['deadline']})" if "deadline" in i else "") for i in items]
     announced = list(announcements)
     if announced:
         lines.append(f"announcements of the last {RECENT_DAYS} days:")

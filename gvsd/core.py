@@ -193,6 +193,9 @@ class Message:
     commit: Optional[str] = None
     reason: Optional[str] = None
     applied_version: Optional[str] = None
+    # Solo Consulta (Petición de tipo `consulta`): las rutas del Destino que la acotan (y `commit`) y el plazo.
+    paths: List[str] = field(default_factory=list)
+    deadline: Optional[str] = None
 
     def concern(self, repo: str, role: str) -> Tuple[str, Optional[str]]:
         """`(updated, last_by)` del item de `repo`: con rol `origin` (o fuera de un Cambio de contrato), todo el mensaje;
@@ -295,6 +298,10 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             repeated = _first_repeated(data.get("repos", ()))
             if repeated is not None:
                 return BAD_CONTENT, f"el Repo {repeated!r} está repetido en `repos`"
+        if channel == "request" and data.get("request_type") == "consulta":
+            problem = _consulta_problem(data)
+            if problem is not None:
+                return BAD_CONTENT, problem
         if channel == "change":
             problem = _change_problem(data)
             if problem is not None:
@@ -305,7 +312,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo,
             pieces=pieces, contract=dict(data["contract"]) if "contract" in data else None,
             draft=dict(data["draft"]) if "draft" in data else None,
-            repos=list(data.get("repos", ())), commit=data.get("commit") if channel == "proposal" else None,
+            repos=list(data.get("repos", ())), commit=data.get("commit") if channel == "proposal" or data.get("request_type") == "consulta" else None,
+            paths=list(data.get("paths", ())), deadline=data.get("deadline"),
             consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())])
         result.messages[msg.id] = msg
         if channel == "announcement":
@@ -348,6 +356,13 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         return BAD_CONTENT, f"`{kind}` de una Propuesta pide un motivo"
     files = [dict(f) for f in data.get("files", ())] if kind == "deliver" else []
     if kind == "deliver":
+        answered = "answer" in data["delivery"]
+        if msg.request_type == "consulta" and not answered:
+            return BAD_CONTENT, "una Consulta se entrega con una respuesta (`answer`), no con commit, versión ni archivo"
+        if answered and msg.request_type != "consulta":
+            return BAD_CONTENT, "`answer` solo es la Entrega de una Consulta"
+        if answered and files:
+            return BAD_CONTENT, "la respuesta de una Consulta no lleva archivos"
         for f in files:
             if not _is_relative_path(f["path"]):
                 return BAD_CONTENT, f"la ruta {f['path']!r} no es relativa a la raíz del Destino"
@@ -373,6 +388,25 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
     if target is not None:
         msg.status = target
     msg.updated, msg.last_by = ev["at"], repo
+    return None
+
+
+def _consulta_problem(data: Mapping[str, Any]) -> Optional[str]:
+    """Lo que el esquema no puede decir del `created` de una Consulta, o `None` si vale."""
+    if data.get("pieces"):
+        return "una Consulta no lleva Piezas"
+    paths = data.get("paths", ())
+    for path in paths:
+        if not _is_relative_path(path):
+            return f"la ruta {path!r} no es relativa a la raíz del Destino"
+    repeated = _first_repeated(paths)
+    if repeated is not None:
+        return f"la ruta {repeated!r} está repetida"
+    if "deadline" in data:
+        try:
+            datetime.strptime(data["deadline"], "%Y-%m-%d")
+        except ValueError:
+            return f"el plazo {data['deadline']!r} no es una fecha"
     return None
 
 
