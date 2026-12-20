@@ -314,7 +314,7 @@ def _add_message_commands(commands: Any) -> None:
     notify.set_defaults(run=_run_notify)
     proposing = commands.add_parser("propose", parents=[_common(read=False)], help="propose a change to the workflow",
                                     description="Send a proposal to the workflow repo (it transports; the workflow "
-                                                "decides).")
+                                                "decides). gvsd does not know which repo is the workflow: any registered repo is accepted.")
     proposing.add_argument("target", metavar="destination", help="owner/name or short name of the workflow repo")
     _add_text(proposing, "--title", "--body", "--body-file")
     proposing.add_argument("--repos", metavar="A,B", help="the repos the proposal affects, comma separated")

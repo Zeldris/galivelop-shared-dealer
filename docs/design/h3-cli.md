@@ -145,7 +145,7 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 |---|---|
 | `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>] [--pieces-file <ruta o ->]` | `created` de una Petición |
 | `notify <destino> --title <texto> [--body …]` | `created` de un Aviso |
-| `propose <destino> --title <texto> (--body <texto> \| --body-file <ruta o ->) [--repos <a,b>] [--commit <sha>]` | `created` de una Propuesta al flujo (v0.7); el cuerpo es obligatorio (`usage`); `--repos` acepta `owner/nombre` o cortos, dados de alta |
+| `propose <destino> --title <texto> (--body <texto> \| --body-file <ruta o ->) [--repos <a,b>] [--commit <sha>]` | `created` de una Propuesta al flujo (v0.7); el cuerpo es obligatorio (`usage`); `--repos` acepta `owner/nombre` o cortos, dados de alta; `gvsd` no sabe cuál es el Repo del flujo: vale cualquier Repo dado de alta |
 | `announce <versión> [--title <texto>] [--body …]` | `created` de un Anuncio de versión; título por defecto `<corto> <versión>` |
 
 - `<destino>` tiene que estar dado de alta, como el Origen (Q-34); si falta uno, `unknown_repo` con la orden
