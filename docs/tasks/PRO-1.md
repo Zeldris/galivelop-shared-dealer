@@ -22,16 +22,16 @@ Decidido (Q-121 a Q-123); lo demás, por defecto y revisable:
 
 ## Acceptance
 
-- [ ] Esquemas (`gvsd.event.1`, `gvsd.message.1`, `gvsd.list.1`, `gvsd.inbox.1` si hace falta) aceptan `proposal` y
+- [x] Esquemas (`gvsd.event.1`, `gvsd.message.1`, `gvsd.list.1`, `gvsd.inbox.1` si hace falta) aceptan `proposal` y
       rechazan campos ajenos; validados con `gart`.
-- [ ] Núcleo: la tabla de transiciones de arriba, con sus motivos de ignorar (`wrong_repo`, `not_person`,
+- [x] Núcleo: la tabla de transiciones de arriba, con sus motivos de ignorar (`wrong_repo`, `not_person`,
       `invalid_transition`, `after_final`, `channel_not_allowed`).
-- [ ] `gvsd propose <destino> --title … (--body|--body-file) [--repos a,b] [--commit <sha>]` crea la Propuesta;
+- [x] `gvsd propose <destino> --title … (--body|--body-file) [--repos a,b] [--commit <sha>]` crea la Propuesta;
       `ack`, `accept`, `reject --reason`, `defer --reason`, `apply --version`, `withdraw`, `reply` funcionan con sus
       permisos.
-- [ ] El Buzón (`inbox`) del Destino enseña la Propuesta abierta con su acción siguiente; `list --channel proposal`.
-- [ ] Tests nuevos del núcleo, de la CLI y de los permisos; el check entero en verde.
-- [ ] `docs/design/h1-nucleo.md` y `h3-cli.md` al día; `GLOSSARY.md` sin cambios salvo que haga falta.
+- [x] El Buzón (`inbox`) del Destino enseña la Propuesta abierta con su acción siguiente; `list --channel proposal`.
+- [x] Tests nuevos del núcleo, de la CLI y de los permisos; el check entero en verde.
+- [x] `docs/design/h1-nucleo.md` y `h3-cli.md` al día; `GLOSSARY.md` sin cambios salvo que haga falta.
 
 ## Files
 
