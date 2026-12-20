@@ -2,7 +2,7 @@
 name: gvsd-send
 description: Cuándo y cómo crear una Petición, un Aviso, una Propuesta al flujo o un Cambio de contrato con gvsd (send, notify, propose, change, consumes), apuntarlo en la bitácora y cerrarlo tras comprobar la Entrega. Úsala cuando el trabajo necesita algo de otro repo, o cuando otro repo tiene que saber algo de este; en lugar de escribir peticion-*.md, pedido-*.md o aviso-*.md, o de preguntar si se abre un issue; también cuando la retro concluye que el flujo debería cambiar.
 ---
-<!-- gvsd-skill: version=0.6.0 -->
+<!-- gvsd-skill: version=0.7.0 -->
 
 # gvsd-send
 
