@@ -113,3 +113,7 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 - CTR-2 (leve): `nonlocal outcome` y `outcome = result` redundantes en `_run_publish` (`cli.py`).
 - CTR-3 (leve): en `gvsd-client` los campos obligatorios del esquema (`ContractChange.breaking`, `Draft.commit`, `Closed.reason`, `Published.at`, `Adapted.at`) no son `Option`: una CLI más nueva que omita uno rompe el Message entero (`contract.rs`); coherente con el esquema de hoy.
 - CTR-3 (leve): en el Buzón, `replies` de un Cambio de contrato cuenta todas las respuestas del Hilo, también las de otros Consumidores, aunque `updated` ya no las cuenta (`gvsd/inbox.py`).
+- PRO-1 (leve): `apply --version v0.12.0` y `propose --commit ABCDEF1` no se validan en la CLI: fallan tarde con `not_allowed` sin motivo (`cli.py`, `_run_transition` y `_run_propose`); validar como `usage` con `ops._VERSION` y el SHA en minúsculas.
+- PRO-1 (leve): tests de `tests/test_cli_proposals.py` (líneas ~101 y ~115) y `test_usage_errors_name_the_reason` solo comprueban el código `usage`, no el texto del argumento que falta.
+- PRO-1 (leve): la clase `Proposal` de `tests/test_core.py` queda tras `if __name__ == "__main__"` (~línea 850): moverla encima.
+- PRO-1 (leve): los textos de ayuda de `accept` y `--person` en `cli.py` (~368, ~381) no mencionan Propuesta ni `defer`, y `docs/design/h1-nucleo.md:53` (fila `created`) no lista el canal `proposal`.

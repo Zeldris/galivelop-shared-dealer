@@ -61,7 +61,7 @@
               },
               "short": {
                 "type": "string",
-                "pattern": "^[PANC]-[0-9a-z]{6}$"
+                "pattern": "^[PANCR]-[0-9a-z]{6}$"
               }
             }
           }

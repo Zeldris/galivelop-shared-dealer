@@ -124,6 +124,13 @@ class SchemasTest(unittest.TestCase):
         self.rejects({k: v for k, v in message.items() if k != "to"}, 'missing required property "to"')
         for name in ("repos", "commit", "reason", "applied_version"):
             self.rejects(dict(MESSAGE, **{name: ["a/b"] if name == "repos" else "1"}), "no value is allowed here")
+        for name, value in (("request_type", "contrato"), ("wait", {"repo": "a/b", "version": "1", "met": True}),
+                            ("delivery", {"version": "1"}), ("returns", []), ("files", []), ("pieces", [])):
+            self.rejects(dict(message, **{name: value}), "no value is allowed here")
+        for status in ("waiting", "delivered", "closed", "published"):
+            self.rejects(dict(message, status=status), "must be one of")
+        for status in ("applied", "deferred"):
+            self.rejects(dict(MESSAGE, status=status), "must be one of")
         item = dict(ITEM, channel="proposal", short="R-9g5fav", status="deferred", action="apply")
         del item["request_type"]
         self.assertEqual(schemas.validate(dict(INBOX, items=[item])), [])

@@ -53,6 +53,7 @@ class ProposeTest(ProposalTestCase):
         message = self.error("not_allowed", "propose", "gart", "--title", "T", "--body", "B", "--repos",
                              "gart,acme/gart", cwd=self.grun)
         self.assertIn("bad_content", message)
+        self.assertIn("the repo acme/gart is repeated in --repos", message)
         self.assertEqual(self.events(), [])
 
 
@@ -129,7 +130,9 @@ class CycleTest(ProposalTestCase):
         self.assertEqual((item["channel"], item["role"], item["action"], item["from"], item["to"]),
                          ("proposal", "destination", "ack", "acme/galivelop-grun", "acme/gart"))
         self.assertEqual(self.inbox(self.grun), [])
-        self.step("ack", message, self.gart)
+        acked = self.validated(self.succeeds("inbox", "--ack", cwd=self.gart), "gvsd.inbox/1")
+        self.assertRegex(acked["ack"]["messages"][0]["short"], r"^R-[0-9a-z]{6}$")
+        self.pushed += 1
         self.assertEqual(self.inbox(self.gart)[0]["action"], "decide")
         code, out, err = self.run_cli("inbox", cwd=self.gart)
         self.assertRegex(out, r"R-[0-9a-z]{6}  decide   proposal  from acme/galivelop-grun  Rule")

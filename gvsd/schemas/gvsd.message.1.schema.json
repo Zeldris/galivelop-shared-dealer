@@ -563,12 +563,61 @@
           "channel"
         ]
       },
+      "then": {
+        "properties": {
+          "request_type": false,
+          "wait": false,
+          "pieces": false,
+          "files": false,
+          "delivery": false,
+          "returns": false,
+          "status": {
+            "enum": [
+              "open",
+              "seen",
+              "accepted",
+              "deferred",
+              "rejected",
+              "applied",
+              "withdrawn"
+            ]
+          }
+        }
+      },
       "else": {
         "properties": {
           "repos": false,
           "commit": false,
           "reason": false,
           "applied_version": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "request"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "enum": [
+              "open",
+              "waiting",
+              "seen",
+              "accepted",
+              "delivered",
+              "closed",
+              "rejected",
+              "withdrawn"
+            ]
+          }
         }
       }
     }

@@ -614,6 +614,9 @@ def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Messag
     repeated = core._first_repeated(item["path"] for item in files)
     if repeated is not None:
         return f"the file path {repeated!r} is repeated"
+    repeated = core._first_repeated(data.get("repos") or ())
+    if repeated is not None:
+        return f"the repo {repeated} is repeated in --repos"
     keys = {p["key"] for p in message.pieces} if message is not None else set()
     for item in files:
         if "piece" in item and item["piece"] not in keys:
