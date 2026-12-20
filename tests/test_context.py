@@ -13,8 +13,10 @@ def created(ulid, channel="request", at=AT, **data):
     body = {"channel": channel, "title": "t"}
     if channel == "request":
         body.update(to="acme/gart", request_type="otro")
-    elif channel == "notice":
+    elif channel in ("notice", "proposal"):
         body.update(to="acme/gart")
+        if channel == "proposal":
+            body.update(body="b")
     else:
         body.update(version="1.0")
     body.update(data)
@@ -130,6 +132,14 @@ class ResolveMessageTest(Failing):
         self.assertEqual(self.find("p-7F3A2C"), self.request)
         self.assertEqual(self.find("A-7f3a2d"), self.notice)
         self.assertEqual(self.find("N-0a0a0a"), self.announcement)
+
+    def test_proposal_letter_is_r(self):
+        proposal = ulid("7F3A2E")
+        self.result = core.compute([created(self.request), created(proposal, "proposal")])
+        self.assertEqual(self.find("R-7f3a2e"), proposal)
+        self.assertEqual(self.find("r-7F3A2E"), proposal)
+        message = self.fails("unknown_message", self.find, "P-7f3a2e")
+        self.assertIn("R-7f3a2e", message)
 
     def test_wrong_letter_is_unknown_and_says_the_right_one(self):
         message = self.fails("unknown_message", self.find, "A-7f3a2c")

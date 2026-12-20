@@ -37,7 +37,9 @@
         "agree",
         "object",
         "publish",
-        "adapt"
+        "adapt",
+        "defer",
+        "apply"
       ]
     },
     "at": {
@@ -99,6 +101,7 @@
                 "enum": [
                   "request",
                   "notice",
+                  "proposal",
                   "announcement",
                   "change"
                 ]
@@ -220,6 +223,48 @@
                     "channel",
                     "title",
                     "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "channel": {
+                      "const": "proposal"
+                    }
+                  },
+                  "required": [
+                    "channel"
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "const": "proposal"
+                    },
+                    "title": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "body": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "to": {
+                      "$ref": "#/$defs/repo"
+                    },
+                    "repos": {
+                      "$ref": "#/$defs/repos"
+                    },
+                    "commit": {
+                      "$ref": "#/$defs/commit"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "title",
+                    "to",
+                    "body"
                   ],
                   "additionalProperties": false
                 }
@@ -366,6 +411,7 @@
             "enum": [
               "accept",
               "reject",
+              "defer",
               "close",
               "withdraw"
             ]
@@ -714,6 +760,34 @@
             },
             "minProperties": 1,
             "maxProperties": 1,
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "apply"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "$ref": "#/$defs/version"
+              }
+            },
+            "required": [
+              "version"
+            ],
             "additionalProperties": false
           }
         }

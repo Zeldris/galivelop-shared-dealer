@@ -849,3 +849,158 @@ class ChangeChannels(Change):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FLOW = "zeldris/flujo"
+PROP = {"channel": "proposal", "to": FLOW, "title": "t", "body": "b"}
+
+
+def proposal(n=0, **extra):
+    return ev("created", n, ORIGIN, dict(PROP, **extra))
+
+
+class Proposal(unittest.TestCase):
+    """El Canal Propuesta al flujo (v0.7): `open` -> `seen` -> `accepted`/`rejected`/`deferred`; `accepted` -> `applied`."""
+
+    def run_events(self, *events):
+        r = core.compute([proposal()] + list(events))
+        return r.messages[MSG], codes(r)
+
+    def seen(self):
+        return ev("ack", 1, FLOW)
+
+    def test_created(self):
+        m = one([proposal(repos=["zeldris/gart"], commit="abc1234")])
+        self.assertEqual((m.status, m.channel, m.origin, m.to, m.title, m.repos, m.commit),
+                         ("open", "proposal", ORIGIN, FLOW, "t", ["zeldris/gart"], "abc1234"))
+        self.assertEqual((m.reason, m.applied_version, m.pieces, m.consumers, m.wait, m.waiting),
+                         (None, None, [], [], None, False))
+        self.assertFalse(m.is_final)
+        bare = one([proposal()])
+        self.assertEqual((bare.repos, bare.commit), ([], None))
+
+    def test_created_needs_to_and_a_clean_body(self):
+        no_to = {k: v for k, v in PROP.items() if k != "to"}
+        r = core.compute([ev("created", 0, ORIGIN, no_to)])
+        self.assertEqual(codes(r), [core.INVALID])
+        self.assertIn('missing required property "to"', r.ignored[0].text)
+        r = core.compute([proposal(repos=["a/b", "a/b"])])
+        self.assertEqual(codes(r), [core.BAD_CONTENT])
+        self.assertIn("repetido", r.ignored[0].text)
+
+    def test_ack_only_by_destination_from_open(self):
+        self.assertEqual(self.run_events(self.seen())[0].status, "seen")
+        m, c = self.run_events(ev("ack", 1, ORIGIN))
+        self.assertEqual((m.status, c), ("open", [core.WRONG_REPO]))
+        m, c = self.run_events(self.seen(), ev("ack", 2, FLOW))
+        self.assertEqual((m.status, c), ("seen", [core.INVALID_TRANSITION]))
+
+    def test_accept_reject_defer_from_seen(self):
+        self.assertEqual(self.run_events(self.seen(), ev("accept", 2, FLOW, actor="person"))[0].status, "accepted")
+        m, c = self.run_events(self.seen(), ev("reject", 2, FLOW, {"reason": "no"}, actor="person"))
+        self.assertEqual((m.status, m.reason, c, m.is_final), ("rejected", "no", [], True))
+        m, c = self.run_events(self.seen(), ev("defer", 2, FLOW, {"reason": "luego"}, actor="person"))
+        self.assertEqual((m.status, m.reason, c, m.is_final), ("deferred", "luego", [], False))
+
+    def test_decisions_need_seen_first(self):
+        for name, data in (("accept", {}), ("reject", {"reason": "x"}), ("defer", {"reason": "x"})):
+            m, c = self.run_events(ev(name, 1, FLOW, data, actor="person"))
+            self.assertEqual((m.status, c), ("open", [core.INVALID_TRANSITION]), name)
+
+    def test_decisions_only_by_a_person(self):
+        for name, data in (("accept", {}), ("reject", {"reason": "x"}), ("defer", {"reason": "x"})):
+            m, c = self.run_events(self.seen(), ev(name, 2, FLOW, data, actor="agent"))
+            self.assertEqual((m.status, c), ("seen", [core.NOT_PERSON]), name)
+
+    def test_decisions_only_by_the_destination(self):
+        for name, data in (("accept", {}), ("reject", {"reason": "x"}), ("defer", {"reason": "x"}), ("apply", {"version": "1"})):
+            m, c = self.run_events(self.seen(), ev(name, 2, ORIGIN, data, actor="person"))
+            self.assertEqual((m.status, c), ("seen", [core.WRONG_REPO]), name)
+
+    def test_reject_and_defer_need_a_reason(self):
+        for name in ("reject", "defer"):
+            for data in ({}, {"reason": "   "}):
+                m, c = self.run_events(self.seen(), ev(name, 2, FLOW, data, actor="person"))
+                self.assertEqual((m.status, c), ("seen", [core.BAD_CONTENT]), (name, data))
+        r = core.compute([proposal(), self.seen(), ev("reject", 2, FLOW, {}, actor="person")])
+        self.assertIn("motivo", r.ignored[0].text)
+
+    def test_a_request_reject_still_needs_no_reason(self):
+        r = core.compute([created(), ev("ack", 1, DEST), ev("reject", 2, DEST, actor="person")])
+        self.assertEqual((r.messages[MSG].status, codes(r)), ("rejected", []))
+
+    def test_deferred_is_not_final_and_can_be_decided_later(self):
+        defer = ev("defer", 2, FLOW, {"reason": "luego"}, actor="person")
+        m, c = self.run_events(self.seen(), defer, ev("accept", 3, FLOW, actor="person"))
+        self.assertEqual((m.status, m.reason, c), ("accepted", None, []))
+        m, c = self.run_events(self.seen(), defer, ev("reject", 3, FLOW, {"reason": "ya no"}, actor="person"))
+        self.assertEqual((m.status, m.reason, c), ("rejected", "ya no", []))
+        m, c = self.run_events(self.seen(), defer, ev("defer", 3, FLOW, {"reason": "mas tarde"}, actor="person"))
+        self.assertEqual((m.status, m.reason, c), ("deferred", "luego", [core.INVALID_TRANSITION]))
+        m, c = self.run_events(self.seen(), defer, ev("apply", 3, FLOW, {"version": "1"}))
+        self.assertEqual((m.status, c), ("deferred", [core.INVALID_TRANSITION]))
+        m, c = self.run_events(self.seen(), defer, ev("ack", 3, FLOW))
+        self.assertEqual((m.status, c), ("deferred", [core.INVALID_TRANSITION]))
+
+    def test_apply_from_accepted_with_a_version(self):
+        accept = ev("accept", 2, FLOW, actor="person")
+        m, c = self.run_events(self.seen(), accept, ev("apply", 3, FLOW, {"version": "0.11.1"}))
+        self.assertEqual((m.status, m.applied_version, c, m.is_final), ("applied", "0.11.1", [], True))
+        m, c = self.run_events(self.seen(), ev("apply", 2, FLOW, {"version": "1"}))
+        self.assertEqual((m.status, m.applied_version, c), ("seen", None, [core.INVALID_TRANSITION]))
+        r = core.compute([proposal(), self.seen(), accept, ev("apply", 3, FLOW, {})])
+        self.assertEqual(codes(r), [core.INVALID])
+        self.assertIn('missing required property "version"', r.ignored[0].text)
+
+    def test_apply_does_not_need_a_person(self):
+        m, c = self.run_events(self.seen(), ev("accept", 2, FLOW, actor="person"),
+                               ev("apply", 3, FLOW, {"version": "1"}, actor="agent"))
+        self.assertEqual((m.status, c), ("applied", []))
+
+    def test_withdraw_by_origin_until_final(self):
+        steps = {"open": [], "seen": [self.seen()],
+                 "accepted": [self.seen(), ev("accept", 2, FLOW, actor="person")],
+                 "deferred": [self.seen(), ev("defer", 2, FLOW, {"reason": "x"}, actor="person")]}
+        for status, before in steps.items():
+            m, c = self.run_events(*before, ev("withdraw", 5, ORIGIN))
+            self.assertEqual((m.status, c, m.is_final), ("withdrawn", [], True), status)
+            m, c = self.run_events(*before, ev("withdraw", 5, FLOW))
+            self.assertEqual((m.status, c), (status, [core.WRONG_REPO]), status)
+
+    def test_after_final(self):
+        finals = {"rejected": [self.seen(), ev("reject", 2, FLOW, {"reason": "x"}, actor="person")],
+                  "applied": [self.seen(), ev("accept", 2, FLOW, actor="person"),
+                              ev("apply", 3, FLOW, {"version": "1"})],
+                  "withdrawn": [ev("withdraw", 1, ORIGIN)]}
+        for status, before in finals.items():
+            for late in (ev("ack", 8, FLOW), ev("withdraw", 8, ORIGIN), ev("reply", 8, FLOW, {"text": "x"})):
+                m, c = self.run_events(*before, late)
+                self.assertEqual((m.status, c, m.is_final), (status, [core.AFTER_FINAL], True), (status, late["event"]))
+
+    def test_reply_by_origin_and_destination_only(self):
+        m, c = self.run_events(ev("reply", 1, ORIGIN, {"text": "a"}), ev("reply", 2, FLOW, {"text": "b"}),
+                               ev("reply", 3, OTHER, {"text": "c"}))
+        self.assertEqual((m.status, [r.repo for r in m.replies], c, m.last_by), ("open", [ORIGIN, FLOW], [core.WRONG_REPO], FLOW))
+        self.assertEqual(self.run_events(self.seen(), ev("defer", 2, FLOW, {"reason": "x"}, actor="person"),
+                                         ev("reply", 3, ORIGIN, {"text": "a"}))[1], [])
+
+    def test_reply_objection_is_not_for_proposals(self):
+        m, c = self.run_events(ev("reply", 1, FLOW, {"text": "x", "objection": OTHER}))
+        self.assertEqual(c, [core.CHANNEL_NOT_ALLOWED])
+
+    def test_events_of_other_channels_are_not_allowed(self):
+        for name, who, data in (("deliver", FLOW, {"delivery": {"commit": "abc1234"}}), ("return", ORIGIN, {"reason": "x"}),
+                                ("close", ORIGIN, {}), ("wait", ORIGIN, {"wait": {"repo": FLOW, "version": "1"}}),
+                                ("agree", FLOW, {}), ("object", FLOW, {"reason": "x"}), ("publish", ORIGIN, {"commit": "abc1234"}),
+                                ("adapt", FLOW, {"dropped": True})):
+            m, c = self.run_events(ev(name, 1, who, data, actor="person"))
+            self.assertEqual((m.status, c), ("open", [core.CHANNEL_NOT_ALLOWED]), name)
+
+    def test_defer_and_apply_do_not_exist_in_other_channels(self):
+        r = core.compute([created(), ev("ack", 1, DEST), ev("defer", 2, DEST, {"reason": "x"}, actor="person"),
+                          ev("apply", 3, DEST, {"version": "1"})])
+        self.assertEqual(codes(r), [core.CHANNEL_NOT_ALLOWED] * 2)
+
+    def test_proposal_is_not_waiting_and_ignores_published_versions(self):
+        m = core.compute([proposal(), ev("ack", 1, FLOW)], {FLOW: ["1"]}).messages[MSG]
+        self.assertEqual((m.effective_status, m.waiting), ("seen", False))

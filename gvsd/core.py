@@ -32,6 +32,7 @@ PUBLISHED = "published"  # estado de un Anuncio (no tiene estados por Destino) y
 FINAL_REQUEST = frozenset({"closed", "rejected", "withdrawn"})
 FINAL_NOTICE = frozenset({"seen", "withdrawn"})
 FINAL_CHANGE = frozenset({"closed", "withdrawn"})
+FINAL_PROPOSAL = frozenset({"rejected", "applied", "withdrawn"})
 
 # Respuesta de un Consumidor a un Cambio de contrato.
 PENDING, SEEN, AGREED, OBJECTED = "pending", "seen", "agreed", "objected"
@@ -41,6 +42,7 @@ _CHANNEL_EVENTS = {
     "notice": frozenset({"ack", "withdraw"}),
     "announcement": frozenset(),
     "change": frozenset({"ack", "agree", "object", "reply", "publish", "adapt", "close", "withdraw"}),
+    "proposal": frozenset({"ack", "accept", "reject", "defer", "apply", "withdraw", "reply"}),
 }
 # evento: (estados de origen o None si cualquiera no final, estado destino o None si no cambia, papel, solo persona)
 _REQUEST_TABLE = {
@@ -52,6 +54,15 @@ _REQUEST_TABLE = {
     "close": (frozenset({"delivered"}), "closed", "origin", False),
     "withdraw": (None, "withdrawn", "origin", False),
     "wait": (frozenset({"open"}), None, "origin", False),
+}
+_DECIDABLE = frozenset({"seen", "deferred"})
+_PROPOSAL_TABLE = {
+    "ack": (frozenset({"open"}), "seen", "destination", False),
+    "accept": (_DECIDABLE, "accepted", "destination", True),
+    "reject": (_DECIDABLE, "rejected", "destination", True),
+    "defer": (frozenset({"seen"}), "deferred", "destination", True),
+    "apply": (frozenset({"accepted"}), "applied", "destination", False),
+    "withdraw": (None, "withdrawn", "origin", False),
 }
 _NOTICE_TABLE = {
     "ack": (frozenset({"open"}), "seen", "destination", False),
@@ -176,6 +187,12 @@ class Message:
     draft: Optional[Dict[str, str]] = None
     publication: Optional[Publication] = None
     consumers: List[Consumer] = field(default_factory=list)
+    # Solo Propuesta al flujo: los Repos afectados, el commit, el motivo de la última decisión (`reject` o `defer`) y la
+    # versión del flujo en que se aplicó.
+    repos: List[str] = field(default_factory=list)
+    commit: Optional[str] = None
+    reason: Optional[str] = None
+    applied_version: Optional[str] = None
 
     def concern(self, repo: str, role: str) -> Tuple[str, Optional[str]]:
         """`(updated, last_by)` del item de `repo`: con rol `origin` (o fuera de un Cambio de contrato), todo el mensaje;
@@ -195,7 +212,7 @@ class Message:
 
     @property
     def is_final(self) -> bool:
-        final = {"request": FINAL_REQUEST, "change": FINAL_CHANGE}.get(self.channel, FINAL_NOTICE)
+        final = {"request": FINAL_REQUEST, "change": FINAL_CHANGE, "proposal": FINAL_PROPOSAL}.get(self.channel, FINAL_NOTICE)
         return self.status in final
 
 
@@ -274,6 +291,10 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         repeated = _first_repeated(p["key"] for p in pieces)
         if repeated is not None:
             return BAD_CONTENT, f"la clave de Pieza {repeated!r} está repetida"
+        if channel == "proposal":
+            repeated = _first_repeated(data.get("repos", ()))
+            if repeated is not None:
+                return BAD_CONTENT, f"el Repo {repeated!r} está repetido en `repos`"
         if channel == "change":
             problem = _change_problem(data)
             if problem is not None:
@@ -284,6 +305,7 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             created=ev["at"], updated=ev["at"], wait=data.get("wait"), version=data.get("version"), last_by=repo,
             pieces=pieces, contract=dict(data["contract"]) if "contract" in data else None,
             draft=dict(data["draft"]) if "draft" in data else None,
+            repos=list(data.get("repos", ())), commit=data.get("commit") if channel == "proposal" else None,
             consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())])
         result.messages[msg.id] = msg
         if channel == "announcement":
@@ -311,7 +333,7 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         msg.replies.append(Reply(repo, ev["actor"]["kind"], ev["at"], data["text"]))
         msg.updated, msg.last_by = ev["at"], repo
         return None
-    table = _REQUEST_TABLE if msg.channel == "request" else _NOTICE_TABLE
+    table = {"request": _REQUEST_TABLE, "proposal": _PROPOSAL_TABLE}.get(msg.channel, _NOTICE_TABLE)
     sources, target, role, person_only = table[kind]
     expected = msg.origin if role == "origin" else msg.to
     if repo != expected:
@@ -322,6 +344,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         return WAITING, "la Petición espera una versión: el Destino aún no puede dar Acuse"
     if sources is not None and msg.status not in sources:
         return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
+    if msg.channel == "proposal" and kind in ("reject", "defer") and not str(data.get("reason", "")).strip():
+        return BAD_CONTENT, f"`{kind}` de una Propuesta pide un motivo"
     files = [dict(f) for f in data.get("files", ())] if kind == "deliver" else []
     if kind == "deliver":
         for f in files:
@@ -342,6 +366,10 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
     elif kind == "return":
         msg.returns.append(Return(repo, ev["actor"]["kind"], ev["at"], data["reason"]))
         msg.delivery, msg.files = None, []
+    elif msg.channel == "proposal" and kind in ("accept", "reject", "defer"):
+        msg.reason = data["reason"] if kind != "accept" else None  # el de la última decisión; aceptar borra el del aplazamiento
+    elif kind == "apply":
+        msg.applied_version = data["version"]
     if target is not None:
         msg.status = target
     msg.updated, msg.last_by = ev["at"], repo

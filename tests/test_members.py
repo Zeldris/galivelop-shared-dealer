@@ -199,6 +199,36 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ProposalPermissions(unittest.TestCase):
+    """Una Propuesta sigue la regla de Petición y Aviso: el Origen envía al Destino y el Destino recibe."""
+
+    FLOW = "zeldris/flujo"
+    DATA = {"channel": "proposal", "to": FLOW, "title": "t", "body": "b"}
+
+    def test_origin_sends_and_destination_receives(self):
+        sender = members.Permissions(False, (), ((ORIGIN, self.FLOW),))
+        receiver = members.Permissions(False, (self.FLOW,), ())
+        nobody = members.Permissions(False, (), ())
+        created_ev = ev("created", 0, ORIGIN, self.DATA)
+        self.assertIsNone(members.denied(sender, created_ev, None, None))
+        self.assertIn("no puede enviar de", members.denied(nobody, created_ev, None, None))
+        ack = ev("ack", 1, self.FLOW)
+        self.assertIsNone(members.denied(receiver, ack, self.DATA, ORIGIN))
+        self.assertIn("no puede recibir en", members.denied(nobody, ack, self.DATA, ORIGIN))
+        withdraw = ev("withdraw", 2, ORIGIN)
+        self.assertIsNone(members.denied(sender, withdraw, self.DATA, ORIGIN))
+        self.assertIn("no puede enviar de", members.denied(receiver, withdraw, self.DATA, ORIGIN))
+
+    def test_can_see_follows_origin_and_destination(self):
+        sender = members.Permissions(False, (), ((ORIGIN, self.FLOW),))
+        receiver = members.Permissions(False, (self.FLOW,), ())
+        stranger = members.Permissions(False, (), ())
+        for perms, seen in ((sender, True), (receiver, True), (stranger, False)):
+            self.assertEqual(members.can_see(perms, "proposal", ORIGIN, self.FLOW), seen)
+        self.assertEqual(members.message_data(core.compute([ev("created", 0, ORIGIN, self.DATA)]).messages[MSG]),
+                         {"channel": "proposal", "to": self.FLOW, "consumers": []})
+
+
 class ChangePermissions(unittest.TestCase):
     """Un Cambio de contrato (v0.6): la misma regla al escribir (`ops.authorize`) y en `check` (`audit`)."""
 

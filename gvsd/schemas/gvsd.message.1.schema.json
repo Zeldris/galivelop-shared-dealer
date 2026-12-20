@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.message/1",
-  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected.",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected. repos, commit, reason (el de la ultima decision reject o defer) y applied_version (la del apply) solo van en el canal proposal, que lleva to y no lleva Piezas, Espera ni Entrega.",
   "type": "object",
   "required": [
     "kind",
@@ -29,6 +29,7 @@
       "enum": [
         "request",
         "notice",
+        "proposal",
         "announcement",
         "change"
       ]
@@ -49,11 +50,13 @@
         "waiting",
         "seen",
         "accepted",
+        "deferred",
         "delivered",
         "closed",
         "rejected",
         "withdrawn",
-        "published"
+        "published",
+        "applied"
       ]
     },
     "from": {
@@ -182,7 +185,9 @@
               "agree",
               "object",
               "publish",
-              "adapt"
+              "adapt",
+              "defer",
+              "apply"
             ]
           },
           "at": {
@@ -445,6 +450,22 @@
           "$ref": "#/$defs/text"
         }
       }
+    },
+    "repos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/repo"
+      }
+    },
+    "commit": {
+      "$ref": "#/$defs/commit"
+    },
+    "reason": {
+      "$ref": "#/$defs/text"
+    },
+    "applied_version": {
+      "$ref": "#/$defs/version"
     }
   },
   "additionalProperties": false,
@@ -530,6 +551,26 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "proposal"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "else": {
+        "properties": {
+          "repos": false,
+          "commit": false,
+          "reason": false,
+          "applied_version": false
+        }
+      }
     }
   ],
   "$defs": {
@@ -551,7 +592,7 @@
     },
     "short": {
       "type": "string",
-      "pattern": "^[PANC]-[0-9a-z]{6}$"
+      "pattern": "^[PANCR]-[0-9a-z]{6}$"
     },
     "pieces": {
       "type": "array",
