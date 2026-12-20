@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use freya::prelude::*;
 use gvsd_client::contract::{
-    Channel, ConsumerResponse, ConsumerState, DeliveredFile, EventEntry, Piece, Status,
+    Channel, ConsumerResponse, ConsumerState, DeliveredFile, EventEntry, Piece, RequestType, Status,
 };
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
@@ -37,6 +37,8 @@ pub fn status_mark(status: &Status, colours: &Palette) -> (&'static str, Rgb) {
         Status::Rejected => ("✗", colours.peligro),
         Status::Withdrawn => ("–", colours.texto_3),
         Status::Published => ("◆", colours.tinta_2),
+        Status::Deferred => ("▲", colours.ambar),
+        Status::Applied => ("✓", colours.ok),
         Status::Other(_) => ("·", colours.tinta_2),
     }
 }
@@ -905,6 +907,8 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
             tokens::FUENTE_TEXTO,
         ));
     content = change_section(message, content);
+    content = consulta_section(message, content);
+    content = proposal_section(message, content);
     if !message.pieces.is_empty() {
         content = content.child(section(strings::PIECES));
         for piece in &message.pieces {
@@ -980,6 +984,51 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
     content = content.child(section(strings::EVENTS));
     for event in &message.events {
         content = content.child(event_line(event));
+    }
+    content
+}
+
+/// The scope of a Consulta (paths, commit, deadline), above its answer.
+fn consulta_section(message: &Message, mut content: Rect) -> Rect {
+    if message.request_type != Some(RequestType::Consulta) {
+        return content;
+    }
+    let lines = strings::scope(
+        &message.paths,
+        message.commit.as_deref(),
+        message.deadline.as_deref(),
+    );
+    if !lines.is_empty() {
+        content = content.child(section(strings::SCOPE));
+        for text in lines {
+            content = content.child(line(text, TEXT, palette().tinta));
+        }
+    }
+    if let Some(answer) = message.delivery.as_ref().and_then(|d| d.answer.as_ref()) {
+        content = content.child(section(strings::ANSWER)).child(tokens::fonts(
+            para(answer.clone(), TEXT, palette().tinta),
+            tokens::FUENTE_TEXTO,
+        ));
+    }
+    content
+}
+
+/// What a Propuesta carries: repos, commit, reason and the version that applied it.
+fn proposal_section(message: &Message, mut content: Rect) -> Rect {
+    if message.channel != Channel::Proposal {
+        return content;
+    }
+    let lines = strings::proposal(
+        &message.repos,
+        message.commit.as_deref(),
+        message.reason.as_deref(),
+        message.applied_version.as_deref(),
+    );
+    if !lines.is_empty() {
+        content = content.child(section(strings::PROPOSAL));
+        for text in lines {
+            content = content.child(line(text, TEXT, palette().tinta));
+        }
     }
     content
 }
@@ -1402,6 +1451,8 @@ mod tests {
             (Status::Rejected, "✗", PELIGRO),
             (Status::Withdrawn, "–", TEXTO_3),
             (Status::Published, "◆", TINTA_2),
+            (Status::Deferred, "▲", AMBAR),
+            (Status::Applied, "✓", OK),
             (Status::Other("parked".into()), "·", TINTA_2),
         ];
         // Every variant of the contract is covered: a new one fails to build the match of `status_mark`.
@@ -1420,10 +1471,12 @@ mod tests {
     fn the_filters_offer_every_value_of_the_contract() {
         assert_eq!(
             channel_values(),
-            ["request", "notice", "announcement", "change"]
+            ["request", "notice", "announcement", "change", "proposal"]
         );
         assert_eq!(status_values().len(), Status::VALUES.len());
         assert!(status_values().contains(&"published".to_owned()));
+        assert!(status_values().contains(&"deferred".to_owned()));
+        assert!(status_values().contains(&"applied".to_owned()));
     }
 
     #[test]

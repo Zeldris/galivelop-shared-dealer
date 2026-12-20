@@ -65,6 +65,7 @@ wire_enum!(
         Notice => "notice",
         Announcement => "announcement",
         Change => "change",
+        Proposal => "proposal",
     }
 );
 
@@ -77,6 +78,7 @@ wire_enum!(
         Activo => "activo",
         Alta => "alta",
         Otro => "otro",
+        Consulta => "consulta",
     }
 );
 
@@ -92,6 +94,8 @@ wire_enum!(
         Rejected => "rejected",
         Withdrawn => "withdrawn",
         Published => "published",
+        Deferred => "deferred",
+        Applied => "applied",
     }
 );
 
@@ -110,6 +114,7 @@ wire_enum!(
         Adapt => "adapt",
         Answer => "answer",
         Publish => "publish",
+        Apply => "apply",
     }
 );
 
@@ -135,6 +140,8 @@ wire_enum!(
         Object => "object",
         Publish => "publish",
         Adapt => "adapt",
+        Defer => "defer",
+        Apply => "apply",
     }
 );
 
@@ -300,6 +307,24 @@ pub struct Message {
     /// The Consumers of a change of contract and what each answered (v0.6); empty in the other channels.
     #[serde(default)]
     pub consumers: Vec<ConsumerState>,
+    /// The paths a Consulta asks about (v0.7); empty otherwise.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// The commit a Consulta or a Propuesta points at (v0.7).
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// The deadline of a Consulta (v0.7).
+    #[serde(default)]
+    pub deadline: Option<String>,
+    /// The repos a Propuesta touches (v0.7).
+    #[serde(default)]
+    pub repos: Vec<String>,
+    /// Why the Propuesta was rejected or deferred (v0.7).
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The version in which a Propuesta was applied (v0.7).
+    #[serde(default)]
+    pub applied_version: Option<String>,
     /// Every event of the message by `at`, applied or ignored.
     pub events: Vec<EventEntry>,
     /// Only in `show`.
@@ -326,6 +351,9 @@ pub struct Delivery {
     pub version: Option<String>,
     #[serde(default)]
     pub file: Option<String>,
+    /// The text answer of a Consulta (v0.7).
+    #[serde(default)]
+    pub answer: Option<String>,
 }
 
 /// A reply in the thread.
@@ -564,8 +592,8 @@ mod tests {
     #[test]
     fn the_values_list_every_variant_and_only_them() {
         use super::{Channel, Status};
-        assert_eq!(Channel::VALUES.len(), 4);
-        assert_eq!(Status::VALUES.len(), 9);
+        assert_eq!(Channel::VALUES.len(), 5);
+        assert_eq!(Status::VALUES.len(), 11);
         for text in Channel::VALUES {
             assert!(!matches!(
                 Channel::from((*text).to_owned()),
@@ -581,6 +609,42 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_values_of_v0_7_become_their_variants() {
+        for (text, ok) in [
+            (
+                r#""proposal""#,
+                Channel::from("proposal".to_owned()) == Channel::Proposal,
+            ),
+            (
+                r#""consulta""#,
+                RequestType::from("consulta".to_owned()) == RequestType::Consulta,
+            ),
+            (
+                r#""deferred""#,
+                Status::from("deferred".to_owned()) == Status::Deferred,
+            ),
+            (
+                r#""applied""#,
+                Status::from("applied".to_owned()) == Status::Applied,
+            ),
+            (
+                r#""apply""#,
+                PendingAction::from("apply".to_owned()) == PendingAction::Apply,
+            ),
+            (
+                r#""defer""#,
+                EventName::from("defer".to_owned()) == EventName::Defer,
+            ),
+            (
+                r#""apply""#,
+                EventName::from("apply".to_owned()) == EventName::Apply,
+            ),
+        ] {
+            assert!(ok, "{text}");
+        }
+    }
 
     #[test]
     fn a_known_value_becomes_its_variant() {

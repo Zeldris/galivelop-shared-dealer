@@ -54,10 +54,21 @@ fn every_fixture_has_a_test_here() {
             "change-write-close.json",
             "change-write-object.json",
             "change-write-publish.json",
+            "consulta-inbox.json",
+            "consulta-show-answered.json",
+            "consulta-show.json",
             "error-not-allowed.json",
             "inbox.json",
             "init.json",
             "list.json",
+            "proposal-inbox-ack.json",
+            "proposal-inbox-apply.json",
+            "proposal-inbox-decide.json",
+            "proposal-list.json",
+            "proposal-show-applied.json",
+            "proposal-show-deferred.json",
+            "proposal-write-apply.json",
+            "proposal-write-propose.json",
             "repos.json",
             "show-files.json",
             "show.json",
@@ -527,4 +538,107 @@ fn a_closed_change_reads_when_and_why_and_the_other_writes_read() {
         let answer: WriteAnswer = read(name);
         assert_eq!((&answer.event, &answer.status), (&event, &status), "{name}");
     }
+}
+
+#[test]
+fn a_proposal_reads_its_repos_commit_reason_and_applied_version() {
+    let deferred: gvsd_client::Message = read("proposal-show-deferred.json");
+    assert_eq!(
+        (deferred.channel.clone(), deferred.status.clone()),
+        (Channel::Proposal, Status::Deferred)
+    );
+    assert_eq!(deferred.repos, ["acme/galivelop-grun"]);
+    assert_eq!(deferred.commit.as_deref(), Some("0123abc"));
+    assert_eq!(deferred.reason.as_deref(), Some("next quarter"));
+    assert_eq!(deferred.applied_version, None);
+    assert!(
+        deferred
+            .events
+            .iter()
+            .any(|e| e.event == Some(EventName::Defer))
+    );
+
+    let applied: gvsd_client::Message = read("proposal-show-applied.json");
+    assert_eq!(applied.status, Status::Applied);
+    assert_eq!(applied.applied_version.as_deref(), Some("0.12.0"));
+    assert_eq!(applied.reason, None);
+    assert!(
+        applied
+            .events
+            .iter()
+            .any(|e| e.event == Some(EventName::Apply))
+    );
+    assert!(applied.paths.is_empty() && applied.deadline.is_none());
+}
+
+#[test]
+fn the_inbox_of_a_proposal_asks_ack_decide_and_apply() {
+    for (name, status, action) in [
+        ("proposal-inbox-ack.json", Status::Open, PendingAction::Ack),
+        (
+            "proposal-inbox-decide.json",
+            Status::Deferred,
+            PendingAction::Decide,
+        ),
+        (
+            "proposal-inbox-apply.json",
+            Status::Accepted,
+            PendingAction::Apply,
+        ),
+    ] {
+        let inbox: Inbox = read(name);
+        let [item] = inbox.items.as_slice() else {
+            panic!("{name}: one item, not {:?}", inbox.items);
+        };
+        assert_eq!(item.channel, Channel::Proposal, "{name}");
+        assert_eq!((&item.status, &item.action), (&status, &action), "{name}");
+        assert_eq!(item.request_type, None, "{name}");
+    }
+}
+
+#[test]
+fn the_list_of_proposals_and_the_apply_answer_read() {
+    let list: MessageList = read("proposal-list.json");
+    let [item] = list.items.as_slice() else {
+        panic!("one proposal, not {:?}", list.items);
+    };
+    assert_eq!(
+        (&item.channel, &item.status, item.applied_version.as_deref()),
+        (&Channel::Proposal, &Status::Applied, Some("0.12.0"))
+    );
+    let apply: WriteAnswer = read("proposal-write-apply.json");
+    assert_eq!(
+        (apply.event, apply.status),
+        (EventName::Apply, Status::Applied)
+    );
+    let propose: WriteAnswer = read("proposal-write-propose.json");
+    assert_eq!(
+        (propose.event, propose.status),
+        (EventName::Created, Status::Open)
+    );
+}
+
+#[test]
+fn a_consulta_reads_its_scope_and_its_answer() {
+    let asked: gvsd_client::Message = read("consulta-show.json");
+    assert_eq!(asked.request_type, Some(RequestType::Consulta));
+    assert_eq!(asked.paths, ["src/fonts.rs", "docs"]);
+    assert_eq!(asked.commit.as_deref(), Some("0123abc"));
+    assert_eq!(asked.deadline.as_deref(), Some("2027-02-28"));
+    assert!(asked.delivery.is_none());
+
+    let answered: gvsd_client::Message = read("consulta-show-answered.json");
+    assert_eq!(answered.status, Status::Delivered);
+    let delivery = answered.delivery.as_ref().expect("a delivery");
+    assert_eq!(
+        delivery.answer.as_deref(),
+        Some("It is chosen in src/fonts.rs by the first match.\nSee also docs/fonts.md.")
+    );
+    assert_eq!(
+        (&delivery.commit, &delivery.version, &delivery.file),
+        (&None, &None, &None)
+    );
+
+    let inbox: Inbox = read("consulta-inbox.json");
+    assert_eq!(inbox.items[0].request_type, Some(RequestType::Consulta));
 }

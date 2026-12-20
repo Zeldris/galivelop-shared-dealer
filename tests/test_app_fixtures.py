@@ -21,6 +21,7 @@ from tests.test_fetch import commit_files
 FIXTURES = Path(__file__).resolve().parents[1] / "app" / "crates" / "gvsd-client" / "tests" / "fixtures"
 WRITE = "GVSD_WRITE_FIXTURES"
 CHANGE = "change-"  # the fixtures of the Canal `change` come from ChangeFixturesTest
+OWN = ("proposal-", "consulta-")  # the ones of v0.7 come from ProposalFixturesTest
 REGENERATE = f"{WRITE}=1 python3 -B -m unittest tests.test_app_fixtures"
 # Read on import: the tests of the data repo replace the environment while they run.
 WRITING = os.environ.get(WRITE) == "1"
@@ -55,7 +56,7 @@ class Normalizer:
             self.ulid(found)
         for real, marker in self.ulids.items():
             text = text.replace(real, marker)
-            text = re.sub(rf"\b([PANC])-{real[-6:].lower()}\b", rf"\1-{marker[-6:].lower()}", text)
+            text = re.sub(rf"\b([PANCR])-{real[-6:].lower()}\b", rf"\1-{marker[-6:].lower()}", text)
         text = INSTANT.sub(FIXED_INSTANT, text)
         text = SHA.sub(FIXED_SHA, text)
         return text.replace(self.root, "<root>")
@@ -138,11 +139,11 @@ class AppFixturesTest(MessagesTestCase):
         if WRITING:
             FIXTURES.mkdir(parents=True, exist_ok=True)
             for stale in FIXTURES.glob("*.json"):
-                if stale.name not in self.produced and not stale.name.startswith(CHANGE):
+                if stale.name not in self.produced and not stale.name.startswith((CHANGE, *OWN)):
                     stale.unlink()
             for name, text in self.produced.items():
                 (FIXTURES / name).write_text(text, encoding="utf-8")
-        stored = {path.name for path in FIXTURES.glob("*.json") if not path.name.startswith(CHANGE)}
+        stored = {path.name for path in FIXTURES.glob("*.json") if not path.name.startswith((CHANGE, *OWN))}
         self.assertEqual(stored, set(self.produced), f"the fixtures in {FIXTURES} differ from the scenario; "
                                                      f"regenerate them with: {REGENERATE}")
         for name, text in sorted(self.produced.items()):
@@ -269,6 +270,77 @@ class ChangeFixturesTest(PublishTestCase):
             for name, text in self.produced.items():
                 (FIXTURES / name).write_text(text, encoding="utf-8")
         stored = {path.name for path in FIXTURES.glob(f"{CHANGE}*.json")}
+        self.assertEqual(stored, set(self.produced), f"the fixtures in {FIXTURES} differ from the scenario; "
+                                                     f"regenerate them with: {REGENERATE}")
+        for name, text in sorted(self.produced.items()):
+            with self.subTest(fixture=name):
+                self.assertEqual((FIXTURES / name).read_text(encoding="utf-8"), text,
+                                 f"{name} differs from what the CLI gives (a contract change?); review it and "
+                                 f"regenerate the fixtures with: {REGENERATE}")
+
+
+class ProposalFixturesTest(MessagesTestCase):
+    """Las fixtures `proposal-*` y `consulta-*` (v0.7): una Propuesta diferida, aceptada y aplicada, y una Consulta
+    con su alcance, su plazo y su respuesta. Mismo patrón y misma orden de regenerar que `AppFixturesTest`."""
+
+    def setUp(self):
+        super().setUp()
+        self.produced = {}
+        self.normalize = Normalizer(self.root)
+
+    def fixture(self, name, document, kind=None):
+        if kind:
+            self.assertEqual(schemas.validate(document), [], document)
+        text = self.normalize(document)
+        if kind:
+            self.assertEqual(schemas.validate(json.loads(text)), [], text)
+        self.produced[f"{name}.json"] = text
+
+    def write(self, *args, **kwargs):
+        return self.succeeds(*args, *VIA, **kwargs)
+
+    def scenario(self):
+        sent = self.write("propose", "gart", "--title", "Add a rule", "--body", "Why it helps.", "--repos", GRUN,
+                          "--commit", "0123abc", "--repo", "grun")
+        self.fixture("proposal-write-propose", sent)
+        short, message = sent["short"], sent["message"]
+        self.fixture("proposal-inbox-ack", self.write("inbox", "--repo", "gart"), "gvsd.inbox/1")
+        self.write("ack", message, "--repo", "gart")
+        self.write("defer", message, "--person", "--reason", "next quarter", "--repo", "gart")
+        self.fixture("proposal-inbox-decide", self.write("inbox", "--repo", "gart"), "gvsd.inbox/1")
+        self.fixture("proposal-show-deferred", self.write("show", short), "gvsd.message/1")
+        self.write("accept", message, "--person", "--repo", "gart")
+        self.fixture("proposal-inbox-apply", self.write("inbox", "--repo", "gart"), "gvsd.inbox/1")
+        self.fixture("proposal-write-apply", self.write("apply", message, "--version", "0.12.0", "--repo", "gart"))
+        self.fixture("proposal-show-applied", self.write("show", short), "gvsd.message/1")
+        self.fixture("proposal-list", self.write("list", "--channel", "proposal", "--all"), "gvsd.list/1")
+        self.consulta_scenario()
+
+    def consulta_scenario(self):
+        """Va al final: sus ULIDs reciben los últimos marcadores y las fixtures de arriba no cambian."""
+        sent = self.write("send", "gart", "--type", "consulta", "--title", "How does gart pick a font?", "--body",
+                          "Where is the choice made?", "--path", "src/fonts.rs", "--path", "docs", "--commit",
+                          "0123abc", "--deadline", "2027-02-28", "--repo", "grun")
+        short, message = sent["short"], sent["message"]
+        self.fixture("consulta-inbox", self.write("inbox", "--repo", "gart"), "gvsd.inbox/1")
+        self.fixture("consulta-show", self.write("show", short), "gvsd.message/1")
+        self.write("ack", message, "--repo", "gart")
+        self.write("accept", message, "--person", "--repo", "gart")
+        answer = "It is chosen in src/fonts.rs by the first match.\nSee also docs/fonts.md."
+        self.write("deliver", message, "--answer", answer, "--repo", "gart")
+        self.fixture("consulta-show-answered", self.write("show", short), "gvsd.message/1")
+
+    def test_proposal_fixtures_match_what_the_cli_gives(self):
+        self.scenario()
+        mine = lambda path: path.name.startswith(OWN)  # noqa: E731
+        if WRITING:
+            FIXTURES.mkdir(parents=True, exist_ok=True)
+            for stale in FIXTURES.glob("*.json"):
+                if mine(stale) and stale.name not in self.produced:
+                    stale.unlink()
+            for name, text in self.produced.items():
+                (FIXTURES / name).write_text(text, encoding="utf-8")
+        stored = {path.name for path in FIXTURES.glob("*.json") if mine(path)}
         self.assertEqual(stored, set(self.produced), f"the fixtures in {FIXTURES} differ from the scenario; "
                                                      f"regenerate them with: {REGENERATE}")
         for name, text in sorted(self.produced.items()):

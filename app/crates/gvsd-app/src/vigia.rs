@@ -214,6 +214,7 @@ mod tests {
             (Channel::Notice, "Aviso"),
             (Channel::Announcement, "Anuncio"),
             (Channel::Change, "Cambio de contrato"),
+            (Channel::Proposal, "Propuesta"),
         ] {
             let mut change = item("M1", PendingAction::Ack, "t1");
             change.channel = channel;
