@@ -67,6 +67,7 @@ class SendConsultaTest(ConsultaTestCase):
     def test_bad_paths_commit_pieces_and_wait_are_usage_errors(self):
         for args, text in ((("--path", "../x"), "not a path relative"), (("--path", "/etc/passwd"), "not a path relative"),
                            (("--commit", "xyz"), "not a commit id"),
+                           (("--commit", "abcd"), "needs at least 7 hex digits"),
                            (("--pieces-file", "p.json"), "goes with --type activo"),
                            (("--wait", "gart@1.0"), "a consulta is one question")):
             message = self.error("usage", "send", "gart", "--type", "consulta", "--title", "T", *args, cwd=self.grun)

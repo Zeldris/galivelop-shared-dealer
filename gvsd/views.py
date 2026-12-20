@@ -352,7 +352,7 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     if "delivery" in document:
         (kind, value), = document["delivery"].items()
         if kind == "answer":
-            lines += ["", "answer:", *(f"  {line}" for line in value.split("\n"))]
+            lines += ["", "answer:", *(f"  {line}" for line in value.splitlines())]
         else:
             lines.append(f"delivery: {kind} {value}")
     if "pieces" in document:

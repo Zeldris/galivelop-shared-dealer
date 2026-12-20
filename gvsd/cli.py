@@ -904,6 +904,8 @@ def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
         scope["paths"] = list(dict.fromkeys(delivery._relative(path) for path in options.path))
     if options.commit is not None:
         scope["commit"] = delivery.parse(options.commit, None, None)["commit"]
+        if len(scope["commit"]) < change.MIN_COMMIT:
+            raise GvsdError("usage", f"--commit needs at least {change.MIN_COMMIT} hex digits: {options.commit!r}")
     if options.deadline is not None:
         try:
             if not _DATE.match(options.deadline):
