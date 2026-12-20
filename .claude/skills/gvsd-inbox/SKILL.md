@@ -1,6 +1,6 @@
 ---
 name: gvsd-inbox
-description: Qué hacer con el Buzón de gvsd de este Repo: leerlo al empezar, preparar Conformidad u Objeción de un Cambio de contrato y adaptarse, pedir a la persona que acepte o rechace cada Petición, convertir lo aceptado en tareas, entregar con gvsd deliver y apuntarlo en la bitácora. Úsala al empezar una sesión cuando el gancho de inicio enseña mensajes del Buzón, o cuando la persona pregunta qué le han pedido otros repos.
+description: Qué hacer con el Buzón de gvsd de este Repo: leerlo al empezar, preparar Conformidad u Objeción de un Cambio de contrato y adaptarse, pedir a la persona que acepte o rechace cada Petición o decida cada Propuesta al flujo, convertir lo aceptado en tareas, entregar con gvsd deliver y apuntarlo en la bitácora. Úsala al empezar una sesión cuando el gancho de inicio enseña mensajes del Buzón, o cuando la persona pregunta qué le han pedido otros repos.
 ---
 <!-- gvsd-skill: version=0.6.0 -->
 
@@ -25,7 +25,8 @@ El Buzón es lo que otros Repos han pedido o avisado a este. El gancho de inicio
    Entrega con `gvsd show <id>` (el commit está en el remoto, la versión publicada o el archivo existe) y, si vale,
    `gvsd close <id>`. Si no vale, `gvsd return <id> --reason "<qué falla>"` (no `reply`); la Petición vuelve al Destino.
 6. **Cambio de contrato** (Canal `change`): ver «Cambio de contrato».
-7. **Otras acciones** del Buzón: `ack` (Petición, Aviso o Cambio nuevos) lo hace `gvsd inbox --ack`; `decide` es el
+7. **Propuesta** (Canal `proposal`, cuando este Repo es el del flujo): ver «Propuesta al flujo».
+8. **Otras acciones** del Buzón: `ack` (Petición, Aviso, Propuesta o Cambio nuevos) lo hace `gvsd inbox --ack`; `decide` es el
    paso 3 (o la Conformidad del Cambio) y `deliver` el 4 y «Entregar».
 
 ## Cambio de contrato
@@ -43,6 +44,18 @@ del esquema y el estado de cada Consumidor.
   anterior, vuelve a poner ese con `gvsd consumes add`. Si ya no lo usa: `gvsd consumes remove <contrato>` y
   `gvsd adapt <id> --dropped` (si no, `still_declared`).
 - **`action: answer` o `publish`** (este Repo es el Dueño): ver la skill `gvsd-send`, «Cambio de contrato».
+
+## Propuesta al flujo
+
+La envía otro Repo con `gvsd propose`; no lleva Entrega. `gvsd show <id> --json` da el cuerpo, los repos que afecta y el
+commit.
+
+- **`action: decide`**: aceptar, rechazar o aplazar es **de la persona**. Presenta la Propuesta en la lista numerada,
+  con tu recomendación y lo que costaría. Con su decisión: `gvsd accept <id> --person`,
+  `gvsd reject <id> --person --reason "<por qué>"` o `gvsd defer <id> --person --reason "<por qué>"`. Una aplazada
+  vuelve a `decide`.
+- **`action: apply`** (aceptada): aplicar el cambio es trabajo del flujo, una tarea más como cualquier otra. Al
+  aplicarlo en una versión: `gvsd apply <id> --version <v>` (sin `v`).
 
 ## Entregar
 
