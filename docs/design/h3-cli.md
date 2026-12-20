@@ -143,8 +143,9 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
 
 | Orden | Qué escribe |
 |---|---|
-| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>] [--pieces-file <ruta o ->]` | `created` de una Petición |
+| `send <destino> --type <tipo> --title <texto> [--body <texto> \| --body-file <ruta o ->] [--wait <repo>@<versión>] [--pieces-file <ruta o ->] [--path <ruta>]... [--commit <sha>] [--deadline <AAAA-MM-DD>]` | `created` de una Petición |
 | `notify <destino> --title <texto> [--body …]` | `created` de un Aviso |
+| `propose <destino> --title <texto> (--body <texto> \| --body-file <ruta o ->) [--repos <a,b>] [--commit <sha>]` | `created` de una Propuesta al flujo (v0.7); el cuerpo es obligatorio (`usage`); `--repos` acepta `owner/nombre` o cortos, dados de alta; `gvsd` no sabe cuál es el Repo del flujo: vale cualquier Repo dado de alta |
 | `announce <versión> [--title <texto>] [--body …]` | `created` de un Anuncio de versión; título por defecto `<corto> <versión>` |
 
 - `<destino>` tiene que estar dado de alta, como el Origen (Q-34); si falta uno, `unknown_repo` con la orden
@@ -155,6 +156,10 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   estándar; pedir la entrada estándar también el cuerpo es `usage`). Archivo ilegible, JSON mal formado (claves
   repetidas, `NaN`, anidado sin fin), no un arreglo, Pieza inválida o clave repetida: `usage`, con la posición y la
   clave de la Pieza, y nada escrito. Sin la opción, el evento es el de siempre.
+- `--path`, `--commit` y `--deadline` (v0.7) acotan una Consulta y solo valen con `--type consulta` (`usage` con otro
+  tipo): `--path` repetible y relativa a la raíz del Destino, `--commit` hexadecimal de 4 a 64 (se guarda tal cual, sin
+  comprobarlo en git), `--deadline` una fecha real `AAAA-MM-DD`. Una Consulta no admite `--pieces-file` ni `--wait`.
+  Datos del `created`: `paths`, `commit`, `deadline`.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
@@ -205,7 +210,8 @@ escribe el `publish` del Dueño (`gvsd/change.py`):
 |---|---|---|
 | `ack <id>` | `ack` | |
 | `accept <id> --person` / `reject <id> --person [--reason <texto>]` | `accept` / `reject` | actor `person` (Q-33) |
-| `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta>) [--files <ruta>]... [--piece <clave>=<ruta>]... [--candidate <clave>=<ruta>]... [--without <clave>]...` | `deliver` | §Entrega |
+| `defer <id> --person --reason <texto>` / `apply <id> --version <v>` | `defer` / `apply` | Propuesta (v0.7): `defer` solo persona y con motivo; `apply` del Destino, con la versión del flujo (sin `v`). `reject --reason` es obligatorio en una Propuesta (`not_allowed`, `bad_content`) |
+| `deliver <id> (--commit <sha> \| --version <v> \| --file <ruta> \| --answer <texto> \| --answer-file <ruta o ->) [--files <ruta>]... [--piece <clave>=<ruta>]... [--candidate <clave>=<ruta>]... [--without <clave>]...` | `deliver` | §Entrega; `--answer` (v0.7) es la Entrega de una Consulta: `delivery: {"answer": texto}`, sin git ni archivos, y excluye las demás opciones (`usage`); una Consulta con commit, versión o archivo, o `--answer` en otra Petición, `not_allowed` (`bad_content`) |
 | `close <id> [--person] [--reason …]` / `withdraw <id> [--reason …]` | `close` / `withdraw` | |
 | `return <id> --reason <texto>` | `return` | Devolución (v0.5): del Origen, de `delivered` a `accepted`; el motivo es obligatorio y no puede estar en blanco (`usage`). Con permisos activos exige `sends` del canal, como las demás acciones del Origen (`not_permitted`); desde el Destino o fuera de estado, `not_allowed` con su motivo |
 | `agree <id> --person [--reason …]` / `object <id> --person --reason <texto>` | `agree` / `object` | un Consumidor de un Cambio de contrato, tras su Acuse y hasta que se publique |
@@ -307,7 +313,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 | Orden | Qué devuelve |
 |---|---|
 | `inbox [--ack]` | el Buzón del Repo que actúa (`gvsd.inbox/1`), más los Anuncios de sus Suscripciones de los últimos 30 días **(por defecto)** en texto; con `--json`, solo el documento del esquema |
-| `list [--channel …] [--status …] [--from <repo>] [--to <repo>] [--all]` | los mensajes (sin `--all`, los no finales y los Anuncios de 30 días), por `created` |
+| `list [--channel request|notice|proposal|announcement|change …] [--status …] [--from <repo>] [--to <repo>] [--all]` | los mensajes (sin `--all`, los no finales y los Anuncios de 30 días), por `created` |
 | `show <id>` | un mensaje con su Hilo, su Entrega, su Espera y la lista de eventos aplicados e ignorados |
 | `check` | §`gvsd check` |
 
@@ -319,6 +325,10 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   texto el identificador de ahora y el nuevo, el borrador, la publicación y una línea por Consumidor. Sus textos libres
   (título, cuerpo, motivos, Hilo, `via`) salen escapados si llevan caracteres de control, y los de varias líneas, con
   sangría: no pueden imitar otra línea.
+- **Propuesta (v0.7):** el documento lleva `to`, y `repos`, `commit`, `reason` (el de la última decisión) y
+  `applied_version` solo si los tiene; `show` los da en texto y `list --status` admite `deferred` y `applied`.
+  Con permisos activos, `propose`, `ack`, `accept`, `reject`, `defer`, `apply`, `withdraw` y `reply` piden `sends` del
+  Origen al Destino o `receives` del Destino, como las demás acciones (`not_permitted`).
 - Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
 
 ### Equipos (v0.4, `docs/design/v0.4.md`)

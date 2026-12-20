@@ -151,6 +151,50 @@ pub fn delivery(commit: Option<&str>, version: Option<&str>, file: Option<&str>)
     parts.join(" · ")
 }
 
+// The detail of a Consulta and of a Propuesta (v0.7).
+pub const ANSWER: &str = "Respuesta";
+pub const SCOPE: &str = "Alcance";
+pub const PROPOSAL: &str = "Propuesta";
+
+/// The scope of a Consulta: its paths, the commit they are read at and the deadline.
+pub fn scope(paths: &[String], commit: Option<&str>, deadline: Option<&str>) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !paths.is_empty() {
+        lines.push(format!("Rutas: {}", paths.join(", ")));
+    }
+    if let Some(commit) = commit {
+        lines.push(format!("Commit {commit}"));
+    }
+    if let Some(deadline) = deadline {
+        lines.push(format!("Plazo {deadline}"));
+    }
+    lines
+}
+
+/// What a Propuesta says besides its body: the repos it touches, its commit, the reason it was rejected or
+/// deferred and the version that applied it.
+pub fn proposal(
+    repos: &[String],
+    commit: Option<&str>,
+    reason: Option<&str>,
+    applied_version: Option<&str>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !repos.is_empty() {
+        lines.push(format!("Repos afectados: {}", repos.join(", ")));
+    }
+    if let Some(commit) = commit {
+        lines.push(format!("Commit {commit}"));
+    }
+    if let Some(reason) = reason {
+        lines.push(format!("Motivo: {reason}"));
+    }
+    if let Some(version) = applied_version {
+        lines.push(format!("Aplicada en la versión {version}"));
+    }
+    lines
+}
+
 // The detail of a change of contract (v0.6).
 pub const CONTRACT: &str = "Contrato";
 pub const CONSUMERS: &str = "Consumidores";
@@ -484,6 +528,7 @@ pub fn channel_name(channel: &Channel) -> String {
         Channel::Notice => "Aviso".to_string(),
         Channel::Announcement => "Anuncio".to_string(),
         Channel::Change => "Cambio de contrato".to_string(),
+        Channel::Proposal => "Propuesta".to_string(),
         Channel::Other(other) => other.clone(),
     }
 }

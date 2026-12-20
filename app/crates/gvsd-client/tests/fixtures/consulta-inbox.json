@@ -1,0 +1,24 @@
+{
+  "kind": "gvsd.inbox/1",
+  "repo": "acme/gart",
+  "at": "2000-01-01T00:00:00.000Z",
+  "items": [
+    {
+      "id": "00000000000000000000000007",
+      "short": "P-000007",
+      "channel": "request",
+      "status": "open",
+      "role": "destination",
+      "action": "ack",
+      "from": "acme/galivelop-grun",
+      "to": "acme/gart",
+      "title": "How does gart pick a font?",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": 0,
+      "last_by": "acme/galivelop-grun",
+      "request_type": "consulta",
+      "deadline": "2027-02-28"
+    }
+  ]
+}

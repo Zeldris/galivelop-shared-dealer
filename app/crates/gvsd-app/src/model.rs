@@ -182,6 +182,25 @@ pub fn available(
             }
         }
         Channel::Change => kinds.extend(change_actions(message, repo, pending)),
+        // `reject` and `defer` ask for a reason and `apply` for a version: they stay with the CLI.
+        Channel::Proposal => {
+            let open = matches!(
+                status,
+                Status::Open | Status::Seen | Status::Accepted | Status::Deferred
+            );
+            if destination && *status == Status::Open {
+                kinds.push(ActionKind::Ack);
+            }
+            if destination && matches!(status, Status::Seen | Status::Deferred) {
+                kinds.push(ActionKind::Accept);
+            }
+            if origin && open {
+                kinds.push(ActionKind::Withdraw);
+            }
+            if (origin || destination) && open {
+                kinds.push(ActionKind::Reply);
+            }
+        }
         _ => {}
     }
     kinds
@@ -1459,6 +1478,12 @@ mod tests {
             published: None,
             closed: None,
             consumers: Vec::new(),
+            paths: Vec::new(),
+            commit: None,
+            deadline: None,
+            repos: Vec::new(),
+            reason: None,
+            applied_version: None,
             events: Vec::new(),
             stale: false,
             synced: None,
@@ -1470,6 +1495,7 @@ mod tests {
         use ActionKind::*;
         let request = |status| message(Channel::Request, status);
         let notice = |status| message(Channel::Notice, status);
+        let proposal = |status| message(Channel::Proposal, status);
         let cases = [
             (request(Status::Open), "acme/dest", vec![Ack, Reply]),
             (request(Status::Waiting), "acme/dest", vec![Reply]),
@@ -1489,6 +1515,19 @@ mod tests {
             (request(Status::Rejected), "acme/dest", vec![]),
             (request(Status::Open), "acme/other", vec![]),
             (request(Status::Other("new".into())), "acme/dest", vec![]),
+            (proposal(Status::Open), "acme/dest", vec![Ack, Reply]),
+            (proposal(Status::Seen), "acme/dest", vec![Accept, Reply]),
+            (proposal(Status::Deferred), "acme/dest", vec![Accept, Reply]),
+            (proposal(Status::Accepted), "acme/dest", vec![Reply]),
+            (proposal(Status::Open), "acme/origin", vec![Withdraw, Reply]),
+            (
+                proposal(Status::Deferred),
+                "acme/origin",
+                vec![Withdraw, Reply],
+            ),
+            (proposal(Status::Applied), "acme/origin", vec![]),
+            (proposal(Status::Rejected), "acme/origin", vec![]),
+            (proposal(Status::Withdrawn), "acme/dest", vec![]),
             (notice(Status::Open), "acme/dest", vec![Ack]),
             (notice(Status::Open), "acme/origin", vec![Withdraw]),
             (notice(Status::Seen), "acme/dest", vec![]),

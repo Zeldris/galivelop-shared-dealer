@@ -22,6 +22,7 @@ def event(name, data, **extra):
 
 
 REQUEST = {"channel": "request", "to": "zeldris/gart", "title": "t", "request_type": "contrato"}
+PROPOSAL = {"channel": "proposal", "to": "zeldris/flujo", "title": "t", "body": "b"}
 CHANGE = {"channel": "change", "title": "t", "body": "b", "consumers": ["zeldris/gworld"],
           "contract": {"current": "grun.lock/1", "next": "grun.lock/2", "breaking": True},
           "draft": {"commit": "abc1234", "schema": "schemas/grun.lock.2.json"}}
@@ -30,6 +31,10 @@ VALID = {
     "created request wait": event("created", dict(REQUEST, body="b", wait={"repo": "zeldris/gart", "version": "0.4"})),
     "created notice": event("created", {"channel": "notice", "to": "zeldris/gart", "title": "t"}),
     "created announcement": event("created", {"channel": "announcement", "title": "t", "version": "0.4.1"}),
+    "created proposal": event("created", PROPOSAL),
+    "created proposal full": event("created", dict(PROPOSAL, repos=["zeldris/gart", "zeldris/grun"], commit="abc1234")),
+    "defer": event("defer", {"reason": "luego"}),
+    "apply": event("apply", {"version": "0.11.1"}),
     "ack": event("ack", {}),
     "accept": event("accept", {}),
     "reject": event("reject", {"reason": "no"}),
@@ -87,6 +92,79 @@ class SchemasTest(unittest.TestCase):
         notice = dict(ITEM, channel="notice", short="A-9g5fav")
         del notice["request_type"]
         self.assertEqual(schemas.validate(dict(INBOX, items=[notice])), [])
+
+    def test_proposal_events(self):
+        self.rejects(event("created", dict(PROPOSAL, extra=1)), 'unknown property "extra"')
+        self.rejects(event("created", dict(PROPOSAL, request_type="otro")), 'unknown property "request_type"')
+        self.rejects(event("created", dict(PROPOSAL, pieces=[{"key": "a", "description": "x"}])),
+                     'unknown property "pieces"')
+        self.rejects(event("created", dict(PROPOSAL, wait={"repo": "a/b", "version": "1"})), 'unknown property "wait"')
+        self.rejects(event("created", {k: v for k, v in PROPOSAL.items() if k != "to"}), 'missing required property "to"')
+        self.rejects(event("created", {k: v for k, v in PROPOSAL.items() if k != "title"}),
+                     'missing required property "title"')
+        self.rejects(event("created", dict(PROPOSAL, repos=[])), "at least 1")
+        self.rejects(event("created", dict(PROPOSAL, repos=["no-repo"])), "does not match")
+        self.rejects(event("created", dict(PROPOSAL, commit="XYZ")), "does not match")
+        self.rejects(event("apply", {}), 'missing required property "version"')
+        self.rejects(event("apply", {"version": "x"}), "does not match")
+        self.rejects(event("apply", {"version": "1", "extra": 1}), 'unknown property "extra"')
+        self.rejects(event("defer", {"reason": ""}), "at least 1 characters")
+        self.rejects(event("defer", {"extra": 1}), 'unknown property "extra"')
+
+    def test_consulta_event_message_and_inbox(self):
+        consulta = dict(REQUEST, request_type="consulta")
+        full = dict(consulta, body="how?", paths=["src/a.rs", "docs"], commit="abc1234", deadline="2027-02-28")
+        for doc in (event("created", consulta), event("created", full),
+                    event("deliver", {"delivery": {"answer": "see src/a.rs"}})):
+            self.assertEqual(schemas.validate(doc), [])
+        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+            self.rejects(event("created", dict(REQUEST, **{name: value})), "no value is allowed")
+            self.rejects(event("created", dict(REQUEST, request_type="activo", **{name: value})), "no value is allowed")
+        self.rejects(event("created", dict(consulta, pieces=[{"key": "a", "description": "x"}])), "no value is allowed")
+        self.rejects(event("created", dict(consulta, deadline="28/02/2027")), "does not match")
+        self.rejects(event("created", dict(consulta, paths=[])), "at least 1")
+        self.rejects(event("created", dict(consulta, commit="XYZ")), "does not match")
+        self.rejects(event("deliver", {"delivery": {"answer": ""}}), "at least 1 characters")
+        self.rejects(event("deliver", {"delivery": {"answer": "x", "commit": "abc1234"}}), "at most 1")
+        self.rejects(event("deliver", {"delivery": {"answer": "x"}, "files": [
+            {"path": "a", "size": 1, "sha256": "a" * 64}]}), "no value is allowed")
+        message = dict(MESSAGE, request_type="consulta", status="delivered", delivery={"answer": "see src/a.rs"},
+                       paths=["src/a.rs"], commit="abc1234", deadline="2027-02-28")
+        del message["wait"]
+        self.assertEqual(schemas.validate(message), [])
+        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+            self.rejects(dict(message, request_type="contrato", **{name: value}), "no value is allowed")
+        item = dict(ITEM, request_type="consulta", deadline="2027-02-28")
+        self.assertEqual(schemas.validate(dict(INBOX, items=[item])), [])
+        self.rejects(dict(INBOX, items=[dict(item, deadline="soon")]), "does not match")
+
+    def test_proposal_message_and_inbox(self):
+        message = {"kind": "gvsd.message/1", "id": U1, "short": "R-9g5fav", "channel": "proposal", "status": "deferred",
+                   "from": "zeldris/grun", "to": "zeldris/flujo", "title": "t", "body": "b", "created": AT, "updated": AT,
+                   "repos": ["zeldris/gart"], "commit": "abc1234", "reason": "luego", "replies": [],
+                   "events": [{"id": U2, "event": "defer", "applied": True}]}
+        for status in ("open", "seen", "accepted", "deferred", "rejected", "applied", "withdrawn"):
+            self.assertEqual(schemas.validate(dict(message, status=status)), [], status)
+        self.assertEqual(schemas.validate(dict(message, status="applied", applied_version="0.11.1")), [])
+        self.assertEqual(schemas.validate(dict(LIST, items=[message])), [])
+        self.rejects(dict(message, short="X-9g5fav"), "does not match")
+        self.rejects({k: v for k, v in message.items() if k != "to"}, 'missing required property "to"')
+        for name in ("repos", "commit", "reason", "applied_version"):
+            self.rejects(dict(MESSAGE, **{name: ["a/b"] if name == "repos" else "1"}), "no value is allowed here")
+        for name, value in (("request_type", "contrato"), ("wait", {"repo": "a/b", "version": "1", "met": True}),
+                            ("delivery", {"version": "1"}), ("returns", []), ("files", []), ("pieces", [])):
+            self.rejects(dict(message, **{name: value}), "no value is allowed here")
+        for status in ("waiting", "delivered", "closed", "published"):
+            self.rejects(dict(message, status=status), "must be one of")
+        for status in ("applied", "deferred"):
+            self.rejects(dict(MESSAGE, status=status), "must be one of")
+        item = dict(ITEM, channel="proposal", short="R-9g5fav", status="deferred", action="apply")
+        del item["request_type"]
+        self.assertEqual(schemas.validate(dict(INBOX, items=[item])), [])
+        self.rejects(dict(INBOX, items=[dict(item, action="deliver")]), "must be one of")
+        self.rejects(dict(INBOX, items=[dict(item, status="delivered")]), "must be one of")
+        self.rejects(dict(INBOX, items=[dict(item, request_type="otro")]), "no value is allowed here")
+        self.rejects(dict(INBOX, items=[dict(ITEM, status="deferred")]), "must be one of")
 
     def test_repos(self):
         self.assertEqual(schemas.validate(REPOS), [])

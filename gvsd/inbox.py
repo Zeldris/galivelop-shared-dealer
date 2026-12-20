@@ -14,6 +14,10 @@ _ACTIONS = {
     ("request", "destination", "accepted"): "deliver",
     ("request", "origin", "delivered"): "close",
     ("notice", "destination", "open"): "ack",
+    ("proposal", "destination", "open"): "ack",
+    ("proposal", "destination", "seen"): "decide",
+    ("proposal", "destination", "deferred"): "decide",
+    ("proposal", "destination", "accepted"): "apply",
 }
 
 
@@ -70,5 +74,7 @@ def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
             "replies": len(message.replies), "last_by": last_by}
         if message.request_type is not None:
             item["request_type"] = message.request_type
+        if message.deadline is not None:
+            item["deadline"] = message.deadline
         items.append(item)
     return {"kind": "gvsd.inbox/1", "repo": repo, "at": at, "items": items}

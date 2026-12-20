@@ -22,7 +22,7 @@ _SHORT = re.compile(r"[a-z0-9][a-z0-9_-]*")  # el de `gvsd.repo/1`
 _MAX_SHORT = 40
 
 # Los Tipos de petición de `docs/design/h1-nucleo.md` (`tests/test_ops_events.py` los compara con el esquema).
-REQUEST_TYPES = ("contrato", "version", "integracion", "activo", "alta", "otro")
+REQUEST_TYPES = ("contrato", "version", "integracion", "activo", "consulta", "alta", "otro")
 _VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")  # el de `gvsd.event/1`
 _SUBJECT_TITLE = 60  # lo que cabe del título en la primera línea del commit del Repo de datos
 
@@ -598,8 +598,20 @@ def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Messag
     data = event["data"]
     if event["event"] == "close" and "reason" not in data:
         return "closing a contract change needs a reason (--reason)"
+    if event["event"] in ("reject", "defer") and not str(data.get("reason", "")).strip():
+        return f"{event['event']} of a proposal needs a reason (--reason)"
     if event["event"] == "reply" and "objection" in data:
         return f"{data['objection']} is not a consumer of this contract change"
+    if event["event"] == "created" and data.get("request_type") == "consulta":
+        problem = core._consulta_problem(data)
+        if problem is not None:
+            return f"a consulta cannot be created: {problem}"
+    if event["event"] == "deliver" and "answer" in (data.get("delivery") or {}):
+        return ("an answer is only the delivery of a consulta, and it has no files"
+                if message is not None and message.request_type == "consulta" else
+                "an answer is only the delivery of a consulta")
+    if event["event"] == "deliver" and message is not None and message.request_type == "consulta":
+        return "a consulta is delivered with an answer (--answer or --answer-file), not with a commit, version or file"
     pieces = data.get("pieces") or ()
     repeated = core._first_repeated(p["key"] for p in pieces)
     if repeated is not None:
@@ -612,6 +624,9 @@ def _explain_bad_content(event: Mapping[str, Any], message: Optional[core.Messag
     repeated = core._first_repeated(item["path"] for item in files)
     if repeated is not None:
         return f"the file path {repeated!r} is repeated"
+    repeated = core._first_repeated(data.get("repos") or ())
+    if repeated is not None:
+        return f"the repo {repeated} is repeated in --repos"
     keys = {p["key"] for p in message.pieces} if message is not None else set()
     for item in files:
         if "piece" in item and item["piece"] not in keys:
@@ -686,8 +701,11 @@ def _check_change(snapshot: Snapshot, event: Dict[str, Any], versions: Versions,
 def create(acting: str, channel: str, to: str, title: str, body: Optional[str], request_type: Optional[str],
            wait: Optional[str], actor: Dict[str, str], outcome: Dict[str, Any], *,
            versions: Versions = no_versions, now: Clock = ids.now_instant,
-           pieces: Optional[Sequence[Mapping[str, Any]]] = None) -> Op:
-    """`send` (`channel` `request`) y `notify` (`notice`): el `created` de un mensaje nuevo.
+           pieces: Optional[Sequence[Mapping[str, Any]]] = None, repos: Optional[Sequence[str]] = None,
+           commit: Optional[str] = None, paths: Optional[Sequence[str]] = None,
+           deadline: Optional[str] = None) -> Op:
+    """`send` (`channel` `request`), `notify` (`notice`) y `propose` (`proposal`, con `repos` y `commit`): el
+    `created` de un mensaje nuevo.
 
     El Origen (`acting`) y el Destino (`to`) tienen que estar dados de alta, y ser distintos; `wait` es `repo@versión`.
     El id del mensaje y el del evento se eligen una vez: un reintento escribe el mismo mensaje.
@@ -709,12 +727,20 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
             data["wait"] = _wait(wait, snapshot)
         if pieces is not None:
             data["pieces"] = [dict(piece) for piece in pieces]
+        if repos is not None:
+            data["repos"] = [_registered(repo, snapshot) for repo in repos]
+        if commit is not None:
+            data["commit"] = commit
+        if paths is not None:
+            data["paths"] = list(paths)
+        if deadline is not None:
+            data["deadline"] = deadline
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
         authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)
         outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel=channel,
                        to=destination, status=result.messages[message_id].effective_status)
-        what = "request" if channel == "request" else "notice"
+        what = {"request": "request", "proposal": "proposal"}.get(channel, "notice")
         return Write({datarepo.event_path(message_id, event_id, "created"): event},
                      f"{what} {short} to {destination}: {_subject(title)}")
     return op
@@ -744,9 +770,11 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                versions: Versions = no_versions, now: Clock = ids.now_instant,
                piece_keys: Optional[Mapping[str, str]] = None, without: Sequence[str] = (),
                files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
-               objection: Optional[str] = None) -> Op:
-    """`ack`, `accept`, `reject`, `agree`, `object`, `close`, `withdraw`, `reply` o `wait` sobre un mensaje (id entero,
-    corto o sufijo).
+               objection: Optional[str] = None, version: Optional[str] = None) -> Op:
+    """`ack`, `accept`, `reject`, `defer`, `apply`, `agree`, `object`, `close`, `withdraw`, `reply` o `wait` sobre un
+    mensaje (id entero, corto o sufijo).
+
+    `apply` (Propuesta al flujo) lleva `version`, la del flujo en que se aplicó; `reject` y `defer`, `reason`.
 
     El Repo que actúa tiene que estar dado de alta. No hay tabla de transiciones aquí: el evento se aplica con el
     núcleo sobre el estado del intento y, si lo ignora, `NotAllowed` con su motivo y nada escrito.
@@ -789,6 +817,8 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
             data["wait"] = _wait(wait or "", snapshot)
         elif kind == "deliver":
             data["delivery"] = dict(delivery or {})
+        elif kind == "apply":
+            data["version"] = version
         elif reason is not None:
             data["reason"] = reason
         event = _event(event_id, found.id, kind, now(), repo, actor, data)

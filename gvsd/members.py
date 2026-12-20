@@ -221,7 +221,7 @@ def can_see(perms: Permissions, channel: str, origin: str, to: Optional[str],
             subscribers: Iterable[str] = (), consumers: Iterable[str] = ()) -> bool:
     """Si `perms` deja ver un mensaje (lectura filtrada de la CLI, `docs/design/h3-cli.md`, «Permisos»).
 
-    Peticiones y Avisos: el que recibe en su Destino, o el que puede enviar del Origen a ese Destino. Anuncios: el
+    Peticiones, Avisos y Propuestas: el que recibe en su Destino, o el que puede enviar del Origen a ese Destino. Anuncios: el
     que puede enviar desde el Repo origen o recibir en alguno de los Repos suscritos a él (`subscribers`).
     Cambios de contrato: el que recibe en algún Consumidor (`consumers`) o puede enviar del Dueño a alguno.
     """

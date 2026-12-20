@@ -29,7 +29,7 @@ def parse(commit: Optional[str], version: Optional[str], file: Optional[str]) ->
     given = {key: value for key, value in (("commit", commit), ("version", version), ("file", file))
              if value is not None}
     if len(given) != 1:
-        raise GvsdError("usage", "give exactly one of --commit, --version and --file")
+        raise GvsdError("usage", "give exactly one of --commit, --version, --file, --answer and --answer-file")
     (kind, value), = given.items()
     value = value.strip()
     if kind == "commit":

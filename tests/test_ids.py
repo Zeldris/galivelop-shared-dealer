@@ -34,6 +34,7 @@ class IdsTest(unittest.TestCase):
         self.assertEqual(ids.short_id("notice", u), "A-" + u[-6:].lower())
         self.assertEqual(ids.short_id("announcement", u), "N-" + u[-6:].lower())
         self.assertEqual(ids.short_id("change", u), "C-" + u[-6:].lower())
+        self.assertEqual(ids.short_id("proposal", u), "R-" + u[-6:].lower())
         with self.assertRaisesRegex(ValueError, "unknown channel"):
             ids.short_id("other", u)
 

@@ -1,0 +1,70 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000007",
+  "short": "P-000007",
+  "channel": "request",
+  "status": "delivered",
+  "from": "acme/galivelop-grun",
+  "title": "How does gart pick a font?",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [],
+  "request_type": "consulta",
+  "to": "acme/gart",
+  "paths": [
+    "src/fonts.rs",
+    "docs"
+  ],
+  "commit": "0123abc",
+  "deadline": "2027-02-28",
+  "body": "Where is the choice made?",
+  "delivery": {
+    "answer": "It is chosen in src/fonts.rs by the first match.\nSee also docs/fonts.md."
+  },
+  "events": [
+    {
+      "id": "00000000000000000000000008",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-grun",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000009",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000010",
+      "applied": true,
+      "event": "accept",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000011",
+      "applied": true,
+      "event": "deliver",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    }
+  ]
+}

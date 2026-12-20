@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.message/1",
-  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected.",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected. repos, commit, reason (el de la ultima decision reject o defer) y applied_version (la del apply) solo van en el canal proposal, que lleva to y no lleva Piezas, Espera ni Entrega.",
   "type": "object",
   "required": [
     "kind",
@@ -29,6 +29,7 @@
       "enum": [
         "request",
         "notice",
+        "proposal",
         "announcement",
         "change"
       ]
@@ -39,6 +40,7 @@
         "version",
         "integracion",
         "activo",
+        "consulta",
         "alta",
         "otro"
       ]
@@ -49,11 +51,13 @@
         "waiting",
         "seen",
         "accepted",
+        "deferred",
         "delivered",
         "closed",
         "rejected",
         "withdrawn",
-        "published"
+        "published",
+        "applied"
       ]
     },
     "from": {
@@ -114,6 +118,9 @@
           "pattern": "^[0-9]+(\\.[0-9]+)*$"
         },
         "file": {
+          "$ref": "#/$defs/text"
+        },
+        "answer": {
           "$ref": "#/$defs/text"
         }
       }
@@ -182,7 +189,9 @@
               "agree",
               "object",
               "publish",
-              "adapt"
+              "adapt",
+              "defer",
+              "apply"
             ]
           },
           "at": {
@@ -445,6 +454,33 @@
           "$ref": "#/$defs/text"
         }
       }
+    },
+    "repos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/repo"
+      }
+    },
+    "commit": {
+      "$ref": "#/$defs/commit"
+    },
+    "reason": {
+      "$ref": "#/$defs/text"
+    },
+    "applied_version": {
+      "$ref": "#/$defs/version"
+    },
+    "paths": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "deadline": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     }
   },
   "additionalProperties": false,
@@ -530,6 +566,111 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "proposal"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "request_type": false,
+          "wait": false,
+          "pieces": false,
+          "files": false,
+          "delivery": false,
+          "returns": false,
+          "status": {
+            "enum": [
+              "open",
+              "seen",
+              "accepted",
+              "deferred",
+              "rejected",
+              "applied",
+              "withdrawn"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "repos": false,
+          "reason": false,
+          "applied_version": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "request"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "enum": [
+              "open",
+              "waiting",
+              "seen",
+              "accepted",
+              "delivered",
+              "closed",
+              "rejected",
+              "withdrawn"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "request_type": {
+            "const": "consulta"
+          }
+        },
+        "required": [
+          "request_type"
+        ]
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "channel": {
+              "const": "proposal"
+            }
+          },
+          "required": [
+            "channel"
+          ]
+        },
+        "then": {
+          "properties": {
+            "paths": false,
+            "deadline": false
+          }
+        },
+        "else": {
+          "properties": {
+            "paths": false,
+            "deadline": false,
+            "commit": false
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -551,7 +692,7 @@
     },
     "short": {
       "type": "string",
-      "pattern": "^[PANC]-[0-9a-z]{6}$"
+      "pattern": "^[PANCR]-[0-9a-z]{6}$"
     },
     "pieces": {
       "type": "array",
@@ -658,6 +799,10 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_.]*/(0|[1-9][0-9]*)$",
       "maxLength": 200
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     }
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: gvsd-send
-description: Cuándo y cómo crear una Petición, un Aviso o un Cambio de contrato con gvsd (send, notify, change, consumes), apuntarlo en la bitácora y cerrarlo tras comprobar la Entrega. Úsala cuando el trabajo necesita algo de otro repo, o cuando otro repo tiene que saber algo de este; en lugar de escribir peticion-*.md, pedido-*.md o aviso-*.md, o de preguntar si se abre un issue.
+description: Cuándo y cómo crear una Petición, un Aviso, una Propuesta al flujo o un Cambio de contrato con gvsd (send, notify, propose, change, consumes), apuntarlo en la bitácora y cerrarlo tras comprobar la Entrega. Úsala cuando el trabajo necesita algo de otro repo, o cuando otro repo tiene que saber algo de este; en lugar de escribir peticion-*.md, pedido-*.md o aviso-*.md, o de preguntar si se abre un issue; también cuando la retro concluye que el flujo debería cambiar.
 ---
 
 # gvsd-send
@@ -12,6 +12,8 @@ Los repos se piden cosas con la CLI `gvsd`; los mensajes viven en el Repo de dat
 - **Petición** (`gvsd send`): otro Repo tiene que **hacer y entregar** algo (un cambio de contrato, publicar una
   versión, integrar un protocolo, un activo, un alta en un catálogo). Se cierra cuando llega su Entrega.
 - **Aviso** (`gvsd notify`): otro Repo tiene que **saber** algo; basta con su Acuse.
+- **Propuesta** (`gvsd propose`): lo que **el flujo** (el repo del flujo de trabajo) debería cambiar, visto desde
+  este Repo; ver «Propuesta al flujo».
 - **Anuncio** (`gvsd announce <versión>`): este Repo publicó una versión; lo leen sus suscritos.
 - **Cambio de contrato** (`gvsd change`): este Repo es el Dueño de un contrato con identificador y va a cambiarlo; ver
   «Cambio de contrato». No es la Petición `contrato`, con la que se pide un cambio al Dueño.
@@ -24,7 +26,11 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
    córrela y repite.
 2. Petición:
    `gvsd send <destino> --type <tipo> --title "<qué>" --body-file - --json`, con el cuerpo por la entrada estándar.
-   - `--type`: `contrato`, `version`, `integracion`, `activo`, `alta` u `otro`.
+   - `--type`: `contrato`, `version`, `integracion`, `activo`, `consulta`, `alta` u `otro`.
+   - `consulta` («¿cómo funciona X?» en otro repo): una sola pregunta, sin archivos ni `--pieces-file` ni `--wait`; la
+     acotan `--path <ruta>` (repetible, desde la raíz del Destino) y `--commit <sha>`, y `--deadline AAAA-MM-DD` es el
+     plazo, opcionales. El Destino la contesta con texto (`gvsd deliver --answer`), que llega en `delivery.answer` de
+     `gvsd show <id>`.
    - El cuerpo dice qué se necesita, por qué, cómo se reconocerá la Entrega (commit, versión o archivo) y rutas
      concretas. El agente del Destino no conoce este repo.
    - Si depende de una versión de otro Repo: `--wait <repo>@<versión>` (Espera de versión).
@@ -55,6 +61,17 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
   de nuevo; no uses `gvsd reply` para eso.
 - Ambos repos necesitan `gvsd` 0.5 o posterior: uno anterior toma los eventos nuevos por inválidos.
 - `gvsd show <id> --json` da el estado, el Hilo y los eventos de un mensaje.
+
+## Propuesta al flujo
+
+El agente la crea desde su retro con lo que el flujo debería cambiar, sin preguntar a la persona. No lleva Entrega.
+
+- `gvsd propose <destino> --title "<qué>" --body-file - [--repos a,b] [--commit <sha>] --json`: `<destino>` es el
+  repo del flujo; `--repos` los repos que afecta y `--commit` uno que lo muestra. El cuerpo dice qué cambiar y por qué.
+- Ciclo: abierta, y la persona del flujo la acepta, rechaza o aplaza; aceptada pasa a aplicada cuando el flujo la
+  aplica en una versión. `gvsd` solo transporta: el flujo decide.
+- Seguirla: `gvsd show <id>`, `gvsd reply <id> "<texto>"` en el Hilo, `gvsd withdraw <id> --reason "<por qué>"` si ya
+  no hace falta. El Rechazo o el aplazamiento traen su motivo en el Hilo. Apunta el id corto en la bitácora.
 
 ## Consumos
 

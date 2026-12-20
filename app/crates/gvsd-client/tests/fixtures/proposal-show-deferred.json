@@ -1,0 +1,54 @@
+{
+  "kind": "gvsd.message/1",
+  "id": "00000000000000000000000001",
+  "short": "R-000001",
+  "channel": "proposal",
+  "status": "deferred",
+  "from": "acme/galivelop-grun",
+  "title": "Add a rule",
+  "created": "2000-01-01T00:00:00.000Z",
+  "updated": "2000-01-01T00:00:00.000Z",
+  "replies": [],
+  "to": "acme/gart",
+  "repos": [
+    "acme/galivelop-grun"
+  ],
+  "commit": "0123abc",
+  "reason": "next quarter",
+  "body": "Why it helps.",
+  "events": [
+    {
+      "id": "00000000000000000000000002",
+      "applied": true,
+      "event": "created",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/galivelop-grun",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000003",
+      "applied": true,
+      "event": "ack",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "agent",
+        "via": "gvsd-app"
+      }
+    },
+    {
+      "id": "00000000000000000000000004",
+      "applied": true,
+      "event": "defer",
+      "at": "2000-01-01T00:00:00.000Z",
+      "repo": "acme/gart",
+      "actor": {
+        "kind": "person",
+        "via": "gvsd-app"
+      }
+    }
+  ]
+}

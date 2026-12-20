@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+from datetime import datetime
 import json
 import os
 import re
@@ -214,7 +215,7 @@ def _add_read_commands(commands: Any) -> None:
     listing = commands.add_parser("list", parents=[_common(read=True)], help="list messages",
                                   description="List messages (default: the not final ones and the announcements of "
                                               f"the last {views.RECENT_DAYS} days).")
-    listing.add_argument("--channel", choices=("request", "notice", "announcement", "change"),
+    listing.add_argument("--channel", choices=("request", "notice", "proposal", "announcement", "change"),
                          help="only this channel")
     listing.add_argument("--status", choices=views.ALL_STATUSES, help="only this status (final ones included)")
     listing.add_argument("--from", dest="origin", metavar="REPO", help="only messages from this repo")
@@ -306,12 +307,27 @@ def _add_message_commands(commands: Any) -> None:
     _add_text(send, "--title", "--body", "--body-file")
     send.add_argument("--pieces-file", metavar="PATH",
                       help="a JSON array of the pieces asked for, with --type activo (- for stdin)")
+    send.add_argument("--path", metavar="PATH", action="append", default=[],
+                      help="a file or folder of the destination the question is about, from its root (repeatable; "
+                           "only with --type consulta)")
+    send.add_argument("--commit", metavar="SHA",
+                      help="a commit of the destination the question is about (only with --type consulta)")
+    send.add_argument("--deadline", metavar="YYYY-MM-DD",
+                      help="the date by which the answer is wanted (only with --type consulta)")
     send.set_defaults(run=_run_send)
     notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
                                  description="Send a notice (a message that asks for nothing but to be seen).")
     notify.add_argument("target", metavar="destination", help="owner/name or short name of a registered repo")
     _add_text(notify, "--title", "--body", "--body-file")
     notify.set_defaults(run=_run_notify)
+    proposing = commands.add_parser("propose", parents=[_common(read=False)], help="propose a change to the workflow",
+                                    description="Send a proposal to the workflow repo (it transports; the workflow "
+                                                "decides). gvsd does not know which repo is the workflow: any registered repo is accepted.")
+    proposing.add_argument("target", metavar="destination", help="owner/name or short name of the workflow repo")
+    _add_text(proposing, "--title", "--body", "--body-file")
+    proposing.add_argument("--repos", metavar="A,B", help="the repos the proposal affects, comma separated")
+    proposing.add_argument("--commit", metavar="SHA", help="a commit that shows it (hex, 7 to 64 characters)")
+    proposing.set_defaults(run=_run_propose)
     changing = commands.add_parser("change", parents=[_common(read=False)], help="tell the consumers of a contract "
                                                                                  "that it changes",
                                    description="Send a contract change to every repo that declares the contract. Run "
@@ -358,7 +374,9 @@ def _add_message_commands(commands: Any) -> None:
 
     for name, help_text in (("ack", "acknowledge a message (the destination has seen it)"),
                             ("accept", "accept a request (the person's decision)"),
-                            ("reject", "reject a request (the person's decision)"),
+                            ("reject", "reject a request or a proposal (the person's decision)"),
+                            ("defer", "defer a proposal (the person's decision)"),
+                            ("apply", "say an accepted proposal is applied, in a workflow version"),
                             ("agree", "agree with a contract change (a consumer; the person's decision)"),
                             ("object", "object to a contract change (a consumer; the person's decision)"),
                             ("close", "close a delivered request, or a published contract change (the origin)"),
@@ -366,7 +384,7 @@ def _add_message_commands(commands: Any) -> None:
                             ("withdraw", "withdraw a message (the origin)")):
         command = commands.add_parser(name, parents=[_common(read=False)], help=help_text, description=help_text)
         command.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
-        if name in ("accept", "reject"):
+        if name in ("accept", "reject", "defer"):
             command.add_argument("--person", action="store_true",
                                  help="the person decided it (only the person accepts or rejects)")
         if name in ("agree", "object"):
@@ -379,6 +397,11 @@ def _add_message_commands(commands: Any) -> None:
             command.add_argument("--reason", metavar="TEXT", help="why")
         if name == "object":
             command.add_argument("--reason", metavar="TEXT", required=True, help="why the change does not do")
+        if name == "defer":
+            command.add_argument("--reason", metavar="TEXT", required=True, help="why it is deferred")
+        if name == "apply":
+            command.add_argument("--version", metavar="VERSION", required=True,
+                                 help="the workflow version that applies it, like 0.12.0 (no v)")
         if name == "return":
             command.add_argument("--reason", metavar="TEXT", required=True, help="why the delivery does not do")
         command.set_defaults(run=_run_transition, event=name)
@@ -403,10 +426,12 @@ def _add_delivery_commands(commands: Any) -> None:
     deliver = commands.add_parser("deliver", parents=[_common(read=False)], help="deliver an accepted request",
                                   description="Deliver an accepted request, checked in the destination's checkout.")
     deliver.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
-    what = deliver.add_mutually_exclusive_group(required=True)
+    what = deliver.add_mutually_exclusive_group()
     what.add_argument("--commit", metavar="SHA", help="a commit that is on a remote branch")
     what.add_argument("--version", metavar="VERSION", help="a version, like 0.4 (not checked)")
     what.add_argument("--file", metavar="PATH", help="a file of the default branch of origin, from the repo root")
+    what.add_argument("--answer", metavar="TEXT", help="the answer of a consulta, as text (no files)")
+    what.add_argument("--answer-file", metavar="PATH", help="the answer of a consulta, from a file (- for stdin)")
     deliver.add_argument("--files", metavar="PATH", action="append", default=[],
                          help="a file or folder of the commit, from the repo root (repeatable; needs --commit)")
     deliver.add_argument("--piece", metavar="KEY=PATH", action="append", default=[],
@@ -861,18 +886,51 @@ def _prefetch(found: Optional[ops.Versions], checker: Optional[delivery.Checker]
     return before
 
 
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+
+
+def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
+    """`--path`, `--commit` y `--deadline` de `send`, solo con `--type consulta` (`usage` si no); los que se dieron."""
+    given = [name for name, value in (("--path", options.path), ("--commit", options.commit),
+                                      ("--deadline", options.deadline)) if value]
+    if options.type != "consulta":
+        if given:
+            raise GvsdError("usage", f"{given[0]} goes with --type consulta, not {options.type}")
+        return {}
+    if options.pieces_file is not None or options.wait is not None:
+        raise GvsdError("usage", f"a consulta is one question, with no {'--pieces-file' if options.pieces_file else '--wait'}")
+    scope: Dict[str, Any] = {}
+    if options.path:
+        scope["paths"] = list(dict.fromkeys(delivery._relative(path) for path in options.path))
+    if options.commit is not None:
+        scope["commit"] = delivery.parse(options.commit, None, None)["commit"]
+        if len(scope["commit"]) < change.MIN_COMMIT:
+            raise GvsdError("usage", f"--commit needs at least {change.MIN_COMMIT} hex digits: {options.commit!r}")
+    if options.deadline is not None:
+        try:
+            if not _DATE.match(options.deadline):
+                raise ValueError
+            datetime.strptime(options.deadline, "%Y-%m-%d")
+        except ValueError:
+            raise GvsdError("usage", f"--deadline is a date like 2027-01-31, not {options.deadline!r}") from None
+    if options.deadline is not None:
+        scope["deadline"] = options.deadline
+    return scope
+
+
 def _run_send(call: _Call) -> Output:
     options = call.options
     title = _text(options.title, None, "title", call)
     pieces = _pieces(options, call)
     body = _text(options.body, options.body_file, "body", call)
+    scope = _consulta_scope(options)
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
     found = _versions(call, [options.wait] if options.wait else ())
     return _write_event(call, lambda outcome: ops.create(
         acting, "request", options.target, title, body, options.type, options.wait, _actor(call), outcome,
-        versions=found, pieces=pieces), _prefetch(found))
+        versions=found, pieces=pieces, **scope), _prefetch(found))
 
 
 def _run_notify(call: _Call) -> Output:
@@ -882,6 +940,21 @@ def _run_notify(call: _Call) -> Output:
     acting = context.acting_reference(options.repo, call.cwd)
     return _write_event(call, lambda outcome: ops.create(
         acting, "notice", options.target, title, body, None, None, _actor(call), outcome))
+
+
+def _run_propose(call: _Call) -> Output:
+    options = call.options
+    title = _text(options.title, None, "title", call)
+    body = _text(options.body, options.body_file, "body", call)
+    if body is None:  # `gvsd.event/1` lo exige en este Canal
+        raise GvsdError("usage", "a proposal needs a body: say what is proposed with --body or --body-file")
+    repos = [item.strip() for item in options.repos.split(",")] if options.repos else None
+    if repos is not None and not all(repos):
+        raise GvsdError("usage", "--repos is a comma separated list of repos, with none empty")
+    acting = context.acting_reference(options.repo, call.cwd)
+    return _write_event(call, lambda outcome: ops.create(
+        acting, "proposal", options.target, title, body, None, None, _actor(call), outcome, repos=repos,
+        commit=options.commit))
 
 
 def _run_change(call: _Call) -> Output:
@@ -976,7 +1049,7 @@ def _run_adapt(call: _Call) -> Output:
 def _run_transition(call: _Call) -> Output:
     options = call.options
     kind = options.event
-    if kind in ("accept", "reject", "agree", "object") and not options.person:
+    if kind in ("accept", "reject", "defer", "agree", "object") and not options.person:
         raise GvsdError("usage", f"{kind} is the person's decision, not an agent's: ask the person and, if they "
                                  f"decide, run it again with --person")
     reason = _text(getattr(options, "reason", None), None, "reason", call)
@@ -992,12 +1065,24 @@ def _run_transition(call: _Call) -> Output:
     found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
         acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found,
-        objection=getattr(options, "objection", None)),
+        objection=getattr(options, "objection", None),
+        version=getattr(options, "version", None)),
         _prefetch(found))
 
 
 def _run_deliver(call: _Call) -> Output:
     options = call.options
+    answer = _text(options.answer, options.answer_file, "answer", call)
+    if answer is not None:
+        if any((options.commit, options.version, options.file, options.files, options.piece, options.candidate,
+                options.without)):
+            raise GvsdError("usage", "an answer is the whole delivery of a consulta: it does not go with --commit, "
+                                     "--version, --file, --files, --piece, --candidate or --without")
+        acting = context.acting_reference(options.repo, call.cwd)
+        found = _versions(call)
+        return _write_event(call, lambda outcome: ops.transition(
+            acting, options.message, "deliver", _actor(call), outcome, delivery={"answer": answer}, versions=found),
+            _prefetch(found))
     given = delivery.parse(options.commit, options.version, options.file)
     selection = delivery.parse_selection(options.files, options.piece, options.candidate, options.without,
                                          "commit" in given)

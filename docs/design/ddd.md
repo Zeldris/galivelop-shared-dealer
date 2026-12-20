@@ -181,7 +181,6 @@ Petición, Aviso y Anuncio de versión con Espera de versión; CLI completa con 
 - Pedido de activos con entrega de archivos (Portal → gimg, el tipo más repetido).
 - Propuesta de cambio de contrato que avisa a los consumidores afectados (con los namespaces de gart).
 - Canal Propuesta al flujo, sustituyendo a `harvest.py`.
-- Consultas a otro Repo («¿cómo funciona X?»).
 - Lanzar una sesión en el Destino al llegar una Petición, como opción (Q-5).
 - Paneles en el ADE y en GVTerm.
 

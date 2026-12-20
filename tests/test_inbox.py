@@ -20,6 +20,10 @@ def deliver(n=3):
     return ev("deliver", n, DEST, {"delivery": {"file": "a"}})
 
 
+def deliver_answer(n=3):
+    return ev("deliver", n, DEST, {"delivery": {"answer": "see src/a.rs"}})
+
+
 def msg(events, mid, versions=None):
     return [dict(e, message=mid) for e in events]
 
@@ -61,6 +65,15 @@ class InboxTest(unittest.TestCase):
                          ("destination", "deliver", "accepted", ORIGIN))
         self.assertIsNone(self.only(events, ORIGIN))
         self.assertEqual(self.only(events + [deliver(5)], ORIGIN)["action"], "close")
+
+    def test_consulta_rows_carry_the_type_and_the_deadline(self):
+        ask = created(request_type="consulta", deadline="2027-02-28", paths=["src/a.rs"])
+        item = self.only([ask, ack(), accept()], DEST)
+        self.assertEqual((item["request_type"], item["deadline"], item["action"]), ("consulta", "2027-02-28", "deliver"))
+        answered = deliver_answer()
+        item = self.only([ask, ack(), accept(), answered], ORIGIN)
+        self.assertEqual((item["role"], item["action"], item["request_type"]), ("origin", "close", "consulta"))
+        self.assertNotIn("deadline", self.only([created(), ack()], DEST))
 
     def test_notice(self):
         item = self.only([ev("created", 0, ORIGIN, NOTICE)], DEST)
@@ -255,6 +268,25 @@ class ChangeInbox(unittest.TestCase):
         self.assertEqual(build(events, OWNER)["items"][0]["role"], "destination")
         events += [ev("ack", 1, OWNER), agree(2, OWNER)]
         self.assertEqual(build(events, OWNER)["items"][0]["action"], "publish")
+
+
+class ProposalInboxTest(unittest.TestCase):
+    PROPOSAL = {"channel": "proposal", "to": DEST, "title": "p", "body": "b"}
+
+    def test_destination_actions_by_state_and_final_states_ask_nothing(self):
+        sequence = [("open", [], "ack"), ("seen", [ev("ack", 1, DEST)], "decide"),
+                    ("deferred", [ev("ack", 1, DEST), ev("defer", 2, DEST, {"reason": "r"}, "person")], "decide"),
+                    ("accepted", [ev("ack", 1, DEST), ev("accept", 2, DEST, {}, "person")], "apply")]
+        for status, more, action in sequence:
+            events = [ev("created", 0, ORIGIN, self.PROPOSAL)] + more
+            item = build(events, DEST)["items"][0]
+            self.assertEqual((item["status"], item["role"], item["action"], item["channel"]),
+                             (status, "destination", action, "proposal"))
+            self.assertEqual(build(events, ORIGIN)["items"], [])
+        final = [ev("created", 0, ORIGIN, self.PROPOSAL), ev("ack", 1, DEST), ev("accept", 2, DEST, {}, "person"),
+                 ev("apply", 3, DEST, {"version": "1"})]
+        self.assertEqual(build(final, DEST)["items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

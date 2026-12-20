@@ -41,8 +41,14 @@ Mensaje de un Origen a un Destino que pide algo y espera una Entrega.
 _Avoid_: pedido, encargo, issue, ticket, solicitud
 
 **Tipo de petición**:
-Qué se pide en una Petición: un cambio de contrato, una versión, un activo, un alta en un catálogo…
+Qué se pide en una Petición: un cambio de contrato, una versión, un activo, un alta en un catálogo, una consulta…
 _Avoid_: categoría, canal
+
+**Consulta**:
+Petición de tipo `consulta` («¿cómo funciona X?» en otro Repo): una sola pregunta, acotada por rutas o un commit del
+Destino y con un plazo opcional. Se responde con texto en la Entrega, sin archivos; la respuesta cita rutas del
+Destino y es de solo lectura.
+_Avoid_: pregunta, duda, canal de consultas
 
 **Aviso**:
 Mensaje de un Origen a un Destino que informa y solo espera un Acuse.
@@ -81,8 +87,8 @@ _Avoid_: aprobación, conformidad
 
 **Entrega**:
 Lo que el Destino da para satisfacer una Petición: un commit, con o sin la lista de sus archivos, una versión o un
-archivo.
-_Avoid_: respuesta, resolución, fix
+archivo; en una Consulta, un texto (la respuesta).
+_Avoid_: resolución, fix
 
 **Devolución**:
 La decisión del Origen de que una Entrega no vale, con su motivo; la Petición vuelve a estar aceptada. No es el

@@ -2004,3 +2004,110 @@ fn the_answer_of_an_action_scrolls_with_the_detail() {
         "the end of the detail is in the window"
     );
 }
+
+#[test]
+fn the_detail_of_a_proposal_shows_repos_commit_reason_and_applied_version() {
+    let (_place, _fake, runner) = detail_of(
+        "proposal-deferred",
+        fixture("proposal-show-deferred.json"),
+        "acme/gart",
+        Vec::new(),
+        (1280., 800.),
+    );
+    assert!(shows(&runner, "proposal"));
+    assert!(shows(&runner, "▲ deferred"));
+    assert!(shows(&runner, strings::PROPOSAL));
+    assert!(shows(&runner, "Repos afectados: acme/galivelop-grun"));
+    assert!(shows(&runner, "Commit 0123abc"));
+    assert!(shows(&runner, "Motivo: next quarter"));
+    assert!(!shows(&runner, "Aplicada en la versión 0.12.0"));
+    // A Consulta's sections are not there.
+    assert!(!shows(&runner, strings::SCOPE) && !shows(&runner, strings::ANSWER));
+
+    let (_place, _fake, runner) = detail_of(
+        "proposal-applied",
+        fixture("proposal-show-applied.json"),
+        "acme/galivelop-grun",
+        Vec::new(),
+        (1280., 800.),
+    );
+    assert!(shows(&runner, "✓ applied"));
+    assert!(shows(&runner, "Aplicada en la versión 0.12.0"));
+    assert!(!shows(&runner, "Motivo: next quarter"));
+}
+
+#[test]
+fn the_detail_of_a_consulta_shows_its_scope_deadline_and_answer() {
+    let (_place, _fake, runner) = detail_of(
+        "consulta-answered",
+        fixture("consulta-show-answered.json"),
+        "acme/galivelop-grun",
+        Vec::new(),
+        (1280., 800.),
+    );
+    assert!(shows(&runner, strings::SCOPE));
+    assert!(shows(&runner, "Rutas: src/fonts.rs, docs"));
+    assert!(shows(&runner, "Commit 0123abc"));
+    assert!(shows(&runner, "Plazo 2027-02-28"));
+    assert!(shows(&runner, strings::ANSWER));
+    assert!(shows(
+        &runner,
+        "It is chosen in src/fonts.rs by the first match.\nSee also docs/fonts.md."
+    ));
+    assert!(!shows(&runner, strings::PROPOSAL));
+
+    // Not answered yet: the scope shows and the answer section does not.
+    let (_place, _fake, runner) = detail_of(
+        "consulta-asked",
+        fixture("consulta-show.json"),
+        "acme/gart",
+        Vec::new(),
+        (1280., 800.),
+    );
+    assert!(shows(&runner, strings::SCOPE));
+    assert!(!shows(&runner, strings::ANSWER));
+}
+
+#[test]
+fn a_proposal_offers_only_the_actions_the_app_can_do() {
+    let all = [
+        strings::ACT_ACK,
+        strings::ACT_ACCEPT,
+        strings::ACT_REJECT,
+        strings::ACT_CLOSE,
+        strings::ACT_WITHDRAW,
+        strings::ACT_REPLY,
+    ];
+    for (name, status, repo, wanted) in [
+        (
+            "proposal-open",
+            "open",
+            "acme/gart",
+            vec![strings::ACT_ACK, strings::ACT_REPLY],
+        ),
+        (
+            "proposal-deferred-dest",
+            "deferred",
+            "acme/gart",
+            vec![strings::ACT_ACCEPT, strings::ACT_REPLY],
+        ),
+        (
+            "proposal-deferred-origin",
+            "deferred",
+            "acme/galivelop-grun",
+            vec![strings::ACT_WITHDRAW, strings::ACT_REPLY],
+        ),
+        ("proposal-final", "applied", "acme/gart", vec![]),
+    ] {
+        let mut show = fixture("proposal-show-deferred.json");
+        show["status"] = Value::String(status.into());
+        let (_place, _fake, runner) = detail_of(name, show, repo, Vec::new(), (1280., 800.));
+        for text in all {
+            assert_eq!(
+                shows(&runner, text),
+                wanted.contains(&text),
+                "{text:?} as {repo} on {status}"
+            );
+        }
+    }
+}

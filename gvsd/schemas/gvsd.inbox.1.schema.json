@@ -61,7 +61,7 @@
               },
               "short": {
                 "type": "string",
-                "pattern": "^[PANC]-[0-9a-z]{6}$"
+                "pattern": "^[PANCR]-[0-9a-z]{6}$"
               }
             }
           }
@@ -107,12 +107,13 @@
         },
         "short": {
           "type": "string",
-          "pattern": "^[PANC]-[0-9a-z]{6}$"
+          "pattern": "^[PANCR]-[0-9a-z]{6}$"
         },
         "channel": {
           "enum": [
             "request",
             "notice",
+            "proposal",
             "change"
           ]
         },
@@ -122,6 +123,7 @@
             "version",
             "integracion",
             "activo",
+            "consulta",
             "alta",
             "otro"
           ]
@@ -131,6 +133,7 @@
             "open",
             "seen",
             "accepted",
+            "deferred",
             "delivered",
             "published"
           ]
@@ -149,7 +152,8 @@
             "close",
             "adapt",
             "answer",
-            "publish"
+            "publish",
+            "apply"
           ]
         },
         "from": {
@@ -173,6 +177,10 @@
         },
         "last_by": {
           "$ref": "#/$defs/repo"
+        },
+        "deadline": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         }
       },
       "required": [
@@ -258,27 +266,63 @@
             }
           },
           "else": {
-            "properties": {
-              "status": {
-                "enum": [
-                  "open",
-                  "seen",
-                  "accepted",
-                  "delivered"
-                ]
+            "if": {
+              "properties": {
+                "channel": {
+                  "const": "proposal"
+                }
               },
-              "action": {
-                "enum": [
-                  "ack",
-                  "decide",
-                  "deliver",
-                  "close"
-                ]
+              "required": [
+                "channel"
+              ]
+            },
+            "then": {
+              "properties": {
+                "request_type": false,
+                "status": {
+                  "enum": [
+                    "open",
+                    "seen",
+                    "accepted",
+                    "deferred"
+                  ]
+                },
+                "action": {
+                  "enum": [
+                    "ack",
+                    "decide",
+                    "apply"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "open",
+                    "seen",
+                    "accepted",
+                    "delivered"
+                  ]
+                },
+                "action": {
+                  "enum": [
+                    "ack",
+                    "decide",
+                    "deliver",
+                    "close"
+                  ]
+                }
               }
             }
           }
         }
       ]
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
     }
   }
 }

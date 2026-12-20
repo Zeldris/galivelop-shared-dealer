@@ -1,0 +1,22 @@
+{
+  "kind": "gvsd.inbox/1",
+  "repo": "acme/gart",
+  "at": "2000-01-01T00:00:00.000Z",
+  "items": [
+    {
+      "id": "00000000000000000000000001",
+      "short": "R-000001",
+      "channel": "proposal",
+      "status": "open",
+      "role": "destination",
+      "action": "ack",
+      "from": "acme/galivelop-grun",
+      "to": "acme/gart",
+      "title": "Add a rule",
+      "created": "2000-01-01T00:00:00.000Z",
+      "updated": "2000-01-01T00:00:00.000Z",
+      "replies": 0,
+      "last_by": "acme/galivelop-grun"
+    }
+  ]
+}

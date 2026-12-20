@@ -1081,3 +1081,57 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) sí: queda en «For Galivelop-workflow» para gw-harvest
 - Answer: a
 - Answered: 2026-12-19
+
+## Q-121
+- Refs: V07
+- Status: answered
+- Asked: 2026-12-20
+- Question: V0.7, 1: ¿cómo es el Canal Propuesta al flujo?
+- Recommendation: a) Un Canal propio, de un Repo al Repo del flujo; gvsd solo lo transporta y el flujo decide. Lo que harvest.py detecta a mano (skills y scripts editados, retros) se sigue leyendo, pero la idea llega como Propuesta; b) solo un Tipo de petición; c) no hacerlo
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-122
+- Refs: V07
+- Status: answered
+- Asked: 2026-12-20
+- Question: V0.7, 2: ¿qué ciclo sigue una Propuesta?
+- Recommendation: a) Respuesta del flujo: aceptada, rechazada o aplazada, con motivo, y después «aplicada» con la versión del flujo que la trae; la Propuesta no pide Entrega
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-123
+- Refs: V07
+- Status: answered
+- Asked: 2026-12-20
+- Question: V0.7, 3: ¿quién la escribe y cuándo?
+- Recommendation: a) Sí: la escribe el agente del Repo con gvsd propose (texto, Repos afectados y, si hay, commit con el cambio) desde su retro; nunca sale sola
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-124
+- Refs: V07
+- Status: answered
+- Asked: 2026-12-20
+- Question: V0.7, 4: ¿cómo se modela la Consulta a otro Repo?
+- Recommendation: a) Tipo de petición nuevo «consulta» de la Petición (sin Canal nuevo): el Destino responde con texto en la Entrega, sin archivos; la responde el agente de la sesión de ese Repo, no una sesión lanzada (Q-5)
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-125
+- Refs: V07
+- Status: answered
+- Asked: 2026-12-20
+- Question: V0.7, 5: ¿qué lleva una Consulta y cómo se contesta?
+- Recommendation: a) Sí: la Consulta lleva la pregunta, rutas o commit que la acotan y un plazo opcional; la respuesta cita rutas del Destino, solo lectura
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-126
+- Refs: V07
+- Status: answered
+- Asked: 2026-12-20
+- Question: V0.7, 6: ¿cómo se retira harvest.py y qué hace la app?
+- Recommendation: a) Retirar harvest.py es trabajo del repo del flujo: se le pide con una Petición desde aquí y la v0.7 cierra al entregarla; la app muestra ambos en el Buzón y crear solo con la CLI
+- Answer: a
+- Answered: 2026-12-20

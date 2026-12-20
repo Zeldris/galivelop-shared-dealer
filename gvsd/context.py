@@ -21,9 +21,9 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 # `[usuario@]host:ruta`, como lo distingue `home`: con una `/` antes de `:` (o un host de una letra, una unidad de
 # Windows) es una ruta local.
 _SCP = re.compile(r"(?:[^/\\:]+@)?(?:\[[^\]]*\]|[^/\\:]{2,}):(?P<path>.*)", re.DOTALL)
-_LETTERS = {"P": "request", "A": "notice", "N": "announcement", "C": "change"}
+_LETTERS = {"P": "request", "A": "notice", "N": "announcement", "C": "change", "R": "proposal"}
 _SUFFIX = re.compile(r"[0-9A-Za-z]{6}")
-_SHORT_ID = re.compile(r"(?P<letter>[PANC])-(?P<suffix>[0-9A-Za-z]{6})", re.IGNORECASE)
+_SHORT_ID = re.compile(r"(?P<letter>[PANCR])-(?P<suffix>[0-9A-Za-z]{6})", re.IGNORECASE)
 _ULID = re.compile(ids.ULID_PATTERN, re.ASCII)
 NO_ORIGIN = ("cannot tell which repo is acting: the current folder has no git origin that names an owner/name repo; "
              "pass --repo owner/name (or its short name)")
