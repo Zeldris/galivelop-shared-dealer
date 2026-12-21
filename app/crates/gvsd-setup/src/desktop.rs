@@ -21,6 +21,13 @@ pub fn desktop_file(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     )
 }
 
+/// The stable copy of the monogram the `.desktop` file names (the resources of an AppImage only exist while it runs):
+/// `~/.local/share/icons/hicolor/256x256/apps/gvsd-app.png`, under the same conditions as [`desktop_file`].
+pub fn icon_file(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let share = desktop_file(env)?.parent()?.parent()?.to_path_buf();
+    Some(share.join("icons/hicolor/256x256/apps/gvsd-app.png"))
+}
+
 /// `path` as one argument of `Exec`, by the Desktop Entry spec: between `"`, with `"`, `` ` ``, `$` and `\` escaped by
 /// `\`, then `\` doubled again (the value is a string) and `%` as `%%` (field codes). `None` for a control character
 /// (a line break would end the entry).

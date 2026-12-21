@@ -98,6 +98,9 @@ pub fn locate(
         })
 }
 
+/// The monogram of the window (docs/marca.md, R2).
+const WINDOW_ICON: &[u8] = include_bytes!("../assets/icono-256.png");
+
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
     // Whether the system gives a theme. On Linux winit gives none and the portal does (dark until it answers);
@@ -115,6 +118,9 @@ pub fn window() -> WindowConfig {
     let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
     WindowConfig::new(app)
         .with_title(strings::APP_NAME)
+        .with_icon(LaunchConfig::window_icon(WINDOW_ICON))
+        // Wayland ignores the window icon: it takes the one of the `.desktop` file of this name.
+        .with_app_id("gvsd-app")
         .with_size(width, height)
         .with_min_size(min_width, min_height)
         .with_background(tokens::DARK.fondo.color())

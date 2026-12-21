@@ -1135,3 +1135,75 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) Retirar harvest.py es trabajo del repo del flujo: se le pide con una Petición desde aquí y la v0.7 cierra al entregarla; la app muestra ambos en el Buzón y crear solo con la CLI
 - Answer: a
 - Answered: 2026-12-20
+
+## Q-127
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Petición P-91m9e7 (de galivelop-social-manage): los AppImage de todas las apps en ~/Desktop/galivelop-apps/, con el logo o monograma como icono. ¿a) la acepto, b) la rechazo?
+- Recommendation: a) Aceptar: tarea corta, anotar la regla de ~/Desktop/galivelop-apps/ en la documentación del instalador y comprobar que el AppImage lleva el monograma GVSD
+- Answer: a
+- Answered: 2026-12-21
+
+## Q-128
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: ¿cuántas versiones? a) 0.8, 0.9, 0.10, 0.11, 1.0.0-rc y 1.0.0 (borrador), b) todo en 0.8 y 0.9, c) otra
+- Recommendation: a) Versiones pequeñas con su «cierra cuando»: 0.8 Nada se queda parado, 0.9 La app escribe, 0.10 Integraciones, 0.11 Solidez, 1.0.0-rc, 1.0.0
+- Answer: a
+- Answered: 2026-12-21
+
+## Q-129
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: ¿qué ideas nuevas entran antes de la 1.0? (varias) a) inbox --all, b) plazos vencidos y mensajes parados, c) «bloqueada por» entre mensajes, d) gvsd doctor, e) crear mensajes desde la app, f) búsqueda y filtros en el Buzón, g) plantillas de Petición, h) panel de métricas entre Repos
+- Recommendation: a, b, c, d, e, f: g (plantillas) y h (métricas) después de la 1.0
+- Answer: a b c d e f (g y h después de la 1.0)
+- Answered: 2026-12-21
+
+## Q-130
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: paneles del ADE y GVTerm: a) antes de la 1.0, b) después; antes solo se congela gvsd.inbox/1
+- Recommendation: b) Antes de la 1.0 solo se congela gvsd.inbox/1; los paneles dependen de otros repos y no deben retrasar el cierre
+- Answer: b
+- Answered: 2026-12-21
+
+## Q-131
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: los ~70 leves de docs/records/pending.md: a) barrido dedicado en la 0.11, b) cada versión cierra los de los módulos que toca y la 0.11 el resto
+- Recommendation: b) Cada versión cierra los leves de los módulos que toca; la 0.11 barre el resto
+- Answer: b
+- Answered: 2026-12-21
+
+## Q-132
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: ¿candidata 1.0.0-rc para el mes de uso? a) sí, cada fallo da otra rc, b) no, el mes de uso sobre la 0.11
+- Recommendation: a) Sí: el mes de uso sobre 1.0.0-rc.N; cada fallo da otra rc; la 1.0.0 = la última rc sin cambios de código
+- Answer: a
+- Answered: 2026-12-21
+
+## Q-133
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: lanzar sesión en el Repo Destino al llegar una Petición (Q-5): a) después de la 1.0, b) antes, mínima (la app prepara el encargo y abre la terminal en el Repo)
+- Recommendation: a) Después de la 1.0: es lo más arriesgado y no hace falta para cerrar la beta
+- Answer: a
+- Answered: 2026-12-21
+
+## Q-134
+- Refs:
+- Status: answered
+- Asked: 2026-12-21
+- Question: Roadmap 1.0: ¿falta algo? Lo que más moleste hoy al usar GVSDealer
+- Recommendation: Lo que más moleste hoy al usar GVSDealer, aunque no esté en la lista
+- Answer: nada más por ahora
+- Answered: 2026-12-21

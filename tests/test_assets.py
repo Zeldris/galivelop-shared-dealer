@@ -46,6 +46,12 @@ class AssetsTest(unittest.TestCase):
             sizes.append(size)
         self.assertEqual(sorted(sizes), [16, 24, 32, 48, 64, 256])
 
+    def test_windows_executable_embeds_the_icon(self):
+        self.assertIn("winresource", table("target.'cfg(windows)'.build-dependencies"))
+        build = CRATE / "build.rs"
+        self.assertTrue(build.is_file(), "no build.rs: gvsd-app.exe has no icon")
+        self.assertIn('.set_icon("assets/icono.ico")', build.read_text(encoding="utf-8"))
+
     def test_installer_images_are_24_bit_bmps_of_the_nsis_sizes(self):
         for key, size in (("header-image", (150, 57)), ("sidebar-image", (164, 314))):
             data = self.nsis_asset(key)
