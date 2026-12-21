@@ -1207,3 +1207,59 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Lo que más moleste hoy al usar GVSDealer, aunque no esté en la lista
 - Answer: nada más por ahora
 - Answered: 2026-12-21
+
+## Q-135
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, inbox --all: ¿qué devuelve? a) documento nuevo gvsd.inboxes/1 con un gvsd.inbox/1 por Repo del Repo de datos, solo lectura (sin --ack), b) gvsd.inbox/1 ampliado con una lista de Repos, c) otra
+- Recommendation: a) Un solo proceso y un fetch del Repo de datos; las etiquetas de los Repos esperados, en paralelo; gvsd.inbox/1 no cambia y el Vigía y la app pasan a gvsd.inboxes/1
+
+## Q-136
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, plazo: a) --deadline en toda Petición y gvsd deadline <id> <fecha> del Origen para cambiarlo, b) solo al crear, sin cambiarlo, c) también lo propone el Destino
+- Recommendation: a) Plazo opcional en toda Petición (hoy solo en Consultas); lo pone y lo cambia el Origen con un evento; vence el día siguiente a la fecha si la Petición no está entregada ni es final
+
+## Q-137
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, mensaje sin moverse: ¿cuántos días y dónde se ajusta? a) 7 por defecto, uno por Repo de datos, b) 7 fijo, c) en los ajustes de cada máquina
+- Recommendation: a) 7 días por defecto, un valor por Repo de datos (lo comparte el equipo); cuenta desde el último evento que le concierne y solo en estados donde alguien tiene que actuar (no en espera ni finales)
+
+## Q-138
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, nombre en el glosario para «plazo vencido o N días sin moverse»: a) Retraso, b) Atasco, c) otro
+- Recommendation: a) Retraso: plazo vencido o sin moverse; Aviso ya es un Canal y Notificación es la ventana del sistema, así que hace falta otra palabra
+
+## Q-139
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, «bloqueada por»: a) Espera de mensaje (gvsd wait P-x P-y pone P-x en espera hasta que P-y esté entregada), b) solo un enlace informativo sin cambiar el estado, c) otra
+- Recommendation: a) Espera de mensaje, hermana de la Espera de versión: reutiliza el estado en espera y la orden wait; se cumple cuando el otro mensaje está entregado o cerrado; si se retira o se rechaza, la Petición sale de la espera con el motivo en el Buzón
+
+## Q-140
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, ¿desde qué estados se puede poner una Espera? a) abierta, vista y aceptada, las dos Esperas, b) solo abierta, como hoy, c) otra
+- Recommendation: a) Desde abierta, vista y aceptada (el caso real, P-r0td7b, ya estaba aceptada), también la Espera de versión; la pone el Destino o el Origen
+
+## Q-141
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, gvsd doctor: a) CLI con --json y la app lo enseña, b) solo texto en la CLI, c) otra
+- Recommendation: a) gvsd doctor con --json (gvsd.doctor/1): Python, la CLI en el PATH y cuál, la copia de la CLI de la app, el Repo de datos y su remoto, permiso de subida (push --dry-run), la persona en members/, el Repo que actúa y las skills; cada fallo con la orden que lo arregla; la app lo enseña en Ajustes
+
+## Q-142
+- Refs:
+- Status: open
+- Asked: 2026-12-22
+- Question: v0.8, el Vigía y los Retrasos: a) Notificación al entrar en Retraso, una vez por mensaje y tipo, b) ninguna, solo en el Buzón, c) otra
+- Recommendation: a) Una Notificación cuando un mensaje entra en Retraso, una sola vez por mensaje y tipo, agrupada con las demás de la ronda
