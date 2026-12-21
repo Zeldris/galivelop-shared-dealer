@@ -1135,3 +1135,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) Retirar harvest.py es trabajo del repo del flujo: se le pide con una Petición desde aquí y la v0.7 cierra al entregarla; la app muestra ambos en el Buzón y crear solo con la CLI
 - Answer: a
 - Answered: 2026-12-20
+
+## Q-127
+- Refs:
+- Status: open
+- Asked: 2026-12-21
+- Question: Petición P-91m9e7 (de galivelop-social-manage): los AppImage de todas las apps en ~/Desktop/galivelop-apps/, con el logo o monograma como icono. ¿a) la acepto, b) la rechazo?
+- Recommendation: a) Aceptar: tarea corta, anotar la regla de ~/Desktop/galivelop-apps/ en la documentación del instalador y comprobar que el AppImage lleva el monograma GVSD
