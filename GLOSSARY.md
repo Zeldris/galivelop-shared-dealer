@@ -107,6 +107,20 @@ _Avoid_: variante, alternativa, propuesta
 Condición de una Petición que se cumple cuando un Repo publica una versión igual o superior a la indicada.
 _Avoid_: bloqueo, dependencia
 
+**Espera de mensaje** (v0.8):
+Condición de una Petición que se cumple cuando otro mensaje está entregado o cerrado; si ese mensaje se retira o se
+rechaza, la Espera cae y la Petición vuelve a su estado. Como la Espera de versión, pone la Petición en espera.
+_Avoid_: bloqueada por, dependencia, bloqueo
+
+**Plazo**:
+La fecha, opcional, en que el Origen quiere la Entrega de una Petición. Lo pone y lo cambia el Origen.
+_Avoid_: deadline, fecha límite, vencimiento
+
+**Retraso** (v0.8):
+Marca del Buzón en un mensaje con el Plazo vencido o que lleva N días sin moverse (7 por defecto, uno por Repo de
+datos) en un estado donde alguien tiene que actuar. La ven Origen y Destino. No es un mensaje ni un Canal.
+_Avoid_: aviso, alerta, atasco, mensaje parado
+
 ## Cambios de contrato
 
 **Contrato**:
