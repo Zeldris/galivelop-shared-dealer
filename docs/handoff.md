@@ -16,11 +16,11 @@
 
 ## Hecho (5 últimas)
 
-1. 2026-12-21 — CTR-4, PRO-1, CON-1 y PRO-2 en `version/0.7.0` (PR #37, `a8f5d89`, CI verde, versión 0.7.0, retro aplicada, `LEV-4` abierta); `APP-4` hecha: monograma en menú, ventana, `.exe` y paquetes, y carpeta de la AppImage.
-2. 2026-12-19 — **`CTR-3` aceptada** (`d7c810a`, `dbe307a`): en la app, Conforme y Objetar (con motivo obligatorio y cambio de respuesta hasta publicar), Acuse del Canal y Detalle de un Cambio con contrato, borrador y Consumidores (1 y 20, claro y oscuro, anchura mínima); `h5-app.md` y `docs/marca.md` al día. Revisadas, 9 hallazgos arreglados, 1 leve a `records/pending.md`; check completo y CI en verde.
-3. 2026-12-18 — **`CTR-3`, partes 1, 3 y 2a** (`9893009`, `dfe8bf9`, `dd27c4b`): `gvsd-client` lee el Canal `change` (fixtures de la CLI real); skills `gvsd-send` y `gvsd-inbox` con Cambios de contrato (test `NamedOrdersExistTest`); sello `(at, Repo)` por Consumidor en el Buzón y la Notificación del Vigía nombra el Canal. Revisadas, 5 hallazgos arreglados, 2 leves a `records/pending.md`; check completo en verde.
-4. 2026-12-17 — **`CTR-2`, partes 1 y 2a** (`3d0fb0d`, `f665234`): núcleo, esquemas, Buzón, lectura y permisos del Cambio de contrato; revisadas, con el check completo y el CI en verde.
-5. 2026-12-16 — **Flujo 0.11.0** (P4, PR #32, [`retro`](records/retro-2026-12-16-flujo-0.11.0.md)): copia directa, sin ediciones locales que fusionar; `AGENTS.md` y `CLAUDE.md` solo cambian de marca.
+1. 2026-12-21 — 2026-12-21: tools/cargo.sh vuelve a encontrar la box gvade-build (SIGPIPE con pipefail).
+2. 2026-12-21 — CTR-4, PRO-1, CON-1 y PRO-2 en `version/0.7.0` (PR #37, `a8f5d89`, CI verde, versión 0.7.0, retro aplicada, `LEV-4` abierta); `APP-4` hecha: monograma en menú, ventana, `.exe` y paquetes, y carpeta de la AppImage.
+3. 2026-12-19 — **`CTR-3` aceptada** (`d7c810a`, `dbe307a`): en la app, Conforme y Objetar (con motivo obligatorio y cambio de respuesta hasta publicar), Acuse del Canal y Detalle de un Cambio con contrato, borrador y Consumidores (1 y 20, claro y oscuro, anchura mínima); `h5-app.md` y `docs/marca.md` al día. Revisadas, 9 hallazgos arreglados, 1 leve a `records/pending.md`; check completo y CI en verde.
+4. 2026-12-18 — **`CTR-3`, partes 1, 3 y 2a** (`9893009`, `dfe8bf9`, `dd27c4b`): `gvsd-client` lee el Canal `change` (fixtures de la CLI real); skills `gvsd-send` y `gvsd-inbox` con Cambios de contrato (test `NamedOrdersExistTest`); sello `(at, Repo)` por Consumidor en el Buzón y la Notificación del Vigía nombra el Canal. Revisadas, 5 hallazgos arreglados, 2 leves a `records/pending.md`; check completo en verde.
+5. 2026-12-17 — **`CTR-2`, partes 1 y 2a** (`3d0fb0d`, `f665234`): núcleo, esquemas, Buzón, lectura y permisos del Cambio de contrato; revisadas, con el check completo y el CI en verde.
 
 ## Pendiente
 

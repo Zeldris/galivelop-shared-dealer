@@ -21,12 +21,14 @@ Cumplir la Petición `P-91m9e7` (de `galivelop-social-manage`, aceptada el 2026-
 
 ## Files
 
-`app/crates/gvsd-app/`, `app/crates/gvsd-setup/`, `app/Cargo.lock`, `docs/build.md`, `docs/marca.md`, `docs/records/pending.md`, `.github/workflows/release.yml`, `tests/test_assets.py`, `README.md`, `docs/tasks/APP-4.md`
+`app/crates/gvsd-app/`, `app/crates/gvsd-setup/`, `app/Cargo.lock`, `docs/build.md`, `docs/marca.md`, `docs/records/pending.md`, `.github/workflows/release.yml`, `tests/test_assets.py`, `README.md`, `docs/tasks/APP-4.md`, `tools/cargo.sh`, `tests/test_cargo_wrapper.py`
 
 ## Change log
 
 - 2026-12-21: creada al aceptar `P-91m9e7`. La persona añade: AppImage, `.deb` y `.exe`/instalador con el logo o monograma, según `marca.md`.
 - 2026-12-21: hecha. «Añadir al menú» copia el monograma e `Icon=` lo nombra; la ventana lleva icono y `app_id`; `build.rs` (`winresource`, solo Windows) mete `icono.ico` en el `.exe`; regla en `docs/marca.md`; carpeta documentada; humo de `release.yml`. Lo de Windows y lo que hay que ver en la Deck, en `docs/records/pending.md`.
+
+- 2026-12-21: `tools/cargo.sh` no encontraba la box (`distrobox list | grep -q` moría por SIGPIPE con `pipefail`); arreglado, con `tests/test_cargo_wrapper.py` (rojo sin el arreglo).
 
 ## Verification
 

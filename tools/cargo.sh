@@ -30,7 +30,13 @@ if command -v cargo >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
     run cargo "$@"
 fi
 
-if command -v distrobox >/dev/null 2>&1 && distrobox list 2>/dev/null | grep -qE '\|[[:space:]]*gvade-build[[:space:]]*\|'; then
+# The list is read whole first: piped to `grep -q`, distrobox dies of SIGPIPE and pipefail says there is no box.
+boxes=
+if command -v distrobox >/dev/null 2>&1; then
+    boxes=$(distrobox list 2>/dev/null) || true
+fi
+
+if grep -qE '\|[[:space:]]*gvade-build[[:space:]]*\|' <<<"$boxes"; then
     quoted=${*:+$(printf '%q ' "$@")}
     # The box does not inherit TMPDIR from here.
     tmp=${own_tmp:+"export TMPDIR=$(printf '%q' "$own_tmp") && "}
