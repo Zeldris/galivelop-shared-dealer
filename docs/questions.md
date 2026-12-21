@@ -1138,7 +1138,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-127
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-21
 - Question: Petición P-91m9e7 (de galivelop-social-manage): los AppImage de todas las apps en ~/Desktop/galivelop-apps/, con el logo o monograma como icono. ¿a) la acepto, b) la rechazo?
 - Recommendation: a) Aceptar: tarea corta, anotar la regla de ~/Desktop/galivelop-apps/ en la documentación del instalador y comprobar que el AppImage lleva el monograma GVSD
+- Answer: a
+- Answered: 2026-12-21
