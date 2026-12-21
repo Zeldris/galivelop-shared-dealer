@@ -528,11 +528,23 @@ impl Prepare for System {
     }
 
     fn add_to_menu(&self) -> Result<PathBuf, String> {
-        match gvsd_setup::write_desktop_entry(&env, None) {
-            Ok(Some(file)) => Ok(file),
-            Ok(None) => Err(strings::NOT_APPIMAGE.into()),
-            Err(error) => Err(error.to_string()),
-        }
+        add_to_menu(&env)
+    }
+}
+
+/// The monogram of the menu entry (docs/marca.md, R2).
+const MENU_ICON: &[u8] = include_bytes!("../assets/icono-256.png");
+
+/// «Añadir al menú» over `env`: copies the monogram to a stable path and writes the `.desktop` file that names it.
+pub fn add_to_menu(env: &dyn Fn(&str) -> Option<String>) -> Result<PathBuf, String> {
+    let Some(icon) = gvsd_setup::icon_file(env) else {
+        return Err(strings::NOT_APPIMAGE.into());
+    };
+    gvsd_setup::write_atomic(&icon, MENU_ICON, false).map_err(|error| error.to_string())?;
+    match gvsd_setup::write_desktop_entry(env, Some(&icon)) {
+        Ok(Some(file)) => Ok(file),
+        Ok(None) => Err(strings::NOT_APPIMAGE.into()),
+        Err(error) => Err(error.to_string()),
     }
 }
 

@@ -126,6 +126,22 @@ La ventana de `gvsd-app` y el README. Los colores viven en un solo sitio, `app/c
 origen de cada uno en un comentario; dos tests comprueban los contrastes de cada tema y otro rechaza colores escritos
 fuera de ese archivo.
 
+## Paquetes e instalador
+
+Regla propia: **todo paquete lleva el monograma GVSD** (R2) como icono de archivo, de menú, de ventana y del
+instalador. Un formato o un instalador nuevo no se publica sin él.
+
+| Dónde | De dónde sale |
+|---|---|
+| AppImage, el archivo | `.DirIcon` dentro de la imagen (`icons` de `[package.metadata.packager]`); el gestor de archivos solo lo pinta si tiene un miniaturizador de AppImage (AppImageLauncher, appimaged…) |
+| AppImage, el menú | «Añadir al menú» copia `icono-256.png` a `~/.local/share/icons/hicolor/256x256/apps/gvsd-app.png` y la entrada lo nombra en `Icon=` |
+| `.deb`, el menú | `Icon=gvsd-app` y los PNG en hicolor (`cargo-packager`) |
+| Ventana | `icono-256.png` en el binario; en Wayland, el de la entrada `gvsd-app.desktop` (el `app_id` de la ventana), así que la AppImage lo muestra tras «Añadir al menú» |
+| `gvsd-app.exe` y menú Inicio | `icono.ico`, que `build.rs` mete en el ejecutable |
+| Instalador NSIS | `installer-icon` (R2), `header-image` (R4) y `sidebar-image` (R5) |
+
+`release.yml` comprueba el icono en la AppImage, el `.deb` y el `.exe`; `tests/test_assets.py`, los archivos.
+
 ## Recursos para los generadores
 
 Lo que la app necesita y no se dibuja a mano: se pasa al generador de imágenes (Galivelop IG); R1 lo hace el Portal. Voces: ninguna por ahora (ni la app ni el instalador suenan). Pedidos por `gvsd` el 2026-12-08: R1 al Portal (**P-2nwger**); R2 a R5 a Galivelop IG (**P-f74xyc**), que espera a R1.
@@ -140,7 +156,7 @@ IG (`image-generator`) y las voces a Galivelop VG (`voice-generator`), como Peti
 | # | Recurso | Medidas y forma | Dónde va | Estado |
 |---|---|---|---|---|
 | R1 | **Monograma GVSD** con el acento `#4391d7` | SVG 128×128, la forma de §J del Portal; lo redibuja `scripts/monogramas.py` del Portal cambiando el acento | Portal: `public/marca/monogramas/galivelop-shared-dealer.svg`; aquí, copia en `docs/marca/gvsd.svg` | entregado |
-| R2 | **Icono de la app** | desde R1, fondo transparente fuera del cuadrado: PNG 32, 64, 128, 256 y 512 px y un `.ico` con 16, 24, 32, 48, 64 y 256 px (los pequeños, redibujados para que se lean, no solo reducidos) | `app/crates/gvsd-app/assets/icono-<lado>.png` e `icono.ico`; ventana, lanzador de la Deck y menú (AppImage, `.deb`), `.exe`, instalador y menú Inicio (NSIS) | entregado: en los paquetes (AppImage, `.deb`) y el instalador NSIS; la ventana y el `.exe`, aún sin icono |
+| R2 | **Icono de la app** | desde R1, fondo transparente fuera del cuadrado: PNG 32, 64, 128, 256 y 512 px y un `.ico` con 16, 24, 32, 48, 64 y 256 px (los pequeños, redibujados para que se lean, no solo reducidos) | `app/crates/gvsd-app/assets/icono-<lado>.png` e `icono.ico`; ventana, lanzador de la Deck y menú (AppImage, `.deb`), `.exe`, instalador y menú Inicio (NSIS) | entregado y puesto (APP-4): paquetes, menú, ventana, `.exe` e instalador (§Paquetes e instalador); lo de Windows, sin ver en máquina |
 | R3 | **Arte de Steam** (si se añade como juego no Steam) | cápsula 600×900, cabecera 460×215, fondo 1920×620; grabado de la familia con el acento | `docs/marca/steam/` | entregado: cápsula, cabecera y fondo, más `r3-cabecera-q2013.png` (el grabado de partida) |
 | R4 | **Cabecera del instalador** (NSIS, páginas interiores) | BMP 24 bits 150×57, fondo blanco (la cabecera de NSIS lo es); R1 a la derecha, sin texto | `app/crates/gvsd-app/assets/instalador-cabecera.bmp` (`header-image` de `[package.metadata.packager.nsis]`) | entregado |
 | R5 | **Lateral del instalador** (NSIS, páginas de bienvenida y final) | BMP 24 bits 164×314, fondo `--fondo` `#0d171e` (§Temas) con R1 arriba y el grabado de la familia, sin texto (NSIS escribe al lado) | `app/crates/gvsd-app/assets/instalador-lateral.bmp` (`sidebar-image`) | entregado |

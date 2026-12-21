@@ -13,11 +13,11 @@ Cumplir la Petición `P-91m9e7` (de `galivelop-social-manage`, aceptada el 2026-
 
 ## Acceptance
 
-- [ ] La entrada de menú lleva `Icon=` y el archivo existe (test que falla sin el arreglo).
-- [ ] La ventana y el `.exe` tienen icono.
-- [ ] `docs/marca.md` recoge la regla y el estado real.
-- [ ] La regla de la carpeta está documentada.
-- [ ] Check completo en verde.
+- [x] La entrada de menú lleva `Icon=` y el archivo existe (test que falla sin el arreglo).
+- [x] La ventana y el `.exe` tienen icono.
+- [x] `docs/marca.md` recoge la regla y el estado real.
+- [x] La regla de la carpeta está documentada.
+- [x] Check completo en verde.
 
 ## Files
 
@@ -26,9 +26,12 @@ Cumplir la Petición `P-91m9e7` (de `galivelop-social-manage`, aceptada el 2026-
 ## Change log
 
 - 2026-12-21: creada al aceptar `P-91m9e7`. La persona añade: AppImage, `.deb` y `.exe`/instalador con el logo o monograma, según `marca.md`.
+- 2026-12-21: hecha. «Añadir al menú» copia el monograma e `Icon=` lo nombra; la ventana lleva icono y `app_id`; `build.rs` (`winresource`, solo Windows) mete `icono.ico` en el `.exe`; regla en `docs/marca.md`; carpeta documentada; humo de `release.yml`. Lo de Windows y lo que hay que ver en la Deck, en `docs/records/pending.md`.
 
 ## Verification
 
-—
+- `tests/test_assets.py` y `app/crates/gvsd-app/tests/icon.rs`, en rojo sin el arreglo (`red-without-fix.sh`).
+- Check completo de `AGENTS.md` en verde en la Deck (cargo en la box `gvade-build`).
+- Sin ver: Windows, el CI de `release.yml` y los iconos en pantalla.
 
 Preguntas abiertas: van a [docs/questions.md](../questions.md), no aquí.

@@ -4,6 +4,8 @@ Lo que queda abierto; la bitácora solo apunta aquí. Se añade y se quita en es
 
 ## Pendiente
 
+- APP-4 (Windows, la persona, en un PC con Windows): ver el monograma en `gvsd-app.exe`, la ventana, la barra de tareas, el menú Inicio y el instalador NSIS. Aquí no se puede compilar ni probar; el CI de `release.yml` solo comprueba que el `.exe` lleva un icono.
+- APP-4 (la persona, en la Deck, con la AppImage de la versión siguiente): tras «Añadir al menú», el monograma en el menú y en la ventana y la barra de tareas; y si Dolphin lo pinta en el archivo (necesita un miniaturizador de AppImage).
 - H3 B1 (leve): `home.derive_remote` rechaza un `origin` URL sin owner pero no el scp equivalente (`git@host:project.git` da `git@host:gvsd-data.git`).
 - H3 B2+B3 (leve): `deliver --file` ignora el fallo de `git remote set-head origin --auto` (acaba en `not_pushed` aunque el archivo esté subido), no refresca un `origin/HEAD` viejo (rama por defecto renombrada) y `cat-file -e` acepta un directorio; resolver la rama con `ls-remote --symref origin HEAD` y exigir `blob`.
 - H3 B2+B3 (leve): `versions.expected_repos` solo filtra por alta las Esperas nuevas, no las ya escritas: una Espera sobre un Repo sin alta lanza `ls-remote` (hasta 10 s y aviso) en cada escritura.
