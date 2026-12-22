@@ -4,8 +4,8 @@
 //! Everything it keeps lives in the folder of the app (`dirs::config_dir()/gvsd-app/`, next to `state.json`):
 //! - `vigia.json`, its settings (`{"enabled": bool, "minutes": n}`), written by Ajustes; see [`minutes`].
 //! - `vigia-notified.json`, what was already notified ([`Notified`]), written atomically after each round.
-//! - `vigia.log`, its log: errors, Notificaciones, start and stop; a line is appended (so two Vigías lose none) and
-//!   the file is cut to its last [`LOG_LINES`] when it grows past [`LOG_CUT_BYTES`].
+//! - `vigia.log`, its log: errors, Notificaciones, start and stop; a line is appended and the file is cut to its
+//!   last lines when it grows past [`LOG_CUT_BYTES`] (see [`last_lines`]).
 //! - `vigia.lock` and `vigia.owner`, the single-instance lock (see [`acquire`]).
 use std::cell::RefCell;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -40,8 +40,10 @@ pub const MIN_MINUTES: u32 = 1;
 pub const MAX_MINUTES: u32 = 60;
 /// How many lines the log keeps.
 pub const LOG_LINES: usize = 1000;
-/// The size of the log from which it is cut to its last [`LOG_LINES`].
+/// The size of the log from which it is cut (see [`last_lines`]).
 pub const LOG_CUT_BYTES: u64 = 256 * 1024;
+/// The most the log weighs right after a cut: below [`LOG_CUT_BYTES`], so long lines do not rewrite it every time.
+const LOG_KEPT_BYTES: usize = LOG_CUT_BYTES as usize * 3 / 4;
 /// How many times a file is written (the `rename` of Windows fails while an antivirus or the indexer has the file)
 /// and the pause between tries.
 #[cfg(windows)]
@@ -127,9 +129,9 @@ impl VigiaDir {
         write_atomic(&self.path(NOTIFIED_FILE), text.as_bytes()).map_err(|error| error.to_string())
     }
 
-    /// Adds a line with the time to the log (appended: another Vigía writing at the same time loses nothing) and,
-    /// past [`LOG_CUT_BYTES`], keeps its last [`LOG_LINES`]. A log that cannot be written goes to stderr: nothing
-    /// else stops for it.
+    /// Appends a line with the time to the log and, past [`LOG_CUT_BYTES`], cuts it to [`last_lines`]. The cut
+    /// rewrites the file without a lock: a line another Vigía appends between the read and the write is lost. A log
+    /// that cannot be written goes to stderr: nothing else stops for it.
     pub fn log(&self, text: &str) {
         use std::io::Write;
         let path = self.path(LOG_FILE);
@@ -149,11 +151,28 @@ impl VigiaDir {
     }
 }
 
-/// The last [`LOG_LINES`] of `text`.
+/// The last lines of `text`: at most [`LOG_LINES`], and no more than fit in [`LOG_KEPT_BYTES`]. The last one always
+/// stays, cut if it does not fit by itself.
 pub fn last_lines(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(LOG_LINES);
-    lines[start..].join("\n") + "\n"
+    let mut bytes = 0;
+    let kept = lines
+        .iter()
+        .rev()
+        .take(LOG_LINES)
+        .enumerate()
+        .take_while(|(at, line)| {
+            bytes += line.len() + 1;
+            *at == 0 || bytes <= LOG_KEPT_BYTES
+        })
+        .count();
+    let mut out = lines[lines.len() - kept..].join("\n");
+    let mut end = out.len().min(LOG_KEPT_BYTES - 1);
+    while !out.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.truncate(end);
+    out + "\n"
 }
 
 /// `old` with `line` at the end, without its first lines past [`LOG_LINES`].
@@ -550,20 +569,20 @@ pub struct Env<'a> {
 /// Passes to `log` the errors of the check of the version once while they are the same: without `git` in the PATH
 /// every round would write the same line.
 #[derive(Default)]
-struct OnceLogged(Option<String>);
+struct OnceLogged(Vec<String>);
 
 impl OnceLogged {
-    /// Runs `check` with a log that skips the error it already gave in the previous round; a round without error
+    /// Runs `check` with a log that skips the errors it already gave in the previous round; a round without one
     /// forgets it.
     fn round(&mut self, log: &mut dyn FnMut(&str), check: impl FnOnce(&mut dyn FnMut(&str))) {
-        let mut last = None;
+        let mut now = Vec::new();
         check(&mut |text| {
-            if self.0.as_deref() != Some(text) {
+            if !self.0.iter().any(|before| before == text) {
                 log(text);
             }
-            last = Some(text.to_string());
+            now.push(text.to_string());
         });
-        self.0 = last;
+        self.0 = now;
     }
 }
 
@@ -1096,6 +1115,70 @@ else:
         assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/gart"]);
     }
 
+    /// The `gvsd` of this checkout, run with a data folder, a git identity and a data repo of its own.
+    #[cfg(unix)]
+    fn real_gvsd(temp: &Path) -> Launcher {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        gvsd_setup::python_launcher(Path::new("python3"), &checkout)
+            .with_env("GVSD_HOME", temp.join("home"))
+            .with_env("GVSD_DATA", temp.join("data.git"))
+            .with_env("GIT_CONFIG_GLOBAL", temp.join("gitconfig"))
+            .with_env("GIT_CONFIG_NOSYSTEM", "1")
+    }
+
+    /// Runs one command of that `gvsd`, or `git`, and requires it to end well.
+    #[cfg(unix)]
+    fn setup_command(launcher: &Launcher, program: &Path, args: &[&str]) {
+        let mut command = std::process::Command::new(program);
+        command.args(args);
+        command.envs(launcher.env().iter().map(|(name, value)| (name, value)));
+        let output = command.output().expect("it runs");
+        assert!(
+            output.status.success(),
+            "{args:?}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_round_reads_the_real_gvsd_over_a_temporary_data_repo() {
+        let temp = TempDir::new("real-gvsd");
+        let root = &temp.0.dir;
+        fs::write(
+            root.join("gitconfig"),
+            "[user]\n\tname = t\n\temail = t@example.com\n",
+        )
+        .expect("gitconfig");
+        let launcher = real_gvsd(root);
+        let data = root.join("data.git");
+        let data = data.to_str().expect("utf-8");
+        setup_command(
+            &launcher,
+            Path::new("git"),
+            &["init", "-q", "--bare", "-b", "main", data],
+        );
+        for args in [
+            &["init", "--create", "--data", data][..],
+            &["repo", "add", "acme/a"],
+            &["repo", "add", "acme/b"],
+            &[
+                "send", "b", "--repo", "a", "--type", "consulta", "--title", "hola",
+            ],
+        ] {
+            let args: Vec<&str> = ["-m", "gvsd"].iter().chain(args).copied().collect();
+            setup_command(&launcher, Path::new("python3"), &args);
+        }
+        let source = Relaunching::new(move || real_gvsd(&temp.0.dir));
+        let notifier = FakeNotifier::default();
+        let (after, log) = logged_round(&source, &notifier, &Notified::default());
+        assert!(log.is_empty(), "{log:?}");
+        assert_eq!(notifier.shown.borrow().len(), 1);
+        assert!(notifier.shown.borrow()[0].body.contains("hola"));
+        assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/b"]);
+    }
+
     /// A client that answers with a Repo of its name, or cannot start, or fails as `gvsd`.
     struct FakeCalls {
         name: &'static str,
@@ -1287,13 +1370,19 @@ else:
         let new = acquire(&temp.0, "new 2", &mut |duration| {
             assert_eq!(duration, TICK);
             ticks += 1;
-            let held = old.borrow_mut().take().expect("asked once");
-            assert!(held.replaced());
-            drop(held);
+            assert!(ticks < 500, "the lock was not released");
+            match old.borrow_mut().take() {
+                Some(held) => {
+                    assert!(held.replaced());
+                    drop(held);
+                }
+                // A process another test is starting holds a copy of the file until its `exec`.
+                None => std::thread::sleep(Duration::from_millis(10)),
+            }
         })
         .expect("io")
         .expect("the lock");
-        assert_eq!(ticks, 1);
+        assert!(ticks >= 1);
         assert!(!new.replaced());
         // A third one that is overtaken while it waits gives up without the lock.
         let overtaken = acquire(&temp.0, "third 3", &mut |_| {
@@ -1643,8 +1732,8 @@ else:
     fn a_log_past_its_size_is_cut_to_its_last_lines() {
         let temp = TempDir::new("cut");
         let dir = &temp.0;
-        let long = "x".repeat(1000);
-        let old: String = (0..LOG_LINES + 400)
+        let long = "x".repeat(150);
+        let old: String = (0..LOG_LINES + 1000)
             .map(|n| format!("{n} {long}\n"))
             .collect();
         assert!(old.len() as u64 > LOG_CUT_BYTES);
@@ -1653,7 +1742,44 @@ else:
         let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
         assert_eq!(log.lines().count(), LOG_LINES);
         assert!(log.lines().last().is_some_and(|l| l.ends_with("last")));
-        assert!(log.starts_with("401 "), "{}", &log[..10]);
+        assert!(log.starts_with("1001 "), "{}", &log[..10]);
+    }
+
+    #[test]
+    fn long_lines_are_cut_below_the_size_so_the_next_line_is_only_appended() {
+        let temp = TempDir::new("cut-long");
+        let dir = &temp.0;
+        let long = "x".repeat(1000);
+        let old: String = (0..LOG_LINES).map(|n| format!("{n} {long}\n")).collect();
+        fs::write(dir.path(LOG_FILE), old).expect("log");
+        dir.log("first");
+        let cut = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
+        assert!(cut.len() <= LOG_KEPT_BYTES, "{}", cut.len());
+        assert!(cut.lines().last().is_some_and(|l| l.ends_with("first")));
+        dir.log("second");
+        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
+        assert!(log.starts_with(&cut), "the second line rewrote the log");
+    }
+
+    #[test]
+    fn a_last_line_longer_than_the_cut_stays_cut() {
+        let cut = last_lines(&format!("old\n12 {}\n", "ñ".repeat(LOG_KEPT_BYTES)));
+        assert!(cut.starts_with("12 ñ") && cut.ends_with("ñ\n"));
+        assert!(cut.len() <= LOG_KEPT_BYTES, "{}", cut.len());
+        assert!(cut.len() > LOG_KEPT_BYTES - 3, "{}", cut.len());
+    }
+
+    #[test]
+    fn every_error_of_the_previous_round_is_logged_once() {
+        let mut once = OnceLogged::default();
+        let mut lines = Vec::new();
+        for _ in 0..2 {
+            once.round(&mut |text| lines.push(text.to_string()), |log| {
+                log("a");
+                log("b");
+            });
+        }
+        assert_eq!(lines, ["a", "b"]);
     }
 
     #[test]

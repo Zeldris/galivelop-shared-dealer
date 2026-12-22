@@ -161,8 +161,15 @@ fn registered() -> bool {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        dirs::config_dir().is_some_and(|c| autostart_dir(&c).join(DESKTOP_FILE).exists())
+        dirs::config_dir().is_some_and(|c| registered_xdg(std::env::consts::OS, &c))
     }
+}
+
+/// Whether the XDG entry is registered under `config`: never where `os` does not use it, so a file left there by
+/// the v0.3 does not keep the Vigía from starting.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn registered_xdg(os: &str, config: &Path) -> bool {
+    uses_xdg(os) && autostart_dir(config).join(DESKTOP_FILE).exists()
 }
 
 /// Starts `gvsd-app --vigia` apart from this process (its lock keeps it from running twice).
@@ -350,6 +357,16 @@ mod tests {
         assert!(file.exists());
         sync_xdg(false, dev, "linux", &config).unwrap();
         assert!(!file.exists(), "turning it off always removes it");
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
+    #[test]
+    fn an_old_desktop_entry_does_not_count_outside_linux() {
+        let config = temp("registered");
+        assert!(!registered_xdg("linux", &config));
+        apply_desktop(&autostart_dir(&config), Some(Path::new("/x/app"))).unwrap();
+        assert!(registered_xdg("linux", &config));
+        assert!(!registered_xdg("macos", &config), "the file of the v0.3");
         let _ = std::fs::remove_dir_all(&config);
     }
 
