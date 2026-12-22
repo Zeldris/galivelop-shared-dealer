@@ -1,7 +1,12 @@
 import contextlib
+import os
+import signal
+import socket
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -28,14 +33,13 @@ def hanging(word):
     class Hung:
         pid, returncode, stdout, stderr = 0, None, None, None
 
-        def __init__(self):
-            self.calls = 0
+        killed = False
 
         def communicate(self, timeout=None):
-            self.calls += 1
-            if self.calls == 1:
-                raise subprocess.TimeoutExpired("git", timeout)
-            return "", ""
+            if self.killed:
+                return "", ""
+            time.sleep(0.01)  # quien espera en trozos vuelve a llamar hasta su tiempo límite
+            raise subprocess.TimeoutExpired("git", timeout)
 
         def kill(self):
             pass
@@ -44,7 +48,10 @@ def hanging(word):
         launched.append(list(args))
         return Hung() if word in args and not any(a.startswith('--git-dir') for a in args) else real(args, *positional, **options)
 
-    with mock.patch("gvsd.git.subprocess.Popen", popen), mock.patch("gvsd.git._kill_group"):
+    def kill_group(process, platform):
+        process.killed = True
+
+    with mock.patch("gvsd.git.subprocess.Popen", popen), mock.patch("gvsd.git._kill_group", kill_group):
         yield launched
 
 
@@ -254,10 +261,97 @@ class PublishedTest(TagsTestCase):
         repos, shot, remotes = self.awaited(3)
         remotes = {repo: self.tagged(f"{repo.split('/')[1]}.git", "v0.4") for repo in repos}
         with hanging(remotes[repos[1]]):
-            found = self.published(remotes)(shot)
+            found = self.published(remotes, timeout=2)(shot)
         self.assertEqual(found, {repos[0]: ["0.4"], repos[1]: [], repos[2]: ["0.4"]})
         self.assertEqual(len(self.warnings), 1)
-        self.assertIn(f"cannot read the tags of {repos[1]}: timed out after 10 s", self.warnings[0])
+        self.assertIn(f"cannot read the tags of {repos[1]}: timed out after 2 s", self.warnings[0])
+
+
+@unittest.skipIf(sys.platform == "win32", "SIGINT a otro proceso y los grupos de procesos son de POSIX")
+class InterruptTest(base.DataRepoTestCase):
+    """Un `SIGINT` de verdad a un proceso que lee etiquetas de remotos que aceptan la conexión y nunca contestan."""
+
+    GRACE = 7  # lo que espera el cliente antes de `SIGKILL` (`INTERRUPT_GRACE`, `launcher.rs`)
+    CHILD = """
+import subprocess, sys
+from gvsd import versions
+url, count = sys.argv[1], int(sys.argv[2])
+real = subprocess.Popen
+def popen(*args, **options):
+    process = real(*args, **options)
+    sys.stdout.write(f"{process.pid}\\n")  # de una vez: escriben varios hilos
+    sys.stdout.flush()
+    return process
+subprocess.Popen = popen
+repos = [f"acme/r{index}" for index in range(count)]
+versions.expected_repos = lambda snapshot, waits=(): repos
+versions.published(None, print, remote_of=lambda repo: f"{url}/{repo}", timeout=30)(None)
+"""
+
+    def until(self, condition, what, seconds=20):
+        deadline = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, what)
+            time.sleep(0.02)
+
+    @staticmethod
+    def alive(group):
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    def interrupted(self, count, running):
+        """Interrumpe la lectura de `count` Repos con `running` git colgados: (código, última línea de error)."""
+        server = socket.create_server(("127.0.0.1", 0), backlog=64)
+        self.addCleanup(server.close)
+        server.setblocking(False)
+        connections = []
+        self.addCleanup(lambda: [connection.close() for connection in connections])
+
+        def connected():
+            with contextlib.suppress(BlockingIOError):
+                connections.append(server.accept()[0])
+            return len(connections) >= running
+        folder = Path(tempfile.mkdtemp(dir=self.root))
+        out, err = folder / "out", folder / "err"
+        env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")}
+        with out.open("w") as stdout, err.open("w") as stderr:
+            child = subprocess.Popen(
+                [sys.executable, "-B", "-c", self.CHILD, f"http://127.0.0.1:{server.getsockname()[1]}", str(count)],
+                cwd=Path(__file__).resolve().parent.parent, env=env, stdin=subprocess.DEVNULL, stdout=stdout,
+                stderr=stderr, start_new_session=True)
+
+        def groups():
+            return [int(line) for line in out.read_text().split()]
+
+        def clean():
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            for group in groups():
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(group, signal.SIGKILL)
+        self.addCleanup(clean)
+        self.until(lambda: connected() and len(groups()) == running, "the git processes did not start")
+        self.assertTrue(all(map(self.alive, groups())))
+        child.send_signal(signal.SIGINT)
+        try:
+            child.wait(self.GRACE - 2)
+        except subprocess.TimeoutExpired:
+            self.fail("still running after the interrupt")
+        self.assertEqual(len(groups()), running)  # ninguno se lanzó después
+        self.until(lambda: not any(map(self.alive, groups())), "a git was left alive", seconds=3)
+        return child.returncode, err.read_text().splitlines()[-1]
+
+    def test_an_interrupt_with_two_hung_remotes_ends_like_with_one_and_leaves_no_git(self):
+        one = self.interrupted(1, 1)
+        self.assertEqual(one[1], "KeyboardInterrupt")
+        self.assertEqual(self.interrupted(2, 2), one)
+
+    def test_an_interrupt_cancels_the_reads_that_wait_for_a_thread(self):
+        self.interrupted(versions.MAX_PARALLEL + 3, versions.MAX_PARALLEL)
 
 
 if __name__ == "__main__":

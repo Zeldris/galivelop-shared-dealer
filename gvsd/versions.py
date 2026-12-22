@@ -8,7 +8,8 @@ Anuncios las cuenta siempre el núcleo.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gvsd import context, core, git, home as homes, ops
@@ -95,8 +96,19 @@ def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bo
     def read_all(repos: Sequence[str]) -> List[Tuple[List[str], Optional[str]]]:
         if len(repos) < 2:  # en este hilo: un Ctrl-C mata su git al momento
             return [read(repo) for repo in repos]
-        with ThreadPoolExecutor(max_workers=min(len(repos), MAX_PARALLEL)) as pool:
-            return list(pool.map(read, repos))
+        cancel = threading.Event()
+        with ThreadPoolExecutor(min(len(repos), MAX_PARALLEL), initializer=git.cancel_with,
+                                initargs=(cancel,)) as pool:
+            try:
+                futures = [pool.submit(read, repo) for repo in repos]
+                for future in futures:
+                    while not future.done():
+                        wait([future], timeout=git.SLICE)  # en trozos: en Windows, si no, un Ctrl-C no la corta
+                return [future.result() for future in futures]
+            except BaseException:  # un Ctrl-C solo llega a este hilo, y salir del `with` espera a los demás
+                cancel.set()
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
 
     def versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
         if not refresh:

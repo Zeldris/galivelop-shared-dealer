@@ -35,6 +35,42 @@ class GitTestCase(unittest.TestCase):
         git.run("init", "-q", cwd=self.repo)
 
 
+class CancelTest(GitTestCase):
+    def in_a_thread(self, cancel, popen):
+        """`git.run` en un hilo con `cancel_with(cancel)` y este `Popen`: el error que dio."""
+        caught = []
+
+        def work():
+            git.cancel_with(cancel)
+            try:
+                git.run("hang", cwd=self.repo, timeout=30, config=("alias.hang=!sleep 60",))
+            except GvsdError as exc:
+                caught.append(exc)
+        with mock.patch("gvsd.git.subprocess.Popen", popen):
+            thread = threading.Thread(target=work)
+            thread.start()
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual([exc.timed_out for exc in caught], [False])
+        return caught[0].message
+
+    def test_a_git_that_was_starting_when_cancelled_is_killed(self):
+        cancel, started, real = threading.Event(), [], subprocess.Popen
+
+        def popen(*args, **options):
+            started.append(real(*args, **options))
+            cancel.set()  # la carrera: el aviso llega con el git ya lanzado y sin nadie esperándolo
+            return started[-1]
+        self.assertIn("cancelled", self.in_a_thread(cancel, popen))
+        self.assertEqual([process.returncode for process in started], [-signal.SIGKILL])
+
+    def test_no_git_starts_once_cancelled(self):
+        cancel, popen = threading.Event(), mock.Mock()
+        cancel.set()
+        self.assertIn("cancelled", self.in_a_thread(cancel, popen))
+        popen.assert_not_called()
+
+
 class RunTest(GitTestCase):
     def test_output(self):
         result = git.run("rev-parse", "--show-toplevel", cwd=self.repo)
