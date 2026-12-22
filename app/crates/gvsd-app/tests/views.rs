@@ -1208,9 +1208,18 @@ fn opening_another_message_or_another_action_cancels_the_second_click() {
 #[test]
 fn a_double_tap_does_not_confirm() {
     let origin = "acme/galivelop-grun";
-    let (_place, fake, mut runner) = detail_as("sure-double", "delivered", origin, Vec::new());
-    click(&mut runner, strings::ACT_CLOSE);
-    click(&mut runner, strings::CONFIRM);
+    // On a loaded machine the two clicks may take longer than the delay, and then the second one rightly confirms:
+    // only a pair known to be quicker is a double tap.
+    let (_place, fake, mut runner) = (0..20)
+        .find_map(|attempt| {
+            let name = format!("sure-double-{attempt}");
+            let (place, fake, mut runner) = detail_as(&name, "delivered", origin, Vec::new());
+            let start = Instant::now();
+            click(&mut runner, strings::ACT_CLOSE);
+            click(&mut runner, strings::CONFIRM);
+            (start.elapsed() < CONFIRM_DELAY).then_some((place, fake, runner))
+        })
+        .expect("two clicks quicker than the delay");
     runner.poll(Duration::from_millis(5), Duration::from_millis(100));
     assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
     assert!(shows(&runner, strings::CONFIRM), "still pending");

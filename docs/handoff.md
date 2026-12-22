@@ -21,6 +21,8 @@
   se cortó: repetir `merge-branch.sh` sin `--defer-check`.
 - **Revisión de cierre hecha** (`dbaa241...000d2b1`): sin nada grave ni medio, tres leves cerrados; aceptación marcada salvo
   la medida en la Deck. El check completo salió verde en la fusión de los cinco trozos, antes de esos leves.
+- **Subida de `9f9d272` rechazada** por un test de la app que dependía de la carga de la máquina
+  (`a_double_tap_does_not_confirm`: los dos clics tardaron más que `CONFIRM_DELAY`); arreglado el test, no la app.
 - **Falta:** confirmar con `git ls-remote` la última subida (su `pre-push` corre el check completo) y leer su CI; subir
   `version/0.8.0`, que solo existe en local, y abrir el PR hacia ella, en inglés. Las subidas, con
   `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
