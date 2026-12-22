@@ -52,7 +52,9 @@ impl Fake {
         }
         let mut value = match (call, &self.show) {
             ("show", Some(show)) => show.clone(),
-            ("inbox", _) => self.inbox.clone().unwrap_or_else(|| fixture(name)),
+            ("inbox", _) if name == "inbox.json" => {
+                self.inbox.clone().unwrap_or_else(|| fixture(name))
+            }
             ("list", _) => self.list.clone().unwrap_or_else(|| fixture(name)),
             _ => fixture(name),
         };
@@ -70,6 +72,21 @@ impl Fake {
 impl Gvsd for Fake {
     fn repo_list(&self) -> Result<Repos, CallError> {
         self.answer("repos", "repo list".into(), "repos.json")
+    }
+    fn inboxes(&self) -> Result<gvsd_client::Inboxes, CallError> {
+        // `fail` with `inbox` refuses both ways of asking for the Buzón.
+        let mut all: gvsd_client::Inboxes =
+            self.answer("inbox", "inbox --all".into(), "inboxes.json")?;
+        // A test with its own Buzón gives it in place of the one of its Repo.
+        if let Some(value) = &self.inbox {
+            let own: Inbox = serde_json::from_value(value.clone()).expect("an inbox");
+            all.inboxes.retain(|inbox| inbox.repo != own.repo);
+            all.inboxes.push(own);
+        }
+        for inbox in &mut all.inboxes {
+            inbox.stale = self.stale;
+        }
+        Ok(all)
     }
     fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
         self.answer("inbox", format!("inbox {repo}"), "inbox.json")
@@ -248,7 +265,7 @@ fn choosing_a_repo_remembers_it_and_shows_its_inbox() {
         assert!(shows(&runner, text), "{text:?} missing");
     }
     assert!(
-        fake.calls().contains(&"inbox acme/gart".to_owned()),
+        fake.calls().contains(&"inbox --all".to_owned()),
         "{:?}",
         fake.calls()
     );
@@ -262,7 +279,7 @@ fn a_remembered_repo_opens_its_inbox() {
     let mut runner = start(fake.clone(), &place);
     wait_for(&mut runner, "Need a contract");
     assert!(shows(&runner, &strings::inbox_of("acme/gart")));
-    assert!(fake.calls().contains(&"inbox acme/gart".to_owned()));
+    assert!(fake.calls().contains(&"inbox --all".to_owned()));
 }
 
 #[test]
@@ -275,7 +292,7 @@ fn the_open_window_refreshes_the_inbox_when_it_gets_the_focus() {
     let inboxes = |fake: &Fake| {
         fake.calls()
             .iter()
-            .filter(|call| *call == "inbox acme/gart")
+            .filter(|call| *call == "inbox --all")
             .count()
     };
     assert_eq!(inboxes(&fake), 1);
@@ -722,8 +739,12 @@ fn detail_of(
     let place = Place::new(name);
     place.remember(repo);
     let body = show["body"].as_str().expect("a body").to_owned();
+    // Its Buzón, whatever the Repo, holds the message of the detail.
+    let mut inbox = fixture("inbox.json");
+    inbox["repo"] = Value::String(repo.into());
     let fake = Arc::new(Fake {
         show: Some(show),
+        inbox: Some(inbox),
         fail,
         ..Fake::default()
     });
@@ -981,15 +1002,15 @@ fn a_refused_action_shows_its_code_and_reason_and_reloads() {
     let inboxes = fake
         .calls()
         .iter()
-        .filter(|said| *said == "inbox acme/gart")
+        .filter(|said| *said == "inbox --all")
         .count();
     click(&mut runner, strings::BACK);
-    wait_call(&mut runner, &fake, "inbox acme/gart");
+    wait_call(&mut runner, &fake, "inbox --all");
     let started = Instant::now();
     while fake
         .calls()
         .iter()
-        .filter(|said| *said == "inbox acme/gart")
+        .filter(|said| *said == "inbox --all")
         .count()
         <= inboxes
     {
@@ -1000,6 +1021,48 @@ fn a_refused_action_shows_its_code_and_reason_and_reloads() {
         );
         runner.poll_n(Duration::from_millis(5), 1);
     }
+    wait_for(&mut runner, "Need a contract");
+}
+
+#[test]
+fn another_repo_shows_its_inbox_from_the_same_answer() {
+    let place = Place::new("switch");
+    place.remember("acme/gart");
+    let fake = Arc::new(Fake::default());
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    click(&mut runner, strings::TAB_REPOS);
+    wait_for(&mut runner, "acme/galivelop-grun");
+    click(&mut runner, &strings::choose_repo("acme/galivelop-grun"));
+    assert!(shows(&runner, &strings::inbox_of("acme/galivelop-grun")));
+    assert!(
+        !shows(&runner, "Need a contract"),
+        "the Buzón of grun is empty"
+    );
+    assert_eq!(count(&fake, "inbox --all"), 1, "{:?}", fake.calls());
+}
+
+#[test]
+fn after_an_action_the_inbox_is_asked_again() {
+    let (_place, fake, mut runner) = detail_as("acted", "open", "acme/gart", Vec::new());
+    assert_eq!(count(&fake, "inbox --all"), 1);
+    click(&mut runner, strings::ACT_ACK);
+    wait_count(&mut runner, &fake, &format!("show {ID}"), 2);
+    wait_for(&mut runner, "The fields of the contract.");
+    click(&mut runner, strings::BACK);
+    wait_count(&mut runner, &fake, "inbox --all", 2);
+    wait_for(&mut runner, "Need a contract");
+}
+
+#[test]
+fn a_repo_out_of_the_data_repo_is_asked_for_its_own_inbox() {
+    let place = Place::new("out-of-data");
+    place.remember("acme/other");
+    let fake = Arc::new(Fake::default());
+    let mut runner = start(fake.clone(), &place);
+    wait_for(&mut runner, "Need a contract");
+    assert_eq!(count(&fake, "inbox --all"), 1, "{:?}", fake.calls());
+    assert_eq!(count(&fake, "inbox acme/other"), 1, "{:?}", fake.calls());
 }
 
 #[test]
@@ -1145,9 +1208,18 @@ fn opening_another_message_or_another_action_cancels_the_second_click() {
 #[test]
 fn a_double_tap_does_not_confirm() {
     let origin = "acme/galivelop-grun";
-    let (_place, fake, mut runner) = detail_as("sure-double", "delivered", origin, Vec::new());
-    click(&mut runner, strings::ACT_CLOSE);
-    click(&mut runner, strings::CONFIRM);
+    // On a loaded machine the two clicks may take longer than the delay, and then the second one rightly confirms:
+    // only a pair known to be quicker is a double tap.
+    let (_place, fake, mut runner) = (0..20)
+        .find_map(|attempt| {
+            let name = format!("sure-double-{attempt}");
+            let (place, fake, mut runner) = detail_as(&name, "delivered", origin, Vec::new());
+            let start = Instant::now();
+            click(&mut runner, strings::ACT_CLOSE);
+            click(&mut runner, strings::CONFIRM);
+            (start.elapsed() < CONFIRM_DELAY).then_some((place, fake, runner))
+        })
+        .expect("two clicks quicker than the delay");
     runner.poll(Duration::from_millis(5), Duration::from_millis(100));
     assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
     assert!(shows(&runner, strings::CONFIRM), "still pending");
@@ -1991,6 +2063,9 @@ fn the_answer_of_an_action_scrolls_with_the_detail() {
     click(&mut runner, strings::ACT_ACK);
     let error = marked(MARK_ERROR, &strings::error_code("not_allowed"));
     wait_for(&mut runner, &error);
+    // The action asks for the detail again: until it comes back there is nothing to scroll.
+    let last = strings::ignored(Some("after_two"));
+    wait_for(&mut runner, &last);
     let before = top(&runner, &error);
     runner.scroll((480., 400.), (0., -100_000.));
     runner.sync_and_update();
@@ -1998,7 +2073,6 @@ fn the_answer_of_an_action_scrolls_with_the_detail() {
         !shows(&runner, &error) || top(&runner, &error) < before,
         "the answer goes up with the content (it was at {before})"
     );
-    let last = strings::ignored(Some("after_two"));
     assert!(
         top(&runner, &last) < size.1,
         "the end of the detail is in the window"

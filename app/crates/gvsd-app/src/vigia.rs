@@ -56,19 +56,13 @@ pub struct Round {
     pub notified: Notified,
 }
 
-/// One round: `inboxes` are the Buzones by Repo in the order asked (an `Err` is a Repo with an error or without
-/// network); `before` is what was notified. A Repo with an error brings nothing and keeps its state; a message that
-/// left the Buzón is forgotten without notifying.
-pub fn round<E>(inboxes: &[(String, Result<Inbox, E>)], before: &Notified) -> Round {
+/// One round: `inboxes` are the Buzones of every Repo of the data repo, in the order given; `before` is what was
+/// notified. A message that left its Buzón, and a Repo that left the data repo, are forgotten without notifying.
+pub fn round(inboxes: &[Inbox], before: &Notified) -> Round {
     let mut after = Notified::default();
     let mut news: Vec<&InboxItem> = Vec::new();
-    for (repo, result) in inboxes {
-        let Ok(inbox) = result else {
-            if let Some(kept) = before.0.get(repo) {
-                after.0.insert(repo.clone(), kept.clone());
-            }
-            continue;
-        };
+    for inbox in inboxes {
+        let repo = &inbox.repo;
         let known = before.0.get(repo);
         let seen = after.0.entry(repo.clone()).or_default();
         for item in &inbox.items {
@@ -174,8 +168,8 @@ mod tests {
         lines(&round(&[inbox("a", vec![next])], &before))
     }
 
-    fn inbox(repo: &str, items: Vec<InboxItem>) -> (String, Result<Inbox, String>) {
-        let inbox = Inbox {
+    fn inbox(repo: &str, items: Vec<InboxItem>) -> Inbox {
+        Inbox {
             kind: "gvsd.inbox/1".to_string(),
             repo: repo.to_string(),
             at: "2026-01-01".to_string(),
@@ -183,8 +177,7 @@ mod tests {
             stale: false,
             synced: None,
             ack: None,
-        };
-        (repo.to_string(), Ok(inbox))
+        }
     }
 
     fn lines(round: &Round) -> Vec<String> {
@@ -355,22 +348,19 @@ mod tests {
     }
 
     #[test]
-    fn a_repo_with_an_error_brings_nothing_and_keeps_its_state() {
+    fn a_repo_that_leaves_the_data_repo_is_forgotten_without_notifying() {
+        let kept = inbox("b", vec![item("M2", PendingAction::Ack, "t1")]);
         let before = round(
             &[
                 inbox("a", vec![item("M1", PendingAction::Ack, "t1")]),
-                inbox("b", vec![item("M2", PendingAction::Ack, "t1")]),
+                kept.clone(),
             ],
             &Notified::default(),
         )
         .notified;
-        let down: (String, Result<Inbox, String>) = ("a".to_string(), Err("sin red".to_string()));
-        let next = round(
-            &[down, inbox("b", vec![item("M2", PendingAction::Ack, "t1")])],
-            &before,
-        );
+        let next = round(&[kept], &before);
         assert_eq!(next.notification, None);
-        assert_eq!(next.notified, before);
+        assert_eq!(next.notified.0.keys().collect::<Vec<_>>(), ["b"]);
     }
 
     #[test]

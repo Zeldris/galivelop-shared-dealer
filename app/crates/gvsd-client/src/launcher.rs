@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 
-use crate::contract::{Inbox, Init, Message, MessageList, Repos, WriteAnswer};
+use crate::contract::{Inbox, Inboxes, Init, Message, MessageList, Repos, WriteAnswer};
 use crate::error::{CliError, ErrorAnswer};
 
 /// The variable that names the `gvsd` binary; without it, `gvsd` from the PATH.
@@ -50,6 +50,8 @@ pub trait Gvsd {
     fn repo_list(&self) -> Result<Repos, CallError>;
     /// `inbox --repo <repo>`.
     fn inbox(&self, repo: &str) -> Result<Inbox, CallError>;
+    /// `inbox --all`: the inbox of every registered repo in one call.
+    fn inboxes(&self) -> Result<Inboxes, CallError>;
     /// `list` with its filters.
     fn list(&self, filters: &ListFilters) -> Result<MessageList, CallError>;
     /// `show <id>`.
@@ -96,6 +98,12 @@ pub enum CallError {
 }
 
 impl CallError {
+    /// Whether it is that of a `gvsd` older than `inbox --all`: argparse does not know the option.
+    pub fn lacks_inbox_all(&self) -> bool {
+        matches!(self, Self::Cli(cli)
+            if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
+    }
+
     /// A stable code: the CLI's own, or one of the app for the other failures.
     pub fn code(&self) -> &str {
         match self {
@@ -392,6 +400,10 @@ impl Gvsd for Launcher {
         self.call(&["inbox"], Some(repo), &[], &[], Some(INBOX))
     }
 
+    fn inboxes(&self) -> Result<Inboxes, CallError> {
+        self.call(&["inbox"], None, &["--all".into()], &[], Some(INBOXES))
+    }
+
     fn list(&self, filters: &ListFilters) -> Result<MessageList, CallError> {
         let mut options = Vec::new();
         for (option, value) in [
@@ -468,6 +480,7 @@ impl Gvsd for Launcher {
 const PERSON: &str = "--person";
 const REPOS: &str = "gvsd.repos/1";
 const INBOX: &str = "gvsd.inbox/1";
+const INBOXES: &str = "gvsd.inboxes/1";
 const LIST: &str = "gvsd.list/1";
 const MESSAGE: &str = "gvsd.message/1";
 

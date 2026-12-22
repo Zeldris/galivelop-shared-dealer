@@ -52,6 +52,7 @@ abierta ──acuse──▶ vista ──aceptación──▶ aceptada ──ent
                        └──rechazo──▶ rechazada (final)
 entregada ──devolución (Origen)──▶ aceptada   (la Entrega devuelta deja de ser la vigente)
 abierta ⇄ en espera   (mientras una Espera de versión no se cumple)
+abierta, vista o aceptada ⇄ en espera   (v0.8: Espera de versión o de mensaje, vuelve al estado del que salió)
 cualquiera no final ──retirada (solo el Origen)──▶ retirada (final)
 ```
 
@@ -73,6 +74,10 @@ cualquiera no final ──retirada (solo el Origen)──▶ retirada (final)
   de darla por buena, la regla P2 de Tarkor: lo que no está subido no se entrega.
 - Una **Espera de versión** («`grun` ≥ 0.4») pone la Petición en espera; vuelve sola a su estado cuando el Repo
   esperado publica esa versión, detectada por su Anuncio o por sus etiquetas en el remoto (Q-7).
+- **v0.8** ([`v0.8.md`](v0.8.md)): una **Espera de mensaje** pone la Petición en espera hasta que otro mensaje esté
+  entregado o cerrado; las dos Esperas se ponen desde abierta, vista o aceptada, por el Origen o el Destino. Toda
+  Petición puede llevar **Plazo** (`gvsd send --deadline`, `gvsd deadline`, del Origen). El Buzón marca el
+  **Retraso** (Plazo vencido o N días sin moverse) a Origen y Destino.
 - Aviso: `abierto ──acuse──▶ visto`. Anuncio: se publica y no tiene estado por Destino.
 
 ### Ciclo de un Cambio de contrato (v0.6)

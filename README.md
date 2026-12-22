@@ -38,6 +38,17 @@ python3 -c "import gvsd; print('gvsd', gvsd.__version__)"
 The environment also needs `Zeldris/gvsd-data` among its repositories, with write access; without it, `gvsd` fails
 to clone or push. Without `gvsd` on the PATH, the workflow's session-start hook stays quiet and the session goes on.
 
+## Desktop app on Linux
+
+The AppImage lives at `~/Desktop/galivelop-apps/GVSD-linux.AppImage`, always under that name. This command downloads it
+from the latest GitHub Release, and running it again updates it in place:
+
+```bash
+dir=~/Desktop/galivelop-apps && mkdir -p "$dir" \
+  && gh release download -R Zeldris/galivelop-shared-dealer -p '*.AppImage' -O "$dir/GVSD-linux.AppImage.new" --clobber \
+  && chmod +x "$dir/GVSD-linux.AppImage.new" && mv "$dir/GVSD-linux.AppImage.new" "$dir/GVSD-linux.AppImage"
+```
+
 ## Development
 
 - `gvsd` package (pure core: schemas, ids, message state and inbox; data repo and CLI): Python ≥3.10, no

@@ -99,6 +99,7 @@ class AppFixturesTest(MessagesTestCase):
 
         self.fixture("repos", self.succeeds("repo", "list", *VIA), "gvsd.repos/1")
         self.fixture("inbox", self.succeeds("inbox", "--repo", "gart", *VIA), "gvsd.inbox/1")
+        self.fixture("inboxes", self.succeeds("inbox", "--all", *VIA), "gvsd.inboxes/1")
         self.fixture("list", self.succeeds("list", "--all", *VIA), "gvsd.list/1")
         self.fixture("show", self.succeeds("show", request["short"], *VIA), "gvsd.message/1")
 

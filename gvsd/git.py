@@ -27,7 +27,8 @@ _LOCATION_VARIABLES = (
     "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_QUARANTINE_PATH",
 )
 _REAP_SECONDS = 5
-_SLICE = 0.2  # la espera del hilo principal se corta en trozos para que un Ctrl-C la interrumpa también en Windows
+SLICE = 0.2  # la espera del hilo principal se corta en trozos para que un Ctrl-C la interrumpa también en Windows
+_local = threading.local()  # `.cancel`: el aviso de `cancel_with`, solo en los hilos que lo pidieron
 # Sin mantenimiento automático: seguiría en segundo plano con el candado del clon ya suelto.
 NO_MAINTENANCE = ("gc.auto=0", "maintenance.auto=false")
 
@@ -61,6 +62,31 @@ def environment(base: Mapping[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def cancel_with(cancel: threading.Event) -> None:
+    """Desde aquí, activar `cancel` mata el git que `run` tenga en marcha en este hilo, y ya no lanza otro.
+
+    Un Ctrl-C solo llega al hilo principal: es como este para los git de los demás, que `run` espera en trozos de
+    `SLICE`. Cada hilo mata el suyo, igual que al vencer el tiempo límite. No vale para `blob_digests`.
+    """
+    _local.cancel = cancel
+
+
+def _communicate(process: subprocess.Popen, timeout: float | None) -> tuple[str | bytes, str | bytes]:
+    """`process.communicate`, atento al aviso de `cancel_with` si este hilo tiene uno."""
+    cancel = getattr(_local, "cancel", None)
+    if cancel is None:
+        return process.communicate(timeout=timeout)
+    deadline = float("inf") if timeout is None else time.monotonic() + timeout
+    while True:
+        if cancel.is_set():  # también antes de la primera espera: pudo activarse mientras se lanzaba
+            raise GitError("git: cancelled")
+        try:
+            return process.communicate(timeout=max(0.0, min(SLICE, deadline - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                raise
+
+
 def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None = None,
         config: Sequence[str] = (), check: bool = True, text: bool = True,
         git_dir: str | os.PathLike | None = None, without: Sequence[str] = ()) -> GitResult:
@@ -84,6 +110,9 @@ def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None 
     label = "git " + " ".join(args[:2])
     if cwd is not None and not os.path.isdir(cwd):
         raise GitError(f"{label}: no such directory: {os.fspath(cwd)}")
+    cancel = getattr(_local, "cancel", None)
+    if cancel is not None and cancel.is_set():
+        raise GitError(f"{label}: cancelled")
     try:
         process = subprocess.Popen(
             command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -91,7 +120,7 @@ def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None 
     except OSError as exc:
         raise GitError(f"cannot run git: {exc}") from exc
     try:
-        stdout, stderr = process.communicate(timeout=timeout)
+        stdout, stderr = _communicate(process, timeout)
         stderr = _as_text(stderr)
     except subprocess.TimeoutExpired as exc:
         # `_stop` devuelve `str` si un hijo escapado retuvo las tuberías y bytes si pudo leerlas.
@@ -99,7 +128,7 @@ def run(*args: str, cwd: str | os.PathLike | None = None, timeout: float | None 
         raise GitError(f"{label}: timed out after {timeout} s", stdout=stdout, stderr=stderr,
                        timed_out=True) from exc
     except BaseException:
-        # El hijo está en su propio grupo: un Ctrl-C no le llega, hay que matarlo aquí.
+        # El hijo está en su propio grupo: un Ctrl-C no le llega, hay que matarlo aquí (también si se canceló).
         _stop(process)
         raise
     if check and process.returncode != 0:
@@ -185,7 +214,7 @@ def blob_digests(oids: Sequence[str], *, cwd: str | os.PathLike, timeout: float 
     try:
         for thread in threads:
             thread.start()
-        while not finished.wait(max(0.0, min(_SLICE, deadline - time.monotonic()))):
+        while not finished.wait(max(0.0, min(SLICE, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
                 timed_out = True
                 break

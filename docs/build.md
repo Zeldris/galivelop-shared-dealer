@@ -60,9 +60,20 @@ gh run download "$run" -n gvsd-app-linux-x86_64 -D ~/.local/bin && chmod +x ~/.l
 
 ## La AppImage en la Deck
 
+La AppImage vive en `~/Desktop/galivelop-apps/GVSD-linux.AppImage`, con ese nombre fijo (la carpeta de las
+aplicaciones de la familia). Se baja de la GitHub Release y la misma orden la actualiza, reemplazándola ahí:
+
+```sh
+dir=~/Desktop/galivelop-apps && mkdir -p "$dir" \
+  && gh release download -R Zeldris/galivelop-shared-dealer -p '*.AppImage' -O "$dir/GVSD-linux.AppImage.new" --clobber \
+  && chmod +x "$dir/GVSD-linux.AppImage.new" && mv "$dir/GVSD-linux.AppImage.new" "$dir/GVSD-linux.AppImage"
+```
+
+La actualización desde la propia app también reemplaza el archivo en su sitio, sin cambiarle el nombre.
+
 Al abrirla, la vista Preparación comprueba Python, git, la CLI copiada, el `gvsd` del PATH y el Repo de datos.
 «Añadir al menú» (solo en la AppImage) escribe `~/.local/share/applications/gvsd-app.desktop` con la ruta de la
-AppImage; si se mueve, se vuelve a pulsar. Para el modo juego: en el modo escritorio, Steam → «Añadir un juego que
+AppImage y el monograma como icono; si se mueve, se vuelve a pulsar. Para el modo juego: en el modo escritorio, Steam → «Añadir un juego que
 no es de Steam» → elegir la AppImage (o la entrada del menú).
 
 ## Fixtures de contrato

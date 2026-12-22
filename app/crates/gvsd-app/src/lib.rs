@@ -98,6 +98,9 @@ pub fn locate(
         })
 }
 
+/// The monogram of the window (docs/marca.md, R2).
+const WINDOW_ICON: &[u8] = include_bytes!("../assets/icono-256.png");
+
 /// The window of the app, over the `gvsd` found and the state file of the system.
 pub fn window() -> WindowConfig {
     // Whether the system gives a theme. On Linux winit gives none and the portal does (dark until it answers);
@@ -115,6 +118,9 @@ pub fn window() -> WindowConfig {
     let (min_width, min_height) = layout::WINDOW_MIN_SIZE;
     WindowConfig::new(app)
         .with_title(strings::APP_NAME)
+        .with_icon(LaunchConfig::window_icon(WINDOW_ICON))
+        // Wayland ignores the window icon: it takes the one of the `.desktop` file of this name.
+        .with_app_id("gvsd-app")
         .with_size(width, height)
         .with_min_size(min_width, min_height)
         .with_background(tokens::DARK.fondo.color())
@@ -155,21 +161,15 @@ fn run_jobs(mut model: State<Model>) {
 const WINDOW_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Refreshes the Buzón of the open window when it gets the focus and every interval of the Vigía's frequency,
-/// by itself (it never talks to the Vigía). The model is written only when a refresh is due.
+/// by itself (it never talks to the Vigía). The model is written only when `window_wants_tick` says so.
 fn watch_window(mut model: State<Model>) {
     spawn_in_window(async move {
         loop {
             timer(WINDOW_LOOK).await;
             let focused = *Platform::get().current_window().is_app_focused.peek();
             let now = std::time::Instant::now();
-            let (due, changed) = {
-                let model = model.peek();
-                (
-                    model.window_refresh_due(focused, now),
-                    model.focus_changed(focused),
-                )
-            };
-            if due || changed {
+            let wanted = model.peek().window_wants_tick(focused, now);
+            if wanted {
                 model.write().window_tick(focused, now);
             }
         }

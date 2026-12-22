@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use gvsd_client::contract::{
     ActorKind, Channel, ConsumerResponse, EventName, PendingAction, RequestType, Role, Status,
 };
-use gvsd_client::{ErrorAnswer, Inbox, MessageList, Repos, WriteAnswer};
+use gvsd_client::{ErrorAnswer, Inbox, Inboxes, MessageList, Repos, WriteAnswer};
 use serde::de::DeserializeOwned;
 
 fn folder() -> PathBuf {
@@ -59,6 +59,7 @@ fn every_fixture_has_a_test_here() {
             "consulta-show.json",
             "error-not-allowed.json",
             "inbox.json",
+            "inboxes.json",
             "init.json",
             "list.json",
             "proposal-inbox-ack.json",
@@ -97,6 +98,18 @@ fn the_repos_read_with_their_subscriptions() {
     let shorts: Vec<&str> = repos.repos.iter().map(|r| r.short.as_str()).collect();
     assert_eq!(shorts, ["gart", "grun"]);
     assert_eq!(repos.repos[1].subscriptions, ["acme/gart"]);
+}
+
+#[test]
+fn the_inboxes_read_one_inbox_per_repo_equal_to_the_single_one() {
+    let inboxes: Inboxes = read("inboxes.json");
+    let repos: Repos = read("repos.json");
+    let names: Vec<&str> = inboxes.inboxes.iter().map(|i| i.repo.as_str()).collect();
+    let expected: Vec<&str> = repos.repos.iter().map(|r| r.repo.as_str()).collect();
+    assert_eq!(names, expected);
+    let single: Inbox = read("inbox.json");
+    let same = inboxes.inboxes.iter().find(|i| i.repo == single.repo);
+    assert_eq!(same, Some(&single));
 }
 
 #[test]

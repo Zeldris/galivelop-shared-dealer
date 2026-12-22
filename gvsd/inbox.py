@@ -1,8 +1,8 @@
-"""El Buzón (`gvsd.inbox/1`) de un Repo a partir del resultado del núcleo (`docs/design/h1-nucleo.md`, «Buzón»)."""
+"""El Buzón (`gvsd.inbox/1`) de un Repo, o los de varios (`gvsd.inboxes/1`), a partir del resultado del núcleo (`docs/design/h1-nucleo.md`, «Buzón»)."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from gvsd import ids
 from gvsd.core import PENDING, SEEN, Message, Result
@@ -78,3 +78,8 @@ def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
             item["deadline"] = message.deadline
         items.append(item)
     return {"kind": "gvsd.inbox/1", "repo": repo, "at": at, "items": items}
+
+
+def build_inboxes(result: Result, repos: Iterable[str], at: str) -> Dict[str, Any]:
+    """El documento `gvsd.inboxes/1`: el Buzón de cada Repo de `repos`, en su orden, todos con el mismo `at`."""
+    return {"kind": "gvsd.inboxes/1", "at": at, "inboxes": [build_inbox(result, repo, at) for repo in repos]}
