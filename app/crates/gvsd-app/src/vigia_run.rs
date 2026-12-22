@@ -1,5 +1,5 @@
 //! The `gvsd-app --vigia` mode: the loop without a window that watches the Buzón of every Repo (v0.3, decisions 1,
-//! 3 and 4; ADR 0005). It only reads: `repo list` and `inbox`, never `--ack` nor any write.
+//! 3 and 4; ADR 0005). It only reads: one `inbox --all` per round, never `--ack` nor any write.
 //!
 //! Everything it keeps lives in the folder of the app (`dirs::config_dir()/gvsd-app/`, next to `state.json`):
 //! - `vigia.json`, its settings (`{"enabled": bool, "minutes": n}`), written by Ajustes; see [`minutes`].
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gvsd_client::contract::Inbox;
+use gvsd_client::contract::{Inbox, Inboxes};
 use gvsd_client::{CallError, Gvsd, Launcher};
 
 use crate::strings;
@@ -257,35 +257,29 @@ pub fn utc_stamp(at: SystemTime) -> String {
     )
 }
 
-/// The calls of a round, with what failed for the log. There is nothing to write or acknowledge with.
+/// The call of a round, with what failed for the log. There is nothing to write or acknowledge with.
 pub trait Source {
-    /// The Repos of the data repo, `owner/name`.
-    fn repos(&self) -> Result<Vec<String>, String>;
-    /// The Buzón of `repo`, refreshed: without the network, `--no-refresh` would leave out the Peticiones whose
-    /// Espera a git tag already meets (`gvsd/versions.py`), so every Buzón asks the remote (a fetch that brings
-    /// nothing when it did not change).
-    fn inbox(&self, repo: &str) -> Result<Inbox, String>;
+    /// The Buzón of every Repo of the data repo from one call, refreshed: without the network, `--no-refresh` would
+    /// leave out the Peticiones whose Espera a git tag already meets (`gvsd/versions.py`), so the call asks the
+    /// remote (a fetch that brings nothing when it did not change).
+    fn inboxes(&self) -> Result<Vec<Inbox>, String>;
 }
 
-/// The same calls as the client answers them, with why they failed.
+/// The same call as the client answers it, with why it failed.
 pub trait Calls {
-    fn repos(&self) -> Result<Vec<String>, CallError>;
-    fn inbox(&self, repo: &str) -> Result<Inbox, CallError>;
+    fn inboxes(&self) -> Result<Inboxes, CallError>;
 }
 
 impl Calls for Launcher {
-    fn repos(&self) -> Result<Vec<String>, CallError> {
-        Gvsd::repo_list(self).map(|repos| repos.repos.into_iter().map(|repo| repo.repo).collect())
-    }
-
-    fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
-        Gvsd::inbox(self, repo)
+    fn inboxes(&self) -> Result<Inboxes, CallError> {
+        Gvsd::inboxes(self)
     }
 }
 
-/// The [`Source`] of the Vigía: its client, picked again when a call cannot even start (not on an error of
-/// `gvsd`). The window of another version removes the copy of the CLI this one runs from, and a Python can go away:
-/// the call is then repeated once with the new pick.
+/// The [`Source`] of the Vigía: its client, picked again when a call cannot even start or its `gvsd` is
+/// too old for `inbox --all` (not on another error of `gvsd`). The window of another version removes the copy of the
+/// CLI this one runs from, a Python can go away, and a Vigía that started before the copy of its version was made has
+/// the `gvsd` of the PATH: the call is then repeated once with the new pick.
 pub struct Relaunching<C> {
     client: RefCell<C>,
     pick: Box<dyn Fn() -> C>,
@@ -303,7 +297,7 @@ impl<C: Calls> Relaunching<C> {
     fn call<T>(&self, call: impl Fn(&C) -> Result<T, CallError>) -> Result<T, String> {
         let first = call(&self.client.borrow());
         let result = match first {
-            Err(CallError::NotStarted { .. }) => {
+            Err(error) if matches!(error, CallError::NotStarted { .. }) || lacks_all(&error) => {
                 let fresh = (self.pick)();
                 let again = call(&fresh);
                 *self.client.borrow_mut() = fresh;
@@ -316,17 +310,23 @@ impl<C: Calls> Relaunching<C> {
 }
 
 impl<C: Calls> Source for Relaunching<C> {
-    fn repos(&self) -> Result<Vec<String>, String> {
-        self.call(Calls::repos)
-    }
-
-    fn inbox(&self, repo: &str) -> Result<Inbox, String> {
-        self.call(|client| client.inbox(repo))
+    fn inboxes(&self) -> Result<Vec<Inbox>, String> {
+        self.call(Calls::inboxes).map(|answer| answer.inboxes)
     }
 }
 
-/// A failed call for the log: what failed and the last line of its stderr, if any.
+/// Whether `error` is that of a `gvsd` older than `inbox --all`.
+fn lacks_all(error: &CallError) -> bool {
+    matches!(error, CallError::Cli(cli)
+        if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
+}
+
+/// A failed call for the log: what failed and the last line of its stderr, if any. A `gvsd` older than `inbox --all`
+/// is said to need an update; there is no other way of asking it.
 fn describe(error: &CallError) -> String {
+    if lacks_all(error) {
+        return strings::vigia_gvsd_outdated(&error.to_string());
+    }
     match error
         .stderr()
         .and_then(|stderr| stderr.lines().rev().find(|line| !line.trim().is_empty()))
@@ -380,9 +380,9 @@ impl<N: Notifier> Notifier for Logged<'_, N> {
     }
 }
 
-/// One round: `repo list`, the Buzón of every Repo (refreshed, see [`Source::inbox`]), one Notificación for what is
-/// new; the state to keep. A Repo with an error brings nothing (it is tried again in the next round); a failed
-/// `repo list` or Notificación keeps `before`, so nothing is lost. Errors go to `log`.
+/// One round: the Buzones of every Repo in one call (see [`Source::inboxes`]), one Notificación for what is new;
+/// the state to keep. A failed call or Notificación keeps `before`, so nothing is lost and the next round tries
+/// again. Errors go to `log`.
 pub fn one_round(
     source: &dyn Source,
     notifier: &dyn Notifier,
@@ -392,8 +392,8 @@ pub fn one_round(
     one_round_until(source, notifier, before, log, &|| false)
 }
 
-/// [`one_round`] that looks at `stop` between Repos: once it is true the rest are skipped and `before` is kept, so a
-/// signal does not wait for the whole round.
+/// [`one_round`] that looks at `stop` once the call answers: if it is true nothing is notified and `before` is kept,
+/// so what a Vigía that is ending did not show is news for the next one.
 pub fn one_round_until(
     source: &dyn Source,
     notifier: &dyn Notifier,
@@ -401,23 +401,15 @@ pub fn one_round_until(
     log: &mut dyn FnMut(&str),
     stop: &dyn Fn() -> bool,
 ) -> Notified {
-    let repos = match source.repos() {
-        Ok(repos) => repos,
+    let inboxes = match source.inboxes() {
+        Ok(inboxes) => inboxes,
         Err(error) => {
-            log(&strings::vigia_repos_failed(&error));
+            log(&strings::vigia_inboxes_failed(&error));
             return before.clone();
         }
     };
-    let mut inboxes: Vec<(String, Result<Inbox, String>)> = Vec::new();
-    for repo in repos {
-        if stop() {
-            return before.clone();
-        }
-        let inbox = source.inbox(&repo);
-        if let Err(error) = &inbox {
-            log(&strings::vigia_inbox_failed(&repo, error));
-        }
-        inboxes.push((repo, inbox));
+    if stop() {
+        return before.clone();
     }
     let round = round(&inboxes, before);
     if let Some(notification) = &round.notification
@@ -748,9 +740,10 @@ pub fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::collections::BTreeMap;
+    use std::collections::VecDeque;
     use std::rc::Rc;
 
+    use gvsd_client::ErrorAnswer;
     use gvsd_client::contract::{Channel, InboxItem, PendingAction, Role, Status};
 
     use super::*;
@@ -807,25 +800,35 @@ mod tests {
         }
     }
 
-    /// A fake `gvsd` that records every call; it can only list and read.
+    /// A fake `gvsd` that counts its calls; it can only read. It gives its answers in order, the last one from then
+    /// on; without any it is offline.
     #[derive(Default)]
     struct FakeSource {
-        repos: Option<Vec<String>>,
-        inboxes: BTreeMap<String, Result<Inbox, String>>,
-        calls: RefCell<Vec<String>>,
+        answers: RefCell<VecDeque<Result<Vec<Inbox>, String>>>,
+        calls: Cell<usize>,
+    }
+
+    impl FakeSource {
+        fn answering(answers: impl IntoIterator<Item = Result<Vec<Inbox>, String>>) -> Self {
+            Self {
+                answers: RefCell::new(answers.into_iter().collect()),
+                ..Self::default()
+            }
+        }
     }
 
     impl Source for FakeSource {
-        fn repos(&self) -> Result<Vec<String>, String> {
-            self.calls.borrow_mut().push("repo list".into());
-            self.repos.clone().ok_or_else(|| "sin red".to_string())
-        }
-        fn inbox(&self, repo: &str) -> Result<Inbox, String> {
-            self.calls.borrow_mut().push(format!("inbox {repo}"));
-            self.inboxes
-                .get(repo)
-                .cloned()
-                .unwrap_or_else(|| Err("unknown".into()))
+        fn inboxes(&self) -> Result<Vec<Inbox>, String> {
+            self.calls.set(self.calls.get() + 1);
+            let mut answers = self.answers.borrow_mut();
+            if answers.len() > 1 {
+                answers.pop_front().expect("more than one")
+            } else {
+                answers
+                    .front()
+                    .cloned()
+                    .unwrap_or_else(|| Err("sin red".into()))
+            }
         }
     }
 
@@ -891,36 +894,61 @@ mod tests {
     }
 
     fn two_repos() -> FakeSource {
-        FakeSource {
-            repos: Some(vec!["acme/a".into(), "acme/b".into()]),
-            inboxes: BTreeMap::from([
-                ("acme/a".to_string(), Err("sin red".to_string())),
-                (
-                    "acme/b".to_string(),
-                    Ok(inbox("acme/b", vec![item("M1", "t1")])),
-                ),
-            ]),
-            ..FakeSource::default()
-        }
+        FakeSource::answering([Ok(vec![
+            inbox("acme/a", Vec::new()),
+            inbox("acme/b", vec![item("M1", "t1")]),
+        ])])
+    }
+
+    /// [`one_round`] and what it logged.
+    fn logged_round(
+        source: &dyn Source,
+        notifier: &FakeNotifier,
+        before: &Notified,
+    ) -> (Notified, Vec<String>) {
+        let mut log = Vec::new();
+        let after = one_round(source, &notifier, before, &mut |line| {
+            log.push(line.to_string())
+        });
+        (after, log)
     }
 
     #[test]
-    fn a_round_refreshes_every_inbox_and_skips_a_repo_without_network() {
+    fn a_round_is_one_call_for_every_repo() {
         let source = two_repos();
         let notifier = FakeNotifier::default();
-        let mut log = Vec::new();
-        let after = one_round(&source, &notifier, &Notified::default(), &mut |line| {
-            log.push(line.to_string())
-        });
-        assert_eq!(
-            *source.calls.borrow(),
-            ["repo list", "inbox acme/a", "inbox acme/b"]
-        );
-        assert_eq!(log, ["No se pudo leer el Buzón de acme/a: sin red"]);
+        let (after, log) = logged_round(&source, &notifier, &Notified::default());
+        assert_eq!(source.calls.get(), 1);
+        assert!(log.is_empty(), "{log:?}");
         let shown = notifier.shown.borrow();
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].body, "Petición de origen-M1: titulo M1");
         assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/b"]);
+    }
+
+    #[test]
+    fn a_stale_answer_is_read_like_any_other() {
+        let mut stale = inbox("acme/b", vec![item("M1", "t1")]);
+        stale.stale = true;
+        let notifier = FakeNotifier::default();
+        let (after, log) = logged_round(
+            &FakeSource::answering([Ok(vec![stale])]),
+            &notifier,
+            &Notified::default(),
+        );
+        assert!(log.is_empty(), "{log:?}");
+        assert_eq!(notifier.shown.borrow().len(), 1);
+        assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/b"]);
+    }
+
+    #[test]
+    fn an_empty_data_repo_is_silent() {
+        let source = FakeSource::answering([Ok(Vec::new())]);
+        let notifier = FakeNotifier::default();
+        let (after, log) = logged_round(&source, &notifier, &Notified::default());
+        assert_eq!(after, Notified::default());
+        assert!(log.is_empty(), "{log:?}");
+        assert!(notifier.shown.borrow().is_empty());
     }
 
     #[test]
@@ -931,18 +959,10 @@ mod tests {
         let second = one_round(&source, &notifier, &first, &mut |_| {});
         assert_eq!(notifier.shown.borrow().len(), 1);
         assert_eq!(second, first);
-        // Only reads, never `--ack` nor a write: the source has nothing else to call.
-        assert!(
-            source
-                .calls
-                .borrow()
-                .iter()
-                .all(|call| call == "repo list" || call.starts_with("inbox "))
-        );
     }
 
     #[test]
-    fn a_failed_repo_list_or_notification_keeps_the_state() {
+    fn a_failed_call_or_notification_keeps_the_state() {
         let before = one_round(
             &two_repos(),
             &FakeNotifier::default(),
@@ -950,45 +970,158 @@ mod tests {
             &mut |_| {},
         );
         let offline = FakeSource::default();
-        let mut log = Vec::new();
-        let after = one_round(&offline, &FakeNotifier::default(), &before, &mut |line| {
-            log.push(line.to_string())
-        });
+        let notifier = FakeNotifier::default();
+        let (after, log) = logged_round(&offline, &notifier, &before);
         assert_eq!(after, before);
-        assert_eq!(*offline.calls.borrow(), ["repo list"]);
-        assert_eq!(log, ["No se pudo leer la lista de Repos: sin red"]);
+        assert_eq!(offline.calls.get(), 1);
+        assert_eq!(log, ["No se pudieron leer los Buzones: sin red"]);
+        assert!(notifier.shown.borrow().is_empty());
 
         let failing = FakeNotifier {
             fail: true,
             ..FakeNotifier::default()
         };
-        let mut log = Vec::new();
-        let kept = one_round(&two_repos(), &failing, &Notified::default(), &mut |line| {
-            log.push(line.to_string())
-        });
+        let (kept, log) = logged_round(&two_repos(), &failing, &Notified::default());
         assert_eq!(kept, Notified::default());
         assert_eq!(
-            log.last().map(String::as_str),
-            Some("No se pudo enseñar la Notificación: no notification daemon")
+            log,
+            ["No se pudo enseñar la Notificación: no notification daemon"]
         );
     }
 
-    /// A client that answers `repo list` with its name, or cannot start, or fails as `gvsd`.
+    #[test]
+    fn after_a_failed_round_the_saved_state_stays_and_only_what_is_new_is_notified() {
+        let temp = TempDir::new("failed-round");
+        let dir = &temp.0;
+        fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("settings");
+        let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
+            .expect("io")
+            .expect("the lock");
+        let first = inbox("acme/a", vec![item("M1", "t1")]);
+        let more = inbox("acme/a", vec![item("M1", "t1"), item("M2", "t1")]);
+        let source = FakeSource::answering([
+            Ok(vec![first]),
+            Err("gvsd did not answer in 90 s".to_string()),
+            Ok(vec![more]),
+        ]);
+        let notifier = FakeNotifier::default();
+        let clock = Clock::new();
+        let saved = RefCell::new(Vec::new());
+        let mut sleep = |_| {
+            saved
+                .borrow_mut()
+                .push((source.calls.get(), dir.load_notified()));
+            clock.advance(Duration::from_secs(60));
+            if source.calls.get() == 3 {
+                fs::write(dir.path(SETTINGS_FILE), r#"{"enabled": false}"#).expect("off");
+            }
+        };
+        let stop = run(
+            dir,
+            &lock,
+            &source,
+            &notifier,
+            &NoTags,
+            &mut clock.env(&mut sleep, &|| false),
+        );
+        assert_eq!(stop, Stop::Off);
+        let saved = saved.borrow();
+        assert_eq!((saved[0].0, saved[1].0), (1, 2));
+        assert_eq!(saved[1].1, saved[0].1, "the failed round saved nothing");
+        assert_eq!(saved[1].1.0["acme/a"].len(), 1);
+        let bodies: Vec<String> = notifier
+            .shown
+            .borrow()
+            .iter()
+            .map(|n| n.body.clone())
+            .collect();
+        assert_eq!(
+            bodies,
+            [
+                "Petición de origen-M1: titulo M1",
+                "Petición de origen-M2: titulo M2"
+            ]
+        );
+        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(
+            log.ends_with("No se pudieron leer los Buzones: gvsd did not answer in 90 s\n"),
+            "{log}"
+        );
+    }
+
+    /// The whole chain with the real client: a `gvsd` that answers with the saved sample of `gvsd.inboxes/1` and
+    /// writes down what it was asked.
+    #[cfg(unix)]
+    #[test]
+    fn the_real_client_runs_gvsd_once_per_round() {
+        let temp = TempDir::new("one-process");
+        let package = temp.0.dir.join("gvsd");
+        fs::create_dir_all(&package).expect("the package");
+        fs::write(package.join("__init__.py"), "").expect("init");
+        fs::write(
+            package.join("sample.json"),
+            include_str!("../../gvsd-client/tests/fixtures/inboxes.json"),
+        )
+        .expect("sample");
+        // It also answers `repo list` and `inbox --repo`, so a round that asked for them would go on and be seen.
+        fs::write(
+            package.join("__main__.py"),
+            r#"import json, pathlib, sys
+here = pathlib.Path(__file__).parent
+with (here / "calls").open("a") as calls:
+    calls.write(" ".join(sys.argv[1:]) + "\n")
+doc = json.loads((here / "sample.json").read_text())
+if "--all" in sys.argv:
+    print(json.dumps(doc))
+elif sys.argv[1] == "repo":
+    repos = [{"kind": "gvsd.repo/1", "repo": box["repo"], "short": box["repo"], "added": doc["at"],
+              "subscriptions": []} for box in doc["inboxes"]]
+    print(json.dumps({"kind": "gvsd.repos/1", "repos": repos}))
+else:
+    repo = [arg for arg in sys.argv if "acme/" in arg][0].split("=")[-1]
+    print(json.dumps([box for box in doc["inboxes"] if box["repo"] == repo][0]))
+"#,
+        )
+        .expect("main");
+        let cli = temp.0.dir.clone();
+        let source =
+            Relaunching::new(move || gvsd_setup::python_launcher(Path::new("python3"), &cli));
+        let notifier = FakeNotifier::default();
+        let (after, log) = logged_round(&source, &notifier, &Notified::default());
+        assert!(log.is_empty(), "{log:?}");
+        let calls = fs::read_to_string(package.join("calls")).expect("calls");
+        assert_eq!(calls, "inbox --json --via gvsd-app --all\n");
+        assert_eq!(notifier.shown.borrow().len(), 1);
+        assert_eq!(after.0.keys().collect::<Vec<_>>(), ["acme/gart"]);
+    }
+
+    /// A client that answers with a Repo of its name, or cannot start, or fails as `gvsd`.
     struct FakeCalls {
         name: &'static str,
         fails: Option<CallError>,
     }
 
     impl Calls for FakeCalls {
-        fn repos(&self) -> Result<Vec<String>, CallError> {
+        fn inboxes(&self) -> Result<Inboxes, CallError> {
             match &self.fails {
                 Some(error) => Err(error.clone()),
-                None => Ok(vec![self.name.to_string()]),
+                None => Ok(Inboxes {
+                    kind: "gvsd.inboxes/1".to_string(),
+                    at: "2026-01-01".to_string(),
+                    inboxes: vec![inbox(self.name, Vec::new())],
+                    stale: false,
+                    synced: None,
+                }),
             }
         }
-        fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
-            self.repos().map(|_| inbox(repo, Vec::new()))
-        }
+    }
+
+    /// The Repos of the answer of `source`.
+    fn repos_of(source: &dyn Source) -> Result<Vec<String>, String> {
+        source
+            .inboxes()
+            .map(|inboxes| inboxes.into_iter().map(|inbox| inbox.repo).collect())
     }
 
     fn not_started() -> CallError {
@@ -1031,13 +1164,10 @@ mod tests {
             },
         ]);
         assert_eq!(picks.get(), 1);
-        assert_eq!(source.repos(), Ok(vec!["new".to_string()]));
+        assert_eq!(repos_of(&source), Ok(vec!["new".to_string()]));
         assert_eq!(picks.get(), 2);
         // The new pick stays.
-        assert_eq!(
-            source.inbox("acme/a").map(|inbox| inbox.repo),
-            Ok("acme/a".into())
-        );
+        assert_eq!(repos_of(&source), Ok(vec!["new".to_string()]));
         assert_eq!(picks.get(), 2);
     }
 
@@ -1052,7 +1182,7 @@ mod tests {
             fails: Some(cli),
         }]);
         assert_eq!(
-            source.repos(),
+            repos_of(&source),
             Err("gvsd ended with code 2 (boom)".to_string())
         );
         assert_eq!(picks.get(), 1);
@@ -1062,12 +1192,62 @@ mod tests {
             fails: Some(not_started()),
         }]);
         assert_eq!(
-            source.repos(),
+            repos_of(&source),
             Err("cannot run /h/cli/0.2.0/python: No such file or directory".to_string())
         );
         assert_eq!(picks.get(), 2);
-        let _ = source.repos();
+        let _ = repos_of(&source);
         assert_eq!(picks.get(), 3);
+    }
+
+    /// What `gvsd` 0.7.0 prints for `inbox --all --json`.
+    fn without_all() -> CallError {
+        let old = ErrorAnswer::parse(
+            r#"{"error": {"code": "usage", "message": "unrecognized arguments: --all (usage: gvsd [-h] [--version] command ...)"}}"#,
+        )
+        .expect("the answer");
+        CallError::Cli(old.error)
+    }
+
+    #[test]
+    fn a_gvsd_without_all_is_picked_again_once_the_new_copy_is_there() {
+        let (source, picks) = relaunching(vec![
+            FakeCalls {
+                name: "path",
+                fails: Some(without_all()),
+            },
+            FakeCalls {
+                name: "copy",
+                fails: None,
+            },
+        ]);
+        assert_eq!(repos_of(&source), Ok(vec!["copy".to_string()]));
+        assert_eq!(repos_of(&source), Ok(vec!["copy".to_string()]));
+        assert_eq!(picks.get(), 2);
+    }
+
+    #[test]
+    fn a_gvsd_without_all_is_logged_as_one_to_update() {
+        let (source, picks) = relaunching(vec![FakeCalls {
+            name: "old",
+            fails: Some(without_all()),
+        }]);
+        let notifier = FakeNotifier::default();
+        let (after, log) = logged_round(&source, &notifier, &Notified::default());
+        assert_eq!(after, Notified::default());
+        assert_eq!(
+            log,
+            [
+                "No se pudieron leer los Buzones: hay que actualizar gvsd, este no conoce `inbox --all`: usage: \
+                 unrecognized arguments: --all (usage: gvsd [-h] [--version] command ...)"
+            ]
+        );
+        // Picked again, in vain: one line, and the next round picks once more.
+        assert_eq!(picks.get(), 2);
+        // Another usage error is told as it is.
+        let other = ErrorAnswer::parse(r#"{"error": {"code": "usage", "message": "bad"}}"#)
+            .expect("the answer");
+        assert_eq!(describe(&CallError::Cli(other.error)), "usage: bad");
     }
 
     #[test]
@@ -1199,18 +1379,9 @@ mod tests {
         let slept = slept();
         assert_eq!(stop, Stop::Off);
         assert_eq!(slept, Duration::from_secs(90));
-        let rounds = source
-            .calls
-            .borrow()
-            .iter()
-            .filter(|c| *c == "repo list")
-            .count();
-        assert_eq!(rounds, 2);
+        assert_eq!(source.calls.get(), 2);
         assert_eq!(notifier.shown.borrow().len(), 1);
         assert_eq!(dir.load_notified().0.keys().collect::<Vec<_>>(), ["acme/b"]);
-        let log = fs::read_to_string(dir.path(LOG_FILE)).expect("the log");
-        assert_eq!(log.lines().count(), 2);
-        assert!(log.lines().all(|line| line.ends_with("acme/a: sin red")));
 
         fs::write(dir.path(SETTINGS_FILE), r#"{"minutes": 1}"#).expect("on");
         let mut sleep = |_| fs::write(dir.path(OWNER_FILE), "newer 2\n").expect("owner");
@@ -1293,14 +1464,9 @@ mod tests {
             &mut clock.env(&mut sleep, &|| false),
         );
         assert_eq!(stop, Stop::Off);
-        let rounds = source
-            .calls
-            .borrow()
-            .iter()
-            .filter(|c| *c == "repo list")
-            .count();
         assert_eq!(
-            rounds, 2,
+            source.calls.get(),
+            2,
             "the second round came after one tick, not after 150"
         );
     }
@@ -1322,10 +1488,7 @@ mod tests {
         let lock = acquire(dir, "me 1", &mut |_| panic!("free"))
             .expect("io")
             .expect("the lock");
-        let source = FakeSource {
-            repos: Some(vec![]),
-            ..FakeSource::default()
-        };
+        let source = FakeSource::answering([Ok(Vec::new())]);
         let clock = Clock::new();
         let mut rounds = 0;
         let mut sleep = |duration| {
@@ -1385,39 +1548,22 @@ mod tests {
             &mut clock.env(&mut sleep, &|| false),
         );
         assert_eq!(stop, Stop::Off);
-        let rounds = source
-            .calls
-            .borrow()
-            .iter()
-            .filter(|c| *c == "repo list")
-            .count();
-        assert_eq!(rounds, 1, "no second round: 30 + 30 s after the jump back");
+        assert_eq!(
+            source.calls.get(),
+            1,
+            "no second round: 30 + 30 s after the jump back"
+        );
     }
 
     #[test]
-    fn a_signal_stops_between_repos_and_while_waiting_for_the_lock() {
+    fn a_signal_stops_before_notifying_and_while_waiting_for_the_lock() {
         let source = two_repos();
-        let seen = Cell::new(0);
-        let stop = || {
-            seen.set(seen.get() + 1);
-            seen.get() > 1
-        };
+        let notifier = FakeNotifier::default();
         let before = Notified::default();
-        let after = one_round_until(
-            &source,
-            &FakeNotifier::default(),
-            &before,
-            &mut |_| {},
-            &stop,
-        );
+        let after = one_round_until(&source, &notifier, &before, &mut |_| {}, &|| true);
         assert_eq!(after, before);
-        let inboxes = source
-            .calls
-            .borrow()
-            .iter()
-            .filter(|c| c.starts_with("inbox"))
-            .count();
-        assert_eq!(inboxes, 1, "{:?}", source.calls.borrow());
+        assert_eq!(source.calls.get(), 1);
+        assert!(notifier.shown.borrow().is_empty());
 
         let temp = TempDir::new("signal-lock");
         let waited = acquire_with(

@@ -554,11 +554,11 @@ pub const VIGIA_NO_FOLDER: &str = "Vigía parado: el sistema no da carpeta de co
 pub fn vigia_lock_failed(error: &str) -> String {
     format!("Vigía parado: no se pudo tomar el cerrojo: {error}")
 }
-pub fn vigia_repos_failed(error: &str) -> String {
-    format!("No se pudo leer la lista de Repos: {error}")
+pub fn vigia_inboxes_failed(error: &str) -> String {
+    format!("No se pudieron leer los Buzones: {error}")
 }
-pub fn vigia_inbox_failed(repo: &str, error: &str) -> String {
-    format!("No se pudo leer el Buzón de {repo}: {error}")
+pub fn vigia_gvsd_outdated(error: &str) -> String {
+    format!("hay que actualizar gvsd, este no conoce `inbox --all`: {error}")
 }
 pub fn vigia_notified(title: &str, body: &str) -> String {
     format!("Notificación: {title} · {}", body.replace('\n', " · "))
