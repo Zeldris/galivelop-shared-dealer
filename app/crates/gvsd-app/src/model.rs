@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gvsd_client::contract::{Channel, Init, PendingAction, Status};
-use gvsd_client::{CallError, Gvsd, Inbox, ListFilters, Message, MessageList, Repos, WriteAnswer};
+use gvsd_client::{
+    CallError, Gvsd, Inbox, Inboxes, ListFilters, Message, MessageList, Repos, WriteAnswer,
+};
 
 use crate::setup::{Preparation, Report, SharedPrepare};
 use crate::state::{AppState, StateFile};
@@ -235,10 +237,16 @@ fn change_actions(
     }
 }
 
+/// How often the open window reads `vigia.json` again while nothing else happens.
+const VIGIA_REREAD: Duration = Duration::from_secs(10);
+
 /// A call to `gvsd`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Repos,
+    /// The Buzones of every Repo of the data repo, in one call (`inbox --all`).
+    Inboxes,
+    /// The Buzón of one Repo: only when `Inboxes` cannot give it.
     Inbox(String),
     List(ListFilters),
     Show(String),
@@ -286,6 +294,7 @@ impl Job {
     pub fn run(self) -> Outcome {
         let answer = match &self.request {
             Request::Repos => Answer::Repos(self.client.repo_list()),
+            Request::Inboxes => Answer::Inboxes(self.client.inboxes()),
             Request::Inbox(repo) => Answer::Inbox(self.client.inbox(repo)),
             Request::List(filters) => Answer::List(self.client.list(filters)),
             Request::Show(id) => Answer::Show(Box::new(self.client.show(id))),
@@ -323,6 +332,7 @@ pub struct Outcome {
 
 enum Answer {
     Repos(Result<Repos, CallError>),
+    Inboxes(Result<Inboxes, CallError>),
     Inbox(Result<Inbox, CallError>),
     List(Result<MessageList, CallError>),
     Show(Box<Result<Message, CallError>>),
@@ -358,6 +368,10 @@ pub struct Model {
     detail_id: Option<String>,
     repos: Load<Repos>,
     inbox: Load<Inbox>,
+    /// The last answer of `inbox --all`, until an action or a new call: another Repo shows from it.
+    inboxes: Option<Inboxes>,
+    /// Whether the call of the Buzón running is `inbox --all`, which serves whatever Repo is chosen.
+    all_in_flight: bool,
     list: Load<MessageList>,
     detail: Load<Message>,
     /// The last action of the person in the detail: its answer, or its error.
@@ -406,6 +420,8 @@ pub struct Model {
     /// Whether the window had the focus at the last look, and when the window last refreshed by itself.
     focused: bool,
     last_refresh: Instant,
+    /// When `vigia.json` was last read by the window's look.
+    last_vigia_read: Instant,
     /// A focus gained in the Buzón that could not refresh yet (a call was running): it refreshes when it can.
     focus_pending: bool,
 }
@@ -468,6 +484,8 @@ impl Model {
             detail_id: None,
             repos: Load::Idle,
             inbox: Load::Idle,
+            inboxes: None,
+            all_in_flight: false,
             list: Load::Idle,
             detail: Load::Idle,
             action: Load::Idle,
@@ -510,6 +528,7 @@ impl Model {
             current: updater::current().to_owned(),
             focused: true,
             last_refresh: Instant::now(),
+            last_vigia_read: Instant::now(),
             focus_pending: false,
         };
         model.refresh_update();
@@ -786,7 +805,7 @@ impl Model {
                 None
             }
             Screen::Repos => Some(Request::Repos),
-            Screen::Inbox => self.repo.clone().map(Request::Inbox),
+            Screen::Inbox => self.repo.as_ref().map(|_| Request::Inboxes),
             Screen::Messages => Some(Request::List(self.filters.clone())),
             Screen::Detail => self.detail_id.clone().map(Request::Show),
             Screen::Settings => None,
@@ -815,7 +834,7 @@ impl Model {
     /// The look of the window at `now`: refreshes the Buzón if it is due (same call as the manual refresh).
     pub fn window_tick(&mut self, focused: bool, now: Instant) {
         // The frequency may have been edited by hand or by another window.
-        self.reread_vigia();
+        self.reread_vigia(now);
         if self.window_refresh_due(focused, now) {
             self.reload();
             self.last_refresh = now;
@@ -830,8 +849,19 @@ impl Model {
         self.focused = focused;
     }
 
+    /// Whether the window has something to do at `now`: a refresh, a change of focus or, every
+    /// [`VIGIA_REREAD`], reading `vigia.json` again (a lower frequency edited by hand must not wait for the old
+    /// one).
+    pub fn window_wants_tick(&self, focused: bool, now: Instant) -> bool {
+        self.window_refresh_due(focused, now)
+            || self.focus_changed(focused)
+            || (self.vigia_dir.is_some()
+                && now.saturating_duration_since(self.last_vigia_read) >= VIGIA_REREAD)
+    }
+
     /// Reads `vigia.json` again into the settings of the window.
-    fn reread_vigia(&mut self) {
+    fn reread_vigia(&mut self, now: Instant) {
+        self.last_vigia_read = now;
         if let Some(dir) = &self.vigia_dir {
             self.vigia = dir.load_settings();
         }
@@ -972,8 +1002,31 @@ impl Model {
         self.repo = Some(repo.to_owned());
         self.remember();
         self.inbox_after_repos = false;
-        self.inbox = Load::Idle;
+        if self.all_in_flight {
+            // It brings every Repo: the one chosen now is shown when it arrives.
+            self.inbox = Load::Loading;
+        } else if self.inboxes.is_some() {
+            self.show_stored_inbox();
+        } else {
+            self.inbox = Load::Idle;
+        }
         self.go(Screen::Inbox);
+    }
+
+    /// Shows the Buzón of the Repo que actúa from the answer of `inbox --all`; a Repo that does not come in it
+    /// (not in the data repo) is asked alone, once.
+    fn show_stored_inbox(&mut self) {
+        let (Some(repo), Some(all)) = (self.repo.clone(), &self.inboxes) else {
+            return;
+        };
+        match all.inboxes.iter().find(|inbox| inbox.repo == repo) {
+            Some(inbox) => {
+                // A call for the Repo left behind does not overwrite it.
+                self.seqs.inbox = 0;
+                self.inbox = Load::Ready(inbox.clone());
+            }
+            None => self.ask(Request::Inbox(repo)),
+        }
     }
 
     /// Opens the detail of the message `id`.
@@ -1017,8 +1070,15 @@ impl Model {
                 self.seqs.repos = seq;
                 self.repos = Load::Loading;
             }
+            Request::Inboxes => {
+                self.seqs.inbox = seq;
+                self.inbox = Load::Loading;
+                self.inboxes = None;
+                self.all_in_flight = true;
+            }
             Request::Inbox(_) => {
                 self.seqs.inbox = seq;
+                self.all_in_flight = false;
                 self.inbox = Load::Loading;
             }
             Request::List(_) => {
@@ -1067,10 +1127,8 @@ impl Model {
         match outcome.answer {
             Answer::Repos(result) if seq == self.seqs.repos => {
                 self.repos = into(result);
-                if std::mem::take(&mut self.inbox_after_repos)
-                    && let Some(repo) = self.repo.clone()
-                {
-                    self.ask(Request::Inbox(repo));
+                if std::mem::take(&mut self.inbox_after_repos) && self.repo.is_some() {
+                    self.ask(Request::Inboxes);
                 }
                 // Decided only over a finished check: while «Volver a comprobar» runs, the report of the last
                 // one may hold a ✗. `opening` stays until the app does open (after `init` or a recheck too).
@@ -1092,6 +1150,8 @@ impl Model {
                 let done = result.is_ok();
                 self.init = into(*result);
                 if done {
+                    // What was loaded may come from another data repo.
+                    self.forget_views();
                     self.ask(Request::Repos);
                 }
             }
@@ -1101,6 +1161,20 @@ impl Model {
                         Ok(done) => UpdateState::Done(v, done),
                         Err(text) => UpdateState::Failed(v, text),
                     };
+                }
+            }
+            Answer::Inboxes(result) if seq == self.seqs.inbox => {
+                self.all_in_flight = false;
+                match result {
+                    Ok(all) => {
+                        self.inboxes = Some(all);
+                        self.show_stored_inbox();
+                    }
+                    // A `gvsd` older than `--all` gives the Buzón of the Repo alone.
+                    Err(error) => match self.repo.clone() {
+                        Some(repo) if lacks_all(&error) => self.ask(Request::Inbox(repo)),
+                        _ => self.inbox = Load::Failed(error),
+                    },
                 }
             }
             Answer::Inbox(result) if seq == self.seqs.inbox => self.inbox = into(result),
@@ -1132,6 +1206,7 @@ impl Model {
             Some(repo) => {
                 self.repo = Some(repo);
                 self.inbox = Load::Idle;
+                self.inboxes = None;
                 self.go(Screen::Inbox);
             }
             None => self.go(Screen::Repos),
@@ -1152,6 +1227,8 @@ impl Model {
         self.seqs.list = 0;
         self.seqs.detail = 0;
         self.inbox = Load::Idle;
+        self.inboxes = None;
+        self.all_in_flight = false;
         self.list = Load::Idle;
         self.detail = Load::Idle;
         if matches!(
@@ -1161,6 +1238,12 @@ impl Model {
             self.reload();
         }
     }
+}
+
+/// Whether `gvsd` does not know `inbox --all`: it is older than the app.
+fn lacks_all(error: &CallError) -> bool {
+    matches!(error, CallError::Cli(cli)
+        if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
 }
 
 #[cfg(test)]
@@ -1175,6 +1258,8 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: Mutex<i32>,
+        /// What `inboxes` answers; without it, it fails like the other calls.
+        all: Option<Result<Inboxes, CallError>>,
     }
 
     impl Fake {
@@ -1196,7 +1281,7 @@ mod tests {
             self.next()
         }
         fn inboxes(&self) -> Result<gvsd_client::Inboxes, CallError> {
-            self.next()
+            self.all.clone().unwrap_or_else(|| self.next())
         }
         fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
             self.next()
@@ -1275,7 +1360,7 @@ mod tests {
         model.window_tick(true, start + Duration::from_secs(3));
         let jobs = model.take_jobs();
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].request, Request::Inbox("acme/gart".into()));
+        assert_eq!(jobs[0].request, Request::Inboxes);
         // Still loading: neither the focus nor the interval asks again.
         model.window_tick(false, start + Duration::from_secs(4));
         model.window_tick(true, start + Duration::from_secs(5));
@@ -1424,7 +1509,7 @@ mod tests {
         model.apply(repos);
         let jobs = model.take_jobs();
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].request, Request::Inbox("acme/gart".into()));
+        assert_eq!(jobs[0].request, Request::Inboxes);
     }
 
     #[test]
@@ -1440,19 +1525,193 @@ mod tests {
         assert_eq!(code(model.repos()), Some(2));
     }
 
-    #[test]
-    fn the_inbox_of_an_older_repo_is_dropped() {
-        let mut model = model();
+    /// A model with the two Buzones of the fixture (`acme/gart` and `acme/galivelop-grun`) and nothing asked.
+    fn with_all(all: Result<Inboxes, CallError>) -> Model {
+        let fake = Fake {
+            all: Some(all),
+            ..Fake::default()
+        };
+        let mut model = Model::load(Arc::new(fake), None);
         model.take_jobs();
-        model.choose_repo("acme/a");
-        let a = model.take_jobs().pop().expect("a");
-        model.choose_repo("acme/b");
-        let b = model.take_jobs().pop().expect("b");
-        assert_eq!(b.request, Request::Inbox("acme/b".into()));
-        let (old, new) = (a.run(), b.run());
-        model.apply(new);
+        model
+    }
+
+    fn all() -> Inboxes {
+        serde_json::from_str(include_str!(
+            "../../gvsd-client/tests/fixtures/inboxes.json"
+        ))
+        .expect("the fixture reads")
+    }
+
+    /// Runs the only call pending, expected to be `request`.
+    fn run_only(model: &mut Model, request: Request) {
+        let mut jobs = model.take_jobs();
+        assert_eq!(jobs.len(), 1);
+        let job = jobs.remove(0);
+        assert_eq!(job.request, request);
+        model.apply(job.run());
+    }
+
+    fn shown(model: &Model) -> Option<&str> {
+        model.inbox().ready().map(|inbox| inbox.repo.as_str())
+    }
+
+    #[test]
+    fn another_repo_shows_from_the_answer_of_all_without_a_call() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/gart");
+        run_only(&mut model, Request::Inboxes);
+        assert_eq!(shown(&model), Some("acme/gart"));
+        model.choose_repo("acme/galivelop-grun");
+        assert!(!model.has_jobs());
+        assert_eq!(shown(&model), Some("acme/galivelop-grun"));
+        model.reload();
+        run_only(&mut model, Request::Inboxes);
+    }
+
+    #[test]
+    fn an_action_or_a_new_gvsd_forgets_the_stored_buzones() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/gart");
+        run_only(&mut model, Request::Inboxes);
+        model.go(Screen::Messages);
+        model.take_jobs();
+        model.forget_views();
+        model.take_jobs();
+        model.choose_repo("acme/galivelop-grun");
+        assert!(model.inbox().is_loading(), "nothing from before is shown");
+        let old = model.take_jobs().remove(0);
+        assert_eq!(old.request, Request::Inboxes);
+        let old = old.run();
+        model.forget_views();
+        let new = model.take_jobs().remove(0);
         model.apply(old);
+        assert!(model.inbox().is_loading(), "the old answer is dropped");
+        model.apply(new.run());
+        assert_eq!(shown(&model), Some("acme/galivelop-grun"));
+    }
+
+    #[test]
+    fn another_repo_during_the_call_waits_for_it() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/gart");
+        let job = model.take_jobs().remove(0);
+        model.choose_repo("acme/galivelop-grun");
+        assert!(!model.has_jobs(), "no second call");
+        assert!(model.inbox().is_loading());
+        model.apply(job.run());
+        assert_eq!(shown(&model), Some("acme/galivelop-grun"));
+    }
+
+    #[test]
+    fn a_right_init_forgets_the_stored_buzones() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/gart");
+        run_only(&mut model, Request::Inboxes);
+        model.set_init_remote("acme/data".into());
+        model.run_init();
+        let job = model.take_jobs().remove(0);
+        assert!(matches!(job.request, Request::Init { .. }));
+        let init = serde_json::from_str(include_str!("../../gvsd-client/tests/fixtures/init.json"))
+            .expect("the fixture reads");
+        model.apply(Outcome {
+            seq: job.seq,
+            answer: Answer::Init(Box::new(Ok(init))),
+        });
+        model.take_jobs();
+        model.choose_repo("acme/galivelop-grun");
+        assert!(model.inbox().is_loading(), "nothing from before is shown");
+    }
+
+    #[test]
+    fn a_late_answer_of_a_repo_asked_alone_never_covers_the_stored_one() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/other");
+        run_only(&mut model, Request::Inboxes);
+        let late = model.take_jobs().remove(0);
+        assert_eq!(late.request, Request::Inbox("acme/other".into()));
+        model.choose_repo("acme/gart");
+        model.apply(late.run());
+        assert_eq!(shown(&model), Some("acme/gart"));
+    }
+
+    #[test]
+    fn a_repo_out_of_the_data_repo_is_asked_alone_once() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/other");
+        run_only(&mut model, Request::Inboxes);
+        run_only(&mut model, Request::Inbox("acme/other".into()));
+        assert_eq!(code(model.inbox()), Some(1));
+        assert!(!model.has_jobs(), "once");
+        model.choose_repo("acme/gart");
+        assert!(!model.has_jobs());
+        assert_eq!(shown(&model), Some("acme/gart"));
+    }
+
+    fn refused(code: &str, message: &str) -> CallError {
+        CallError::Cli(
+            serde_json::from_value(serde_json::json!({"code": code, "message": message}))
+                .expect("an error"),
+        )
+    }
+
+    #[test]
+    fn a_gvsd_without_all_is_asked_for_the_repo_and_other_errors_show() {
+        let old = "unrecognized arguments: --all (usage: gvsd)";
+        let mut model = with_all(Err(refused("usage", old)));
+        model.choose_repo("acme/a");
+        run_only(&mut model, Request::Inboxes);
+        let a = model.take_jobs().remove(0);
+        assert_eq!(a.request, Request::Inbox("acme/a".into()));
+        // The Buzón of an older Repo is dropped.
+        model.choose_repo("acme/b");
+        run_only(&mut model, Request::Inboxes);
+        let b = model.take_jobs().remove(0);
+        assert_eq!(b.request, Request::Inbox("acme/b".into()));
+        let (older, newer) = (a.run(), b.run());
+        model.apply(newer);
+        model.apply(older);
         assert_eq!(code(model.inbox()), Some(2));
+        assert!(!model.has_jobs());
+
+        for error in [refused("usage", "another"), refused("data_repo", old)] {
+            let mut model = with_all(Err(error.clone()));
+            model.choose_repo("acme/a");
+            run_only(&mut model, Request::Inboxes);
+            assert!(!model.has_jobs());
+            assert!(matches!(model.inbox(), Load::Failed(shown) if *shown == error));
+        }
+    }
+
+    #[test]
+    fn a_lower_frequency_edited_by_hand_does_not_wait_for_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("gvsd-app-lower-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let mut model = Model::load(
+            Arc::new(Fake::default()),
+            Some(StateFile::new(dir.join("state.json"))),
+        );
+        model.take_jobs();
+        model.repo = Some("acme/gart".into());
+        model.screen = Screen::Inbox;
+        model.inbox = Load::Idle;
+        let start = Instant::now();
+        model.last_refresh = start;
+        model.window_tick(true, start);
+        std::fs::write(
+            dir.join("vigia.json"),
+            "{\"enabled\": true, \"minutes\": 1}\n",
+        )
+        .expect("hand edit");
+        // The looks of the window, one a second, with nothing else happening.
+        for second in 1..=61 {
+            let now = start + Duration::from_secs(second);
+            if model.window_wants_tick(true, now) {
+                model.window_tick(true, now);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(model.take_jobs().len(), 1, "after a minute, not five");
     }
 
     fn message(channel: Channel, status: Status) -> Message {
