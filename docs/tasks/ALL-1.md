@@ -35,6 +35,10 @@ y la app lo usan. Leves del Vigía de `docs/records/pending.md` (Q-131): «Revis
 
 ## Change log
 
+- 2026-12-22: entran `gvsd/git.py` y `tests/test_git.py` (interrumpir las etiquetas en paralelo dejaba procesos `git`
+  huérfanos), `app/crates/gvsd-client/src/lib.rs` y `app/crates/gvsd-app/tests/views.rs` (reexportar `Inboxes` y el
+  doble del trait) y la muestra `inboxes.json` con `tests/test_app_fixtures.py`.
+
 ## Verification
 
 Check completo del proyecto; la ronda en la Deck, medida por la persona.
