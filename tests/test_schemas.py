@@ -63,6 +63,7 @@ ITEM = {"id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "co
         "created": AT, "updated": AT, "replies": 0, "last_by": "zeldris/grun"}
 REPOS = {"kind": "gvsd.repos/1", "repos": [REPO]}
 INBOX = {"kind": "gvsd.inbox/1", "repo": "zeldris/gart", "at": AT, "items": [ITEM]}
+INBOXES = {"kind": "gvsd.inboxes/1", "at": AT, "inboxes": [INBOX]}
 MESSAGE = {"kind": "gvsd.message/1", "id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato",
            "status": "waiting", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t", "body": "b", "created": AT,
            "updated": AT, "wait": {"repo": "zeldris/gart", "version": "0.4", "met": False},
@@ -223,6 +224,13 @@ class SchemasTest(unittest.TestCase):
             self.rejects(event("ack", {}, **{field: "Z" * 26}), "does not match the expected format")
         self.assertEqual(schemas.validate(event("ack", {}, id="7" + "Z" * 25)), [])
         self.rejects(dict(INBOX, items=[dict(ITEM, id="8" + "0" * 25)]), "does not match the expected format")
+
+    def test_inboxes_holds_inbox_documents(self):
+        self.assertEqual(schemas.validate(INBOXES), [])
+        self.assertEqual(schemas.validate(dict(INBOXES, inboxes=[], stale=True, synced=AT)), [])
+        self.rejects(dict(INBOXES, inboxes=[dict(INBOX, items=[dict(ITEM, action="x")])]), "must be one of")
+        self.rejects({"kind": "gvsd.inboxes/1", "inboxes": []}, 'missing required property "at"')
+        self.rejects(dict(INBOXES, ack={}), "ack")
 
     def test_ulid_pattern_matches_ids(self):
         folder = Path(schemas.__file__).parent / "schemas"
