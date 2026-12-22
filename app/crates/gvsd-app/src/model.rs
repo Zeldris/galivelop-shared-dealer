@@ -1604,6 +1604,38 @@ mod tests {
     }
 
     #[test]
+    fn a_right_init_forgets_the_stored_buzones() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/gart");
+        run_only(&mut model, Request::Inboxes);
+        model.set_init_remote("acme/data".into());
+        model.run_init();
+        let job = model.take_jobs().remove(0);
+        assert!(matches!(job.request, Request::Init { .. }));
+        let init = serde_json::from_str(include_str!("../../gvsd-client/tests/fixtures/init.json"))
+            .expect("the fixture reads");
+        model.apply(Outcome {
+            seq: job.seq,
+            answer: Answer::Init(Box::new(Ok(init))),
+        });
+        model.take_jobs();
+        model.choose_repo("acme/galivelop-grun");
+        assert!(model.inbox().is_loading(), "nothing from before is shown");
+    }
+
+    #[test]
+    fn a_late_answer_of_a_repo_asked_alone_never_covers_the_stored_one() {
+        let mut model = with_all(Ok(all()));
+        model.choose_repo("acme/other");
+        run_only(&mut model, Request::Inboxes);
+        let late = model.take_jobs().remove(0);
+        assert_eq!(late.request, Request::Inbox("acme/other".into()));
+        model.choose_repo("acme/gart");
+        model.apply(late.run());
+        assert_eq!(shown(&model), Some("acme/gart"));
+    }
+
+    #[test]
     fn a_repo_out_of_the_data_repo_is_asked_alone_once() {
         let mut model = with_all(Ok(all()));
         model.choose_repo("acme/other");

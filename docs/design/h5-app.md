@@ -57,7 +57,7 @@ tools/cargo.sh          como el del ADE: cargo del host o, si no hay, dentro de 
 | Vista | Orden | Esquema |
 |---|---|---|
 | Repos | `repo list --json` | `gvsd.repos/1` |
-| Buzón | `inbox --json --repo R` | `gvsd.inbox/1` |
+| Buzón | `inbox --json --all`; `inbox --json --repo R` si el Repo no viene o `gvsd` no conoce `--all` | `gvsd.inboxes/1`; `gvsd.inbox/1` |
 | Mensajes | `list --json [--channel …] [--status …] [--from …] [--to …] [--all]` | `gvsd.list/1` |
 | Detalle | `show <id> --json` | `gvsd.message/1` |
 | Acciones | `ack`, `accept --person`, `reject --person [--reason]`, `close`, `withdraw`, `reply` | respuesta de escritura (h3 §Salida y errores) |

@@ -161,7 +161,7 @@ fn run_jobs(mut model: State<Model>) {
 const WINDOW_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Refreshes the Buzón of the open window when it gets the focus and every interval of the Vigía's frequency,
-/// by itself (it never talks to the Vigía). The model is written only when a refresh is due.
+/// by itself (it never talks to the Vigía). The model is written only when `window_wants_tick` says so.
 fn watch_window(mut model: State<Model>) {
     spawn_in_window(async move {
         loop {
