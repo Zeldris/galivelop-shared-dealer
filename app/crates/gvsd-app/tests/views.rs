@@ -71,6 +71,9 @@ impl Gvsd for Fake {
     fn repo_list(&self) -> Result<Repos, CallError> {
         self.answer("repos", "repo list".into(), "repos.json")
     }
+    fn inboxes(&self) -> Result<gvsd_client::Inboxes, CallError> {
+        unimplemented!()
+    }
     fn inbox(&self, repo: &str) -> Result<Inbox, CallError> {
         self.answer("inbox", format!("inbox {repo}"), "inbox.json")
     }

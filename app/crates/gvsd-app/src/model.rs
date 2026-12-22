@@ -1195,6 +1195,9 @@ mod tests {
         fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
             self.next()
         }
+        fn inboxes(&self) -> Result<gvsd_client::Inboxes, CallError> {
+            self.next()
+        }
         fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
             self.next()
         }
@@ -1683,6 +1686,9 @@ mod tests {
         fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
             Fake::default().next()
         }
+        fn inboxes(&self) -> Result<gvsd_client::Inboxes, CallError> {
+            Fake::default().next()
+        }
         fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {
             Fake::default().next()
         }
@@ -1961,6 +1967,9 @@ mod tests {
             )
         }
         fn inbox(&self, _: &str) -> Result<Inbox, CallError> {
+            Fake::default().next()
+        }
+        fn inboxes(&self) -> Result<gvsd_client::Inboxes, CallError> {
             Fake::default().next()
         }
         fn list(&self, _: &ListFilters) -> Result<MessageList, CallError> {

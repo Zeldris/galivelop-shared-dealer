@@ -50,11 +50,8 @@ pub trait Gvsd {
     fn repo_list(&self) -> Result<Repos, CallError>;
     /// `inbox --repo <repo>`.
     fn inbox(&self, repo: &str) -> Result<Inbox, CallError>;
-    /// `inbox --all`: the inbox of every registered repo in one call. [`Launcher`] has it; the default is for the
-    /// test doubles that are never asked for it.
-    fn inboxes(&self) -> Result<Inboxes, CallError> {
-        unimplemented!("this client has no `inbox --all`")
-    }
+    /// `inbox --all`: the inbox of every registered repo in one call.
+    fn inboxes(&self) -> Result<Inboxes, CallError>;
     /// `list` with its filters.
     fn list(&self, filters: &ListFilters) -> Result<MessageList, CallError>;
     /// `show <id>`.
