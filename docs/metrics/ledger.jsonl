@@ -1883,3 +1883,4 @@
 {"agent":"main","branch":"claude/v0.8-all-1","cacheRead":214781,"cacheWrite":69388,"date":"2026-12-22","input":8,"model":"claude-sonnet-5-6","output":462,"recorded":"2026-12-22T20:21:41Z","refs":[],"session":"5c7d0fb6"}
 {"agent":"main","branch":"claude/v0.8-all-1","cacheRead":190988,"cacheWrite":3844,"date":"2026-12-22","input":6,"model":"claude-sonnet-5-6","output":379,"recorded":"2026-12-22T20:21:59Z","refs":[],"session":"5c7d0fb6"}
 {"agent":"main","branch":"claude/v0.8-all-1","cacheRead":298021,"cacheWrite":1403,"date":"2026-12-22","input":8,"model":"claude-sonnet-5-6","output":608,"recorded":"2026-12-22T20:31:07Z","refs":[],"session":"5c7d0fb6"}
+{"agent":"main","branch":"claude/v0.8-all-1","cacheRead":302686,"cacheWrite":2269,"date":"2026-12-22","input":8,"model":"claude-sonnet-5-6","output":1695,"recorded":"2026-12-22T20:41:18Z","refs":[],"session":"5c7d0fb6"}
