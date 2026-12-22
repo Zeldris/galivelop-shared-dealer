@@ -1,6 +1,7 @@
 import contextlib
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -193,6 +194,70 @@ class PublishedTest(TagsTestCase):
         self.assertEqual(len(self.warnings), 1)
         self.assertIn("timed out after 10 s", self.warnings[0])
         self.assertIn("acme/gart", self.warnings[0])
+
+    def awaited(self, count):
+        """Un estado con `count` Repos esperados, en orden, y sus remotos (el nombre del Repo)."""
+        repos = [f"acme/r{index:02d}" for index in range(count)]
+        events = [event for repo in repos for event in request(repo, "0.4")]
+        return repos, snapshot(events, ("acme/gart", "acme/grun", *repos)), {repo: repo for repo in repos}
+
+    def test_the_tags_of_several_repos_are_read_at_the_same_time(self):
+        repos, shot, remotes = self.awaited(3)
+        together = threading.Barrier(len(repos), timeout=10)  # en serie nadie más llega y se rompe
+
+        def tags(remote, timeout):
+            together.wait()
+            return ["v0.4"]
+        found = self.published(remotes, tags=tags)(shot)
+        self.assertEqual(found, {repo: ["0.4"] for repo in repos})
+
+    def test_no_more_than_the_cap_are_read_at_once(self):
+        repos, shot, remotes = self.awaited(2 * versions.MAX_PARALLEL)
+        together = threading.Barrier(versions.MAX_PARALLEL, timeout=10)
+        lock, running, peaks = threading.Lock(), [], []
+
+        def tags(remote, timeout):
+            with lock:
+                running.append(remote)
+                peaks.append(len(running))
+            together.wait()
+            with lock:
+                running.remove(remote)
+            return []
+        self.assertEqual(sorted(self.published(remotes, tags=tags)(shot)), repos)
+        self.assertEqual(max(peaks), versions.MAX_PARALLEL)
+
+    def test_warnings_come_from_the_calling_thread_in_the_order_of_the_repos(self):
+        _, shot, remotes = self.awaited(3)
+        repos = versions.expected_repos(shot)  # el orden de los ids de sus Peticiones
+        last_done = threading.Event()
+        threads = []
+
+        def tags(remote, timeout):
+            if remote == repos[0]:
+                self.assertTrue(last_done.wait(10))  # el primero acaba el último
+            if remote == repos[-1]:
+                last_done.set()
+            raise GvsdError("git", f"boom {remote}")
+
+        def warn(message):
+            threads.append(threading.current_thread())
+            self.warnings.append(message)
+        found = versions.published(None, warn, tags=tags, remote_of=remotes.__getitem__)
+        found(shot)
+        found(shot)  # en caché: ni se consulta ni se avisa otra vez
+        self.assertEqual([message.split(": ")[0] for message in self.warnings],
+                         [f"cannot read the tags of {repo}" for repo in repos])
+        self.assertEqual(set(threads), {threading.current_thread()})
+
+    def test_one_repo_that_times_out_does_not_affect_the_others(self):
+        repos, shot, remotes = self.awaited(3)
+        remotes = {repo: self.tagged(f"{repo.split('/')[1]}.git", "v0.4") for repo in repos}
+        with hanging(remotes[repos[1]]):
+            found = self.published(remotes)(shot)
+        self.assertEqual(found, {repos[0]: ["0.4"], repos[1]: [], repos[2]: ["0.4"]})
+        self.assertEqual(len(self.warnings), 1)
+        self.assertIn(f"cannot read the tags of {repos[1]}: timed out after 10 s", self.warnings[0])
 
 
 if __name__ == "__main__":

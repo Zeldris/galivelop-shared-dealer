@@ -211,6 +211,7 @@ def _add_read_commands(commands: Any) -> None:
     box = commands.add_parser("inbox", parents=[_common(read=True)], help="what the acting repo has pending",
                               description="The inbox of the acting repo.")
     box.add_argument("--ack", action="store_true", help="acknowledge everything that waits for an ack, in one commit")
+    box.add_argument("--all", action="store_true", help="the inbox of every registered repo (read only)")
     box.set_defaults(run=_run_inbox)
     listing = commands.add_parser("list", parents=[_common(read=True)], help="list messages",
                                   description="List messages (default: the not final ones and the announcements of "
@@ -1140,6 +1141,12 @@ def _warn_stale(call: _Call, snapshot: Snapshot) -> None:
 
 def _run_inbox(call: _Call) -> Output:
     options = call.options
+    if options.all:
+        if options.ack:
+            raise GvsdError("usage", "--all only reads and --ack writes: acknowledge one repo at a time, without --all")
+        if options.repo is not None:
+            raise GvsdError("usage", "--all already covers every registered repo: drop --repo")
+        return _run_inbox_all(call)
     if options.ack:
         if options.no_refresh:
             raise GvsdError("usage", "--ack writes, so it always reads the data repo fresh: drop --no-refresh")
@@ -1149,6 +1156,19 @@ def _run_inbox(call: _Call) -> Output:
     build = inbox.build_inbox(result, repo, at)
     document = views.with_stale(dict(build), snapshot.stale, snapshot.synced)
     return document, views.inbox_lines(build, _news(result, snapshot, repo, at))
+
+
+def _run_inbox_all(call: _Call) -> Output:
+    """Los Buzones de los Repos de `repo list` con una sola lectura; no necesita el Repo que actúa."""
+    snapshot, result, at = _read(call)
+    listed = repos_document(snapshot.repos, False, None)["repos"]
+    document = inbox.build_inboxes(result, [entry["repo"] for entry in listed], at)
+    lines: List[str] = []
+    for build in document["inboxes"]:
+        lines += views.inbox_lines(build, _news(result, snapshot, build["repo"], at))
+        views.with_stale(build, snapshot.stale, snapshot.synced)
+    views.with_stale(document, snapshot.stale, snapshot.synced)
+    return document, lines or ["gvsd: no repos registered: run gvsd repo add"]
 
 
 def _news(result: core.Result, snapshot: Snapshot, repo: str, at: str) -> List[Dict[str, Any]]:

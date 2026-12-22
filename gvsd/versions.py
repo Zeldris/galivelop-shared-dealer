@@ -8,13 +8,15 @@ Anuncios las cuenta siempre el núcleo.
 
 from __future__ import annotations
 
-from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gvsd import context, core, git, home as homes, ops
 from gvsd.datarepo import Snapshot
 from gvsd.errors import GvsdError
 
 TIMEOUT = 10.0
+MAX_PARALLEL = 8  # consultas de etiquetas a la vez
 _PREFIX = "refs/tags/"
 
 # (remoto, tiempo límite en segundos) -> nombres de las etiquetas; lanza `GvsdError` si no responde.
@@ -73,7 +75,9 @@ def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bo
     El remoto de cada uno sale de `owner/nombre` sobre el `origin` de la carpeta (`home.complete_short`), como el
     del Repo de datos; `remote_of` lo sustituye (tests). Sin `refresh` (`--no-refresh`) no se consulta nada. Cada Repo
     se consulta una sola vez por orden, aunque la escritura se reintente; el que no responde cuenta como sin
-    versiones, con un aviso.
+    versiones, con un aviso. Los que faltan se consultan a la vez (hasta `MAX_PARALLEL`, cada uno con su tiempo
+    límite); `tags` y `remote_of` corren entonces en otros hilos, y `warn` siempre en el de quien llama, en el orden de
+    `expected_repos`.
     """
     cache: Dict[str, List[str]] = {}
     frozen = False
@@ -81,17 +85,26 @@ def published(origin: Optional[str], warn: Callable[[str], None], *, refresh: bo
     def remote(repo: str) -> str:
         return remote_of(repo) if remote_of else homes.complete_short(origin, repo)
 
+    def read(repo: str) -> Tuple[List[str], Optional[str]]:
+        """Las versiones de `repo`, o ninguna y por qué no se pudieron leer."""
+        try:
+            return tag_versions(tags(remote(repo), timeout)), None
+        except GvsdError as exc:
+            return [], f"timed out after {timeout:g} s" if getattr(exc, "timed_out", False) else exc.message
+
+    def read_all(repos: Sequence[str]) -> List[Tuple[List[str], Optional[str]]]:
+        if len(repos) < 2:  # en este hilo: un Ctrl-C mata su git al momento
+            return [read(repo) for repo in repos]
+        with ThreadPoolExecutor(max_workers=min(len(repos), MAX_PARALLEL)) as pool:
+            return list(pool.map(read, repos))
+
     def versions(snapshot: Snapshot) -> Mapping[str, Iterable[str]]:
         if not refresh:
             return {}
-        for repo in () if frozen else expected_repos(snapshot, waits):
-            if repo in cache:
-                continue
-            try:
-                cache[repo] = tag_versions(tags(remote(repo), timeout))
-            except GvsdError as exc:
-                cache[repo] = []
-                why = f"timed out after {timeout:g} s" if getattr(exc, "timed_out", False) else exc.message
+        missing = [] if frozen else [repo for repo in expected_repos(snapshot, waits) if repo not in cache]
+        for repo, (found, why) in zip(missing, read_all(missing)):
+            cache[repo] = found
+            if why is not None:
                 warn(f"cannot read the tags of {repo}: {why}; it counts as having published nothing")
         return {repo: list(found) for repo, found in cache.items()}
 

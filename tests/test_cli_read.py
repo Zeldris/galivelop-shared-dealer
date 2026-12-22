@@ -3,8 +3,9 @@ import os
 import unittest
 from unittest import mock
 
-from gvsd import datarepo, ids, members, ops, views
+from gvsd import datarepo, git, ids, members, ops, views
 from gvsd.datarepo import DataRepo
+from tests import test_cli_repos as base_repos
 from tests.test_cli_messages import SHORT, MessagesTestCase
 from tests.test_members import entry, member
 from tests.test_versions import recording
@@ -179,6 +180,102 @@ class InboxTest(ReadTestCase):
         self.error("unknown_repo", "inbox", "--ack", "--repo", "nobody")  # a short name nobody has
         self.assertIn("--no-refresh", self.error("usage", "inbox", "--ack", "--no-refresh", cwd=self.gart))
         self.assert_no_commit()
+
+
+class InboxAllTest(ReadTestCase):
+    """`inbox --all`: los Repos en el orden de `repo list` son gart, grun y gworld."""
+
+    def setUp(self):
+        super().setUp()
+        self.succeeds("repo", "add", "acme/gworld")
+        self.tags_remote("gworld")
+        self.pushed = self.commits()
+
+    def messages(self):
+        """Algo en cada Buzón: de grun a gart, de gart a grun y un Anuncio al que grun está suscrito."""
+        self.send(title="To gart")
+        self.succeeds("notify", "grun", "--title", "To grun", cwd=self.gart)
+        self.succeeds("notify", "gworld", "--title", "To gworld", cwd=self.gart)
+        self.succeeds("subscribe", "gart", "--repo", "grun")
+        self.succeeds("announce", "0.4", "--title", "Gart 0.4", "--repo", "gart")
+
+    def assert_same_as_one_by_one(self, *extra):
+        with mock.patch("gvsd.ids.now_instant", return_value=ids.now_instant()):
+            listed = [entry["repo"] for entry in self.succeeds("repo", "list")["repos"]]
+            document = self.read_json("gvsd.inboxes/1", "inbox", "--all", *extra, cwd=self.gart)
+            single = [self.succeeds("inbox", "--repo", repo, *extra, cwd=self.gart) for repo in listed]
+        self.assertEqual(document["inboxes"], single)
+        self.assertEqual([box["repo"] for box in document["inboxes"]], listed)
+        self.assertEqual({box["at"] for box in document["inboxes"]}, {document["at"]})
+        return document
+
+    def test_it_is_the_inbox_of_each_registered_repo(self):
+        self.messages()
+        document = self.assert_same_as_one_by_one()
+        self.assertEqual([len(box["items"]) for box in document["inboxes"]], [1, 1, 1])
+        self.assertNotIn("stale", document)
+        self.assertEqual(self.assert_same_as_one_by_one("--no-refresh"), dict(document, at=mock.ANY, inboxes=mock.ANY))
+
+    def test_text_is_that_of_each_inbox_with_its_announcements(self):
+        self.messages()
+        single = [self.run_cli("inbox", "--repo", repo, cwd=self.gart)[1] for repo in ("gart", "grun", "gworld")]
+        code, out, err = self.run_cli("inbox", "--all", cwd=self.gart)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, "".join(single))
+        self.assertIn("announcements of the last 30 days:", out)
+
+    def test_permissions_filter_it_like_each_inbox(self):
+        self.messages()
+        self.seed({members.path("t@invalid"): member("t@invalid", entry(OLD, "t@invalid", True,
+                                                                       receives=["acme/gart"]))}, mark=False)
+        git.run("config", "--global", "user.email", "t@invalid")
+        self.pushed = self.commits()
+        document = self.assert_same_as_one_by_one()
+        self.assertEqual([len(box["items"]) for box in document["inboxes"]], [1, 0, 0])
+
+    def test_one_fetch_of_the_data_repo_outside_a_checkout(self):
+        self.send("--wait", "gart@9")
+        self.succeeds("send", "gworld", "--type", "otro", "--title", "t", "--wait", "gworld@9", cwd=self.grun)
+        self.succeeds("inbox", cwd=self.gart)  # el clon al día
+        launched, patch = recording()
+        with patch:
+            document = self.read_json("gvsd.inboxes/1", "inbox", "--all")
+        self.assertEqual(len(document["inboxes"]), 3)
+        self.assertEqual(len([args for args in launched if "fetch" in args]), 1, launched)
+        self.assertEqual(len([args for args in launched if "ls-remote" in args and "--tags" in args]), 2)
+
+    def test_no_refresh_makes_no_network_call(self):
+        self.send("--wait", "gart@9")
+        self.succeeds("inbox", cwd=self.gart)
+        launched, patch = recording()
+        with patch:
+            self.read_json("gvsd.inboxes/1", "inbox", "--all", "--no-refresh")
+        self.assertEqual(network(launched), [])
+
+    def test_stale_is_said_at_the_top_and_in_each_inbox(self):
+        self.messages()
+        self.unplug()
+        code, out, err = self.run_cli("inbox", "--all", "--json", cwd=self.gart)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err.count("could not refresh"), 1)
+        document = self.validated(json.loads(out), "gvsd.inboxes/1")
+        self.assertIs(document["stale"], True)
+        for box in document["inboxes"]:
+            self.assertEqual((box["stale"], box["synced"]), (True, document["synced"]))
+
+    def test_all_only_reads_and_covers_every_repo(self):
+        self.send()
+        self.pushed = self.commits()
+        self.assertIn("--all only reads and --ack writes", self.error("usage", "inbox", "--all", "--ack", cwd=self.gart))
+        self.assertIn("drop --repo", self.error("usage", "inbox", "--all", "--repo", "gart", cwd=self.gart))
+        self.assert_no_commit()
+
+
+class InboxAllWithoutReposTest(base_repos.ReposTestCase):
+    def test_no_repos(self):
+        document = self.validated(self.succeeds("inbox", "--all"), "gvsd.inboxes/1")
+        self.assertEqual(document["inboxes"], [])
+        self.assertEqual(self.run_cli("inbox", "--all"), (0, "gvsd: no repos registered: run gvsd repo add\n", ""))
 
 
 class ListTest(ReadTestCase):

@@ -313,10 +313,16 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 | Orden | Qué devuelve |
 |---|---|
 | `inbox [--ack]` | el Buzón del Repo que actúa (`gvsd.inbox/1`), más los Anuncios de sus Suscripciones de los últimos 30 días **(por defecto)** en texto; con `--json`, solo el documento del esquema |
+| `inbox --all` | el Buzón de cada Repo de `repo list`, en su orden (`gvsd.inboxes/1`: `kind`, `at` e `inboxes`, un `gvsd.inbox/1` por Repo); solo lectura y sin Repo que actúa: ver abajo (v0.8, Q-135) |
 | `list [--channel request|notice|proposal|announcement|change …] [--status …] [--from <repo>] [--to <repo>] [--all]` | los mensajes (sin `--all`, los no finales y los Anuncios de 30 días), por `created` |
 | `show <id>` | un mensaje con su Hilo, su Entrega, su Espera y la lista de eventos aplicados e ignorados |
 | `check` | §`gvsd check` |
 
+- **`inbox --all`:** un solo proceso y un solo fetch del Repo de datos; cada elemento es lo que da
+  `inbox --repo <él> --json`, con el mismo `at` en todos, permisos incluidos, y sin `ack`. Si el refresco falla,
+  `stale` y `synced` van arriba y en cada Buzón. Sin Repos, `inboxes` vacía. En texto, lo de `inbox` para cada Repo,
+  con sus Anuncios. No mira el Repo que actúa (funciona fuera de un checkout) y admite `--no-refresh`; con `--ack`
+  (solo lee) o con `--repo` (ya los cubre todos) es `usage`.
 - **Esquemas nuevos (por defecto):** `gvsd.message/1` (lo que da `show --json` y cada item de `list --json`) y
   `gvsd.list/1` (`kind`, `at`, `stale`, `items`), para que la app (H5) lea un contrato y no la salida de turno.
   `gvsd.repos/1` para `repo list`. Los cuatro, con el formato de gart y validados en los tests.
@@ -383,6 +389,8 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 - Para cada Repo con una Espera de versión pendiente (en una Petición no final), la CLI lee sus etiquetas con
   `git ls-remote --tags <remoto>`, con el remoto completado como `home.complete_short` y tiempo límite de 10 s
   **(por defecto)**; las que no responden se dejan fuera con un aviso. Solo los Anuncios cuentan con `--no-refresh`.
+- Las etiquetas de los Repos esperados se leen a la vez (hasta 8), cada uno con su tiempo límite, en todas las
+  órdenes; los avisos salen en el mismo orden siempre.
 - Se leen solo los Repos esperados, no todos: una Espera es rara y cada consulta cuesta red. Las órdenes que escriben
   leen siempre (no tienen `--no-refresh`) y solo las que pueden cambiar una Espera (`send`, `wait` y las transiciones,
   `deliver` incluida); un Repo sin alta no se consulta. **(por defecto)**
@@ -408,7 +416,7 @@ Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(p
 | `gvsd/fetch.py` | `fetch`: traer los archivos de una Entrega, comprobarlos y escribirlos, todo o nada |
 | `gvsd/versions.py` | versiones publicadas por las etiquetas del remoto (consulta inyectable) |
 | `gvsd/views.py` | documentos de `list`, `show`, `repo list`, `check` y sus textos |
-| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1`, `gvsd.consumes.1`, `gvsd.consumes.list.1`, `gvsd.consumes.scan.1` |
+| `gvsd/schemas/` | `gvsd.message.1`, `gvsd.list.1`, `gvsd.repos.1`, `gvsd.inboxes.1`, `gvsd.consumes.1`, `gvsd.consumes.list.1`, `gvsd.consumes.scan.1` |
 
 ## Tests
 
