@@ -276,9 +276,10 @@ impl Calls for Launcher {
     }
 }
 
-/// The [`Source`] of the Vigía: its client, picked again when a call cannot even start (not on an error of
-/// `gvsd`). The window of another version removes the copy of the CLI this one runs from, and a Python can go away:
-/// the call is then repeated once with the new pick.
+/// The [`Source`] of the Vigía: its client, picked again when a call cannot even start or its `gvsd` is
+/// too old for `inbox --all` (not on another error of `gvsd`). The window of another version removes the copy of the
+/// CLI this one runs from, a Python can go away, and a Vigía that started before the copy of its version was made has
+/// the `gvsd` of the PATH: the call is then repeated once with the new pick.
 pub struct Relaunching<C> {
     client: RefCell<C>,
     pick: Box<dyn Fn() -> C>,
@@ -296,7 +297,7 @@ impl<C: Calls> Relaunching<C> {
     fn call<T>(&self, call: impl Fn(&C) -> Result<T, CallError>) -> Result<T, String> {
         let first = call(&self.client.borrow());
         let result = match first {
-            Err(CallError::NotStarted { .. }) => {
+            Err(error) if matches!(error, CallError::NotStarted { .. }) || lacks_all(&error) => {
                 let fresh = (self.pick)();
                 let again = call(&fresh);
                 *self.client.borrow_mut() = fresh;
@@ -314,13 +315,16 @@ impl<C: Calls> Source for Relaunching<C> {
     }
 }
 
+/// Whether `error` is that of a `gvsd` older than `inbox --all`.
+fn lacks_all(error: &CallError) -> bool {
+    matches!(error, CallError::Cli(cli)
+        if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
+}
+
 /// A failed call for the log: what failed and the last line of its stderr, if any. A `gvsd` older than `inbox --all`
 /// is said to need an update; there is no other way of asking it.
 fn describe(error: &CallError) -> String {
-    if let CallError::Cli(cli) = error
-        && cli.code == "usage"
-        && cli.message.contains("unrecognized arguments: --all")
-    {
+    if lacks_all(error) {
         return strings::vigia_gvsd_outdated(&error.to_string());
     }
     match error
@@ -1196,16 +1200,37 @@ else:
         assert_eq!(picks.get(), 3);
     }
 
-    #[test]
-    fn a_gvsd_without_all_is_logged_as_one_to_update() {
-        // What `gvsd` 0.7.0 prints for `inbox --all --json`.
+    /// What `gvsd` 0.7.0 prints for `inbox --all --json`.
+    fn without_all() -> CallError {
         let old = ErrorAnswer::parse(
             r#"{"error": {"code": "usage", "message": "unrecognized arguments: --all (usage: gvsd [-h] [--version] command ...)"}}"#,
         )
         .expect("the answer");
+        CallError::Cli(old.error)
+    }
+
+    #[test]
+    fn a_gvsd_without_all_is_picked_again_once_the_new_copy_is_there() {
+        let (source, picks) = relaunching(vec![
+            FakeCalls {
+                name: "path",
+                fails: Some(without_all()),
+            },
+            FakeCalls {
+                name: "copy",
+                fails: None,
+            },
+        ]);
+        assert_eq!(repos_of(&source), Ok(vec!["copy".to_string()]));
+        assert_eq!(repos_of(&source), Ok(vec!["copy".to_string()]));
+        assert_eq!(picks.get(), 2);
+    }
+
+    #[test]
+    fn a_gvsd_without_all_is_logged_as_one_to_update() {
         let (source, picks) = relaunching(vec![FakeCalls {
             name: "old",
-            fails: Some(CallError::Cli(old.error)),
+            fails: Some(without_all()),
         }]);
         let notifier = FakeNotifier::default();
         let (after, log) = logged_round(&source, &notifier, &Notified::default());
@@ -1217,7 +1242,8 @@ else:
                  unrecognized arguments: --all (usage: gvsd [-h] [--version] command ...)"
             ]
         );
-        assert_eq!(picks.get(), 1);
+        // Picked again, in vain: one line, and the next round picks once more.
+        assert_eq!(picks.get(), 2);
         // Another usage error is told as it is.
         let other = ErrorAnswer::parse(r#"{"error": {"code": "usage", "message": "bad"}}"#)
             .expect("the answer");
