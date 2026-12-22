@@ -31,13 +31,15 @@ y la app lo usan. Leves del Vigía de `docs/records/pending.md` (Q-131): «Revis
 `docs/design/h3-cli.md`, `docs/records/pending.md`, `tests/test_inbox.py`, `tests/test_versions.py`,
 `tests/test_cli_read.py`, `tests/test_schemas.py`, `gvsd/git.py`, `tests/test_git.py`,
 `app/crates/gvsd-client/src/lib.rs`, `app/crates/gvsd-app/tests/views.rs`, `tests/test_app_fixtures.py`,
-`app/crates/gvsd-client/tests/fixtures/inboxes.json`
+`app/crates/gvsd-client/tests/fixtures/inboxes.json`, `app/crates/gvsd-app/src/strings.rs`
 
 ## Change log
 
 - 2026-12-22: entran `gvsd/git.py` y `tests/test_git.py` (interrumpir las etiquetas en paralelo dejaba procesos `git`
   huérfanos), `app/crates/gvsd-client/src/lib.rs` y `app/crates/gvsd-app/tests/views.rs` (reexportar `Inboxes` y el
   doble del trait) y la muestra `inboxes.json` con `tests/test_app_fixtures.py`.
+- 2026-12-22: entra `app/crates/gvsd-app/src/strings.rs` (líneas del registro del Vigía); en `views.rs` se arregla un
+  test inestable que cortaba la subida: hacía scroll mientras el Detalle se recargaba.
 
 ## Verification
 

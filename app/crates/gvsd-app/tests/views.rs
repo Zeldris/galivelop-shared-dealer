@@ -1994,6 +1994,9 @@ fn the_answer_of_an_action_scrolls_with_the_detail() {
     click(&mut runner, strings::ACT_ACK);
     let error = marked(MARK_ERROR, &strings::error_code("not_allowed"));
     wait_for(&mut runner, &error);
+    // The action asks for the detail again: until it comes back there is nothing to scroll.
+    let last = strings::ignored(Some("after_two"));
+    wait_for(&mut runner, &last);
     let before = top(&runner, &error);
     runner.scroll((480., 400.), (0., -100_000.));
     runner.sync_and_update();
@@ -2001,7 +2004,6 @@ fn the_answer_of_an_action_scrolls_with_the_detail() {
         !shows(&runner, &error) || top(&runner, &error) < before,
         "the answer goes up with the content (it was at {before})"
     );
-    let last = strings::ignored(Some("after_two"));
     assert!(
         top(&runner, &last) < size.1,
         "the end of the detail is in the window"
