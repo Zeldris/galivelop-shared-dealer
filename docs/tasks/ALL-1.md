@@ -29,7 +29,9 @@ y la app lo usan. Leves del Vigía de `docs/records/pending.md` (Q-131): «Revis
 `app/crates/gvsd-client/tests/launcher.rs`, `app/crates/gvsd-client/tests/fixtures.rs`,
 `app/crates/gvsd-app/src/vigia_run.rs`, `app/crates/gvsd-app/src/vigia.rs`, `app/crates/gvsd-app/src/model.rs`,
 `docs/design/h3-cli.md`, `docs/records/pending.md`, `tests/test_inbox.py`, `tests/test_versions.py`,
-`tests/test_cli_read.py`, `tests/test_schemas.py`
+`tests/test_cli_read.py`, `tests/test_schemas.py`, `gvsd/git.py`, `tests/test_git.py`,
+`app/crates/gvsd-client/src/lib.rs`, `app/crates/gvsd-app/tests/views.rs`, `tests/test_app_fixtures.py`,
+`app/crates/gvsd-client/tests/fixtures/inboxes.json`
 
 ## Change log
 
