@@ -1172,7 +1172,7 @@ impl Model {
                     }
                     // A `gvsd` older than `--all` gives the Buzón of the Repo alone.
                     Err(error) => match self.repo.clone() {
-                        Some(repo) if lacks_all(&error) => self.ask(Request::Inbox(repo)),
+                        Some(repo) if error.lacks_inbox_all() => self.ask(Request::Inbox(repo)),
                         _ => self.inbox = Load::Failed(error),
                     },
                 }
@@ -1238,12 +1238,6 @@ impl Model {
             self.reload();
         }
     }
-}
-
-/// Whether `gvsd` does not know `inbox --all`: it is older than the app.
-fn lacks_all(error: &CallError) -> bool {
-    matches!(error, CallError::Cli(cli)
-        if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
 }
 
 #[cfg(test)]

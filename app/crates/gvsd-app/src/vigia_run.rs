@@ -316,7 +316,9 @@ impl<C: Calls> Relaunching<C> {
     fn call<T>(&self, call: impl Fn(&C) -> Result<T, CallError>) -> Result<T, String> {
         let first = call(&self.client.borrow());
         let result = match first {
-            Err(error) if matches!(error, CallError::NotStarted { .. }) || lacks_all(&error) => {
+            Err(error)
+                if matches!(error, CallError::NotStarted { .. }) || error.lacks_inbox_all() =>
+            {
                 let fresh = (self.pick)();
                 let again = call(&fresh);
                 *self.client.borrow_mut() = fresh;
@@ -334,16 +336,10 @@ impl<C: Calls> Source for Relaunching<C> {
     }
 }
 
-/// Whether `error` is that of a `gvsd` older than `inbox --all`.
-fn lacks_all(error: &CallError) -> bool {
-    matches!(error, CallError::Cli(cli)
-        if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
-}
-
 /// A failed call for the log: what failed and the last line of its stderr, if any. A `gvsd` older than `inbox --all`
 /// is said to need an update; there is no other way of asking it.
 fn describe(error: &CallError) -> String {
-    if lacks_all(error) {
+    if error.lacks_inbox_all() {
         return strings::vigia_gvsd_outdated(&error.to_string());
     }
     match error

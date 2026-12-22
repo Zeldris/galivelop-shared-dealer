@@ -19,10 +19,12 @@
 - **Hecho:** A (`inbox --all`), B (`inboxes()` en `gvsd-client`), C (el Vigía), D (la ventana) y E (leves del Vigía),
   cada uno revisado y fusionado. El CI de `3993202` (A, B y C), en verde. Si `agent/ALL-1-leves` aún existe, la fusión de E
   se cortó: repetir `merge-branch.sh` sin `--defer-check`.
-- **Falta:** el check completo de la fusión de E y su subida; comparar lo fusionado con la tarea y marcar la aceptación;
-  `/code-review` del bloque desde `dbaa241`; subir `version/0.8.0`, que solo existe en local, y abrir el PR hacia ella, en
-  inglés. Las subidas, con `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
-- **Pregunta abierta para la persona:** si `GVSD_HOME` debe mover también el cerrojo, el estado y el registro del Vigía.
+- **Revisión de cierre hecha** (`dbaa241...000d2b1`): sin nada grave ni medio, tres leves cerrados; aceptación marcada salvo
+  la medida en la Deck. El check completo salió verde en la fusión de los cinco trozos, antes de esos leves.
+- **Falta:** confirmar con `git ls-remote` la última subida (su `pre-push` corre el check completo) y leer su CI; subir
+  `version/0.8.0`, que solo existe en local, y abrir el PR hacia ella, en inglés. Las subidas, con
+  `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
+- **Pregunta abierta para la persona:** (Q-143) si `GVSD_HOME` debe mover también el cerrojo, el estado y el registro del Vigía.
 - **Para medir en la Deck** (la persona): la rama sigue en 0.7.0 y `install_cli` no recopia una versión ya presente; subir
   la versión, borrar esa copia o usar `GVSD_BIN`.
 

@@ -15,12 +15,12 @@ y la app lo usan. Leves del Vigía de `docs/records/pending.md` (Q-131): «Revis
 
 ## Acceptance
 
-- [ ] `gvsd inbox --all --json` valida contra `gvsd.inboxes/1` y da, por Repo, lo mismo que `gvsd inbox --repo`.
-- [ ] Un solo fetch del Repo de datos por llamada (test con git contado) y etiquetas de varios Repos en paralelo.
-- [ ] `--all --ack` falla con `usage` y su motivo.
+- [x] `gvsd inbox --all --json` valida contra `gvsd.inboxes/1` y da, por Repo, lo mismo que `gvsd inbox --repo`.
+- [x] Un solo fetch del Repo de datos por llamada (test con git contado) y etiquetas de varios Repos en paralelo.
+- [x] `--all --ack` falla con `usage` y su motivo.
 - [ ] El Vigía hace una sola llamada por ronda; medido en la Deck con todos los Repos: segundos (lo mide la persona).
-- [ ] Leves del Vigía cerrados o, si no se cierran, apuntados con el motivo.
-- [ ] Revisión del bloque.
+- [x] Leves del Vigía cerrados o, si no se cierran, apuntados con el motivo.
+- [x] Revisión del bloque.
 
 ## Files
 

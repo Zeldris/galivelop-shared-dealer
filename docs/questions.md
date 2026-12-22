@@ -1279,3 +1279,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) Una Notificación cuando un mensaje entra en Retraso, una sola vez por mensaje y tipo, agrupada con las demás de la ronda
 - Answer: a
 - Answered: 2026-12-22
+
+## Q-143
+- Refs: ALL-1
+- Status: open
+- Asked: 2026-12-22
+- Question: ¿Debe GVSD_HOME mover también el cerrojo, el estado y el registro del Vigía? a) no, siguen en la carpeta de configuración de la app, b) sí, van con GVSD_HOME
+- Recommendation: a) Dejarlos en la carpeta de configuración de la app, como se decidió en la v0.3

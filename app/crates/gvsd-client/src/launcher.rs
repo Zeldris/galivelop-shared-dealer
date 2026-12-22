@@ -98,6 +98,12 @@ pub enum CallError {
 }
 
 impl CallError {
+    /// Whether it is that of a `gvsd` older than `inbox --all`: argparse does not know the option.
+    pub fn lacks_inbox_all(&self) -> bool {
+        matches!(self, Self::Cli(cli)
+            if cli.code == "usage" && cli.message.contains("unrecognized arguments: --all"))
+    }
+
     /// A stable code: the CLI's own, or one of the app for the other failures.
     pub fn code(&self) -> &str {
         match self {
