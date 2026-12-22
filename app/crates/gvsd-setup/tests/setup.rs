@@ -610,6 +610,31 @@ fn home_tilde_backslash_only_on_windows() {
     let env = env_of(&[("GVSD_HOME", "~\\g"), ("USERPROFILE", "C:\\Users\\u")]);
     assert_eq!(
         gvsd_home(&env, Os::Windows, Path::new("/work")),
-        PathBuf::from("C:\\Users\\u").join("g")
+        PathBuf::from("C:\\Users\\u\\g")
     );
+}
+
+/// The expected values are what `os.path.abspath` (posixpath and ntpath) gives for each text.
+#[test]
+fn home_variable_is_normalized_like_abspath() {
+    for (os, cwd, raw, expected) in [
+        (Os::Linux, "/w", "/a/link/../g", "/a/g"),
+        (Os::Linux, "/w", "/a/./b//c/", "/a/b/c"),
+        (Os::Linux, "/w", "/../../g", "/g"),
+        (Os::Linux, "/w/x", "../g", "/w/g"),
+        (Os::Windows, "C:\\w", "C:/a/link/../g/", "C:\\a\\g"),
+        (Os::Windows, "C:\\w", "D:\\..\\g", "D:\\g"),
+        (Os::Windows, "C:\\w", "\\a\\.\\g", "C:\\a\\g"),
+        (
+            Os::Windows,
+            "C:\\w",
+            "\\\\srv\\share\\..\\g",
+            "\\\\srv\\share\\g",
+        ),
+    ] {
+        let pairs = [("GVSD_HOME", raw)];
+        let env = env_of(&pairs);
+        let home = gvsd_home(&env, os, Path::new(cwd));
+        assert_eq!(home.as_os_str(), expected, "{raw}");
+    }
 }
