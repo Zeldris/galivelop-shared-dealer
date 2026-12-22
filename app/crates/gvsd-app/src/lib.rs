@@ -168,14 +168,8 @@ fn watch_window(mut model: State<Model>) {
             timer(WINDOW_LOOK).await;
             let focused = *Platform::get().current_window().is_app_focused.peek();
             let now = std::time::Instant::now();
-            let (due, changed) = {
-                let model = model.peek();
-                (
-                    model.window_refresh_due(focused, now),
-                    model.focus_changed(focused),
-                )
-            };
-            if due || changed {
+            let wanted = model.peek().window_wants_tick(focused, now);
+            if wanted {
                 model.write().window_tick(focused, now);
             }
         }
