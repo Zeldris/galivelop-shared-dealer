@@ -1,5 +1,5 @@
-//! The documents `gvsd … --json` prints on success: `gvsd.repos/1`, `gvsd.inbox/1`, `gvsd.list/1`,
-//! `gvsd.message/1` (schemas in `gvsd/schemas/`) and the answer of a write (h3-cli.md §Salida y errores).
+//! The documents `gvsd … --json` prints on success: `gvsd.repos/1`, `gvsd.inbox/1`,
+//! `gvsd.inboxes/1`, `gvsd.list/1`, `gvsd.message/1` (schemas in `gvsd/schemas/`) and the answer of a write (h3-cli.md §Salida y errores).
 //!
 //! Faithful to the schemas: optional fields are `Option` (or `false`/empty when the schema says the field only
 //! appears when it is true or non-empty). They are read tolerantly on purpose, so that a newer CLI does not break
@@ -199,6 +199,21 @@ pub struct Inbox {
     /// Only with `--ack`.
     #[serde(default)]
     pub ack: Option<InboxAck>,
+}
+
+/// `gvsd.inboxes/1`: what `inbox --all --json` gives.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Inboxes {
+    pub kind: String,
+    pub at: String,
+    /// One per Repo of `repo list`, in its order.
+    pub inboxes: Vec<Inbox>,
+    /// The refresh failed and the local clone was read.
+    #[serde(default)]
+    pub stale: bool,
+    /// When `stale`, the last instant the clone was up to date.
+    #[serde(default)]
+    pub synced: Option<String>,
 }
 
 /// A message that still asks something of the acting repo.

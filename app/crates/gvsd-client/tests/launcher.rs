@@ -443,6 +443,81 @@ fn the_reads_pass_their_filters_and_no_repo_when_they_do_not_act() {
     );
 }
 
+/// A `gvsd.inboxes/1` made by hand, with one `gvsd.inbox/1` per element of `inboxes` and `extra` members.
+fn inboxes(inboxes: &[String], extra: &str) -> String {
+    format!(
+        r#"{{"kind":"gvsd.inboxes/1","at":"2000-01-01T00:00:00.000Z","inboxes":[{}]{extra}}}"#,
+        inboxes.join(",")
+    )
+}
+
+#[test]
+fn all_the_inboxes_come_in_one_call_without_a_repo() {
+    let first = fixture("inbox.json");
+    let second = r#"{"kind":"gvsd.inbox/1","repo":"acme/galivelop-grun","at":"2000-01-01T00:00:00.000Z","items":[]}"#;
+    let fake = Fake::answering("all", &inboxes(&[first, second.into()], ""), 0);
+    let all = fake.launcher().inboxes().expect("the inboxes");
+    assert_eq!(
+        fake.args(),
+        ["inbox", "--json", "--via", "gvsd-app", "--all"]
+    );
+    let repos: Vec<(&str, usize)> = all
+        .inboxes
+        .iter()
+        .map(|inbox| (inbox.repo.as_str(), inbox.items.len()))
+        .collect();
+    assert_eq!(repos, [("acme/gart", 2), ("acme/galivelop-grun", 0)]);
+    assert_eq!((all.stale, all.synced), (false, None));
+}
+
+#[test]
+fn no_repos_give_no_inboxes() {
+    let fake = Fake::answering("all-empty", &inboxes(&[], ""), 0);
+    let all = fake.launcher().inboxes().expect("the inboxes");
+    assert_eq!(all.inboxes, []);
+}
+
+#[test]
+fn stale_inboxes_say_when_they_were_up_to_date() {
+    let stale = r#","stale":true,"synced":"1999-12-31T00:00:00.000Z""#;
+    let inbox =
+        format!(r#"{{"kind":"gvsd.inbox/1","repo":"acme/gart","at":"t","items":[]{stale}}}"#);
+    // A member of a newer CLI is ignored.
+    let document = inboxes(&[inbox], &format!(r#"{stale},"newer":1"#));
+    let fake = Fake::answering("all-stale", &document, 0);
+    let all = fake.launcher().inboxes().expect("the inboxes");
+    assert!(all.stale && all.inboxes[0].stale);
+    assert_eq!(all.synced.as_deref(), Some("1999-12-31T00:00:00.000Z"));
+    assert_eq!(all.inboxes[0].synced, all.synced);
+}
+
+#[test]
+fn inboxes_of_another_kind_are_an_error_of_the_app() {
+    let newer = inboxes(&[], "").replacen("gvsd.inboxes/1", "gvsd.inboxes/2", 1);
+    let fake = Fake::answering("all-kind", &newer, 0);
+    let failed = fake.launcher().inboxes().expect_err("another kind");
+    assert!(
+        matches!(&failed, CallError::BadOutput { error, .. }
+            if error == "expected kind gvsd.inboxes/1, got \"gvsd.inboxes/2\""),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_gvsd_without_all_refuses_it_with_its_usage() {
+    // What a `gvsd` older than `inbox --all` prints.
+    let old = r#"{"error": {"code": "usage", "message": "unrecognized arguments: --all (usage: gvsd [-h] [--version] command ...)"}}"#;
+    let fake = Fake::answering("all-old", old, 1);
+    let failed = fake.launcher().inboxes().expect_err("unknown option");
+    assert_eq!(failed.code(), "usage");
+    assert!(
+        failed
+            .to_string()
+            .starts_with("usage: unrecognized arguments: --all"),
+        "{failed}"
+    );
+}
+
 #[test]
 fn the_binary_comes_from_gvsd_bin_or_the_path() {
     let given = Launcher::from_variable(Some("/opt/gvsd/bin/gvsd".into()));
