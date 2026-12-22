@@ -11,21 +11,18 @@
 | **Rama** | `claude/v0.8-all-1`, desde `claude/v0.7-diseno` en `e5b1024` (trae `APP-4` y el diseño de la v0.8, que aún no están en `version/0.7.0`); su PR va a `version/0.8.0`, sacada de `version/0.7.0` en `a8f5d89` |
 | **Fase / tarea** | **v0.7 diseñada** ([`v0.7.md`](design/v0.7.md), Q-121 a Q-126 respondidas, todo «a»): `PRO-1`, `CON-1` y `PRO-2`. `CTR-4` fusionada en `version/0.7.0` (PR #36). v0.6 y v0.5 publicadas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` en curso** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), cinco trozos: A, B y C fusionados; D y E en marcha (ver «ALL-1, relevo»). Luego `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). |
+| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` en curso** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), los cinco trozos revisados y fusionados; falta cerrarla (ver «ALL-1, relevo»). Luego `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ### ALL-1, relevo
 
-- **Hecho:** A (`inbox --all`), B (`inboxes()` en `gvsd-client`) y C (el Vigía, `3c70a1c`), revisados y fusionados.
-- **D** (`agent/ALL-1-ventana`, desde `b81e13f`, solo en local): la ventana usa `inboxes()` y guarda todos los Buzones.
-  **E** (`agent/ALL-1-leves`, misma base, solo en local): leves de VIG-1 y VIG-2. Si no han devuelto informe, mirar
-  `git worktree list` y `git log` de cada rama antes de repetir el encargo.
-- **Falta:** revisar D y E con `gw-reviewer`; fusionar con `merge-branch.sh` (el último sin `--defer-check`: corre el
-  check completo); cerrar o anotar sus leves en `docs/records/pending.md`; comparar lo fusionado con la tarea y marcar
-  la aceptación; `/code-review` del bloque desde `dbaa241`; subir `version/0.8.0`, que solo existe en local, y abrir el
-  PR hacia ella, en inglés.
-- **CI:** leer el de `ea91cad` y el de la última subida con `ci-status.py --failed`. Las subidas, con
-  `TMPDIR=/home/deck/.cache/gvsd-tmp` (cuota de `/tmp`).
+- **Hecho:** A (`inbox --all`), B (`inboxes()` en `gvsd-client`), C (el Vigía), D (la ventana) y E (leves del Vigía),
+  cada uno revisado y fusionado. El CI de `3993202` (A, B y C), en verde. Si `agent/ALL-1-leves` aún existe, la fusión de E
+  se cortó: repetir `merge-branch.sh` sin `--defer-check`.
+- **Falta:** el check completo de la fusión de E y su subida; comparar lo fusionado con la tarea y marcar la aceptación;
+  `/code-review` del bloque desde `dbaa241`; subir `version/0.8.0`, que solo existe en local, y abrir el PR hacia ella, en
+  inglés. Las subidas, con `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
+- **Pregunta abierta para la persona:** si `GVSD_HOME` debe mover también el cerrojo, el estado y el registro del Vigía.
 - **Para medir en la Deck** (la persona): la rama sigue en 0.7.0 y `install_cli` no recopia una versión ya presente; subir
   la versión, borrar esa copia o usar `GVSD_BIN`.
 
