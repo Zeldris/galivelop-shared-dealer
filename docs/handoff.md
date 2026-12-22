@@ -11,7 +11,7 @@
 | **Rama** | `claude/v0.8-all-1`, desde `claude/v0.7-diseno` en `e5b1024` (trae `APP-4` y el diseño de la v0.8, que aún no están en `version/0.7.0`); su PR va a `version/0.8.0`, sacada de `version/0.7.0` en `a8f5d89` |
 | **Fase / tarea** | **v0.7 diseñada** ([`v0.7.md`](design/v0.7.md), Q-121 a Q-126 respondidas, todo «a»): `PRO-1`, `CON-1` y `PRO-2`. `CTR-4` fusionada en `version/0.7.0` (PR #36). v0.6 y v0.5 publicadas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` en curso** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), los cinco trozos revisados y fusionados; PR #39 abierto, falta fusionarlo y medir (ver «ALL-1, relevo»). Luego `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). |
+| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), los cinco trozos revisados y fusionados; PR #39 en `version/0.8.0`, falta solo medir (ver «ALL-1, relevo»). Sigue `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ### ALL-1, relevo
@@ -23,10 +23,10 @@
   la medida en la Deck. El check completo salió verde en la fusión de los cinco trozos, antes de esos leves.
 - **Subida de `9f9d272` rechazada** por un test de la app que dependía de la carga de la máquina
   (`a_double_tap_does_not_confirm`: los dos clics tardaron más que `CONFIRM_DELAY`); arreglado el test, no la app.
-- **PR #39** a `version/0.8.0` abierto (2026-12-22). La rama `version/0.8.0` se creó en GitHub con `gh api` sobre
-  `a8f5d89` (CI en verde), sin `pre-push` y con permiso de la persona: su check local fallaba por la carga de la
-  máquina y por el `tools/cargo.sh` anterior a `ec610fc`. **Falta:** CI verde del PR, fusionarlo y la medida en la Deck.
-  Las subidas, con `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
+- **PR #39 fusionado** en `version/0.8.0` (`73c309c`, 2026-12-22, confirmado por la persona). La rama `version/0.8.0`
+  se creó con `gh api` sobre `a8f5d89`, sin `pre-push` y con su permiso (check local caído por la carga y por el
+  `tools/cargo.sh` anterior a `ec610fc`). De `ALL-1` solo queda la medida en la Deck. **Siguiente:** `RET-1`, en rama
+  nueva desde `claude/v0.8-all-1`. Las subidas, con `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
 - **Pregunta abierta para la persona:** (Q-143) si `GVSD_HOME` debe mover también el cerrojo, el estado y el registro del Vigía.
 - **Para medir en la Deck** (la persona): la rama sigue en 0.7.0 y `install_cli` no recopia una versión ya presente; subir
   la versión, borrar esa copia o usar `GVSD_BIN`.
