@@ -151,7 +151,8 @@ impl VigiaDir {
     }
 }
 
-/// The last lines of `text`: at most [`LOG_LINES`], and no more than fit in [`LOG_KEPT_BYTES`].
+/// The last lines of `text`: at most [`LOG_LINES`], and no more than fit in [`LOG_KEPT_BYTES`]. The last one always
+/// stays, cut if it does not fit by itself.
 pub fn last_lines(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut bytes = 0;
@@ -159,13 +160,19 @@ pub fn last_lines(text: &str) -> String {
         .iter()
         .rev()
         .take(LOG_LINES)
-        .take_while(|line| {
+        .enumerate()
+        .take_while(|(at, line)| {
             bytes += line.len() + 1;
-            bytes <= LOG_KEPT_BYTES
+            *at == 0 || bytes <= LOG_KEPT_BYTES
         })
         .count();
-    let start = lines.len() - kept;
-    lines[start..].join("\n") + "\n"
+    let mut out = lines[lines.len() - kept..].join("\n");
+    let mut end = out.len().min(LOG_KEPT_BYTES - 1);
+    while !out.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.truncate(end);
+    out + "\n"
 }
 
 /// `old` with `line` at the end, without its first lines past [`LOG_LINES`].
@@ -1363,6 +1370,7 @@ else:
         let new = acquire(&temp.0, "new 2", &mut |duration| {
             assert_eq!(duration, TICK);
             ticks += 1;
+            assert!(ticks < 500, "the lock was not released");
             match old.borrow_mut().take() {
                 Some(held) => {
                     assert!(held.replaced());
@@ -1751,6 +1759,14 @@ else:
         dir.log("second");
         let log = fs::read_to_string(dir.path(LOG_FILE)).expect("log");
         assert!(log.starts_with(&cut), "the second line rewrote the log");
+    }
+
+    #[test]
+    fn a_last_line_longer_than_the_cut_stays_cut() {
+        let cut = last_lines(&format!("old\n12 {}\n", "ñ".repeat(LOG_KEPT_BYTES)));
+        assert!(cut.starts_with("12 ñ") && cut.ends_with("ñ\n"));
+        assert!(cut.len() <= LOG_KEPT_BYTES, "{}", cut.len());
+        assert!(cut.len() > LOG_KEPT_BYTES - 3, "{}", cut.len());
     }
 
     #[test]

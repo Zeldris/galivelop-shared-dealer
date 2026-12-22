@@ -93,7 +93,8 @@ fn normalized(path: PathBuf, os: Os, cwd: &Path) -> PathBuf {
 }
 
 /// `ntpath.abspath` by text (a Linux host does not know `\` nor drives): the drive or `\\server\share` stays, and a
-/// rooted path without one takes the drive of `cwd`.
+/// rooted path without one takes the drive of `cwd`. `C:g` hangs from `cwd` when it is on that drive (from the root of the drive when not: the
+/// folder of another drive is not known here).
 fn normalized_windows(path: &Path, cwd: &Path) -> PathBuf {
     let text = path.to_string_lossy().replace('/', "\\");
     let (drive, rest) = if let Some(unc) = text.strip_prefix("\\\\") {
@@ -107,8 +108,19 @@ fn normalized_windows(path: &Path, cwd: &Path) -> PathBuf {
     } else {
         ("", text.as_str())
     };
+    let cwd = cwd.to_string_lossy().replace('/', "\\");
+    let from = match cwd.get(..2) {
+        Some(of_cwd)
+            if drive.ends_with(':')
+                && !rest.starts_with('\\')
+                && of_cwd.eq_ignore_ascii_case(drive) =>
+        {
+            &cwd[2..]
+        }
+        _ => "",
+    };
     let mut parts: Vec<&str> = Vec::new();
-    for part in rest.split('\\') {
+    for part in from.split('\\').chain(rest.split('\\')) {
         match part {
             "" | "." => {}
             ".." => {
@@ -117,7 +129,6 @@ fn normalized_windows(path: &Path, cwd: &Path) -> PathBuf {
             other => parts.push(other),
         }
     }
-    let cwd = cwd.to_string_lossy();
     let drive = match cwd.get(..2) {
         Some(of_cwd) if drive.is_empty() && of_cwd.ends_with(':') => of_cwd,
         _ => drive,

@@ -625,6 +625,10 @@ fn home_variable_is_normalized_like_abspath() {
         (Os::Windows, "C:\\w", "C:/a/link/../g/", "C:\\a\\g"),
         (Os::Windows, "C:\\w", "D:\\..\\g", "D:\\g"),
         (Os::Windows, "C:\\w", "\\a\\.\\g", "C:\\a\\g"),
+        (Os::Windows, "C:\\w\\x", "C:g", "C:\\w\\x\\g"),
+        (Os::Windows, "C:\\w\\x", "c:..\\g", "c:\\w\\g"),
+        (Os::Windows, "C:\\w\\x", "C:", "C:\\w\\x"),
+        (Os::Windows, "C:\\w\\x", "D:g", "D:\\g"),
         (
             Os::Windows,
             "C:\\w",
