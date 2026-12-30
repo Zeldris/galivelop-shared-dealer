@@ -50,7 +50,7 @@ class SendConsultaTest(ConsultaTestCase):
         self.assertIn("(by 2027-02-28)", out)
 
     def test_options_of_a_consulta_with_another_type_are_usage_errors(self):
-        for option, value in (("--path", "src/a.rs"), ("--commit", SHA), ("--deadline", "2027-02-28")):
+        for option, value in (("--path", "src/a.rs"), ("--commit", SHA)):
             message = self.error("usage", "send", "gart", "--type", "contrato", "--title", "T", option, value,
                                  cwd=self.grun)
             self.assertIn(f"{option} goes with --type consulta, not contrato", message)

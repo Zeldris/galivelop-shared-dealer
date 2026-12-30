@@ -156,10 +156,13 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   estándar; pedir la entrada estándar también el cuerpo es `usage`). Archivo ilegible, JSON mal formado (claves
   repetidas, `NaN`, anidado sin fin), no un arreglo, Pieza inválida o clave repetida: `usage`, con la posición y la
   clave de la Pieza, y nada escrito. Sin la opción, el evento es el de siempre.
-- `--path`, `--commit` y `--deadline` (v0.7) acotan una Consulta y solo valen con `--type consulta` (`usage` con otro
+- `--path` y `--commit` (v0.7) acotan una Consulta y solo valen con `--type consulta` (`usage` con otro
   tipo): `--path` repetible y relativa a la raíz del Destino, `--commit` hexadecimal de 4 a 64 (se guarda tal cual, sin
-  comprobarlo en git), `--deadline` una fecha real `AAAA-MM-DD`. Una Consulta no admite `--pieces-file` ni `--wait`.
-  Datos del `created`: `paths`, `commit`, `deadline`.
+  comprobarlo en git). Una Consulta no admite `--pieces-file` ni `--wait`.
+  Datos del `created`: `paths`, `commit`.
+- `--deadline` (RET-1) es el Plazo de una Petición de cualquier tipo: una fecha real `AAAA-MM-DD` (`usage` si no). En una
+  Consulta es el dato `deadline` del `created`; en las demás, un evento `deadline` del Origen en el mismo commit, para
+  que un `gvsd` anterior, que no admite ahí la fecha, siga viendo la Petición.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
@@ -217,6 +220,7 @@ escribe el `publish` del Dueño (`gvsd/change.py`):
 | `agree <id> --person [--reason …]` / `object <id> --person --reason <texto>` | `agree` / `object` | un Consumidor de un Cambio de contrato, tras su Acuse y hasta que se publique |
 | `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | `--objection <repo>`: el Dueño contesta la Objeción de ese Consumidor; en otro Canal, `usage` |
 | `wait <id> <repo>@<versión>` | `wait` | |
+| `deadline <id> <AAAA-MM-DD>` | `deadline` | pone o cambia el Plazo de una Petición; solo el Origen, desde cualquier estado no final; una fecha que no existe, `usage`; con permisos activos exige `sends` |
 
 - Antes de escribir, la CLI aplica el evento con el núcleo sobre el estado del intento (`compute` con el evento nuevo
   añadido): si el núcleo lo ignoraría, `not_allowed` con su motivo y nada escrito. Así no hay dos tablas de
@@ -224,6 +228,7 @@ escribe el `publish` del Dueño (`gvsd/change.py`):
   **(por defecto)** El motivo va entre paréntesis en el mensaje y, con `--json`, en `error.reason`
   (`{"error": {"code": "not_allowed", "message", "reason"}}`). Si el evento nuevo, por su `at`, haría que otro ya escrito
   dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
+  Lo es igual un `deadline` o un `wait` que otro ya escrito con un `at` posterior pisaría.
 - En un Cambio de contrato, `clock` es también una respuesta que no es posterior a lo último del Consumidor que toca (h1
   §Eventos contradictorios). Si aun con el reloj en hora no valdría, el motivo es ese otro.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve

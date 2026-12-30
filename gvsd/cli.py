@@ -314,7 +314,7 @@ def _add_message_commands(commands: Any) -> None:
     send.add_argument("--commit", metavar="SHA",
                       help="a commit of the destination the question is about (only with --type consulta)")
     send.add_argument("--deadline", metavar="YYYY-MM-DD",
-                      help="the date by which the answer is wanted (only with --type consulta)")
+                      help="the date by which the request is wanted (the answer, for a consulta)")
     send.set_defaults(run=_run_send)
     notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
                                  description="Send a notice (a message that asks for nothing but to be seen).")
@@ -420,6 +420,12 @@ def _add_message_commands(commands: Any) -> None:
     wait.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     wait.add_argument("until", metavar="REPO@VERSION", help="the repo and the version, like grun@0.4")
     wait.set_defaults(run=_run_transition, event="wait")
+    deadline = commands.add_parser("deadline", parents=[_common(read=False)], help="set the deadline of a request (the "
+                                                                                  "origin)",
+                                   description="Set or change the date by which a request is wanted.")
+    deadline.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    deadline.add_argument("date", metavar="YYYY-MM-DD", help="the new deadline")
+    deadline.set_defaults(run=_run_transition, event="deadline")
 
 
 def _add_delivery_commands(commands: Any) -> None:
@@ -890,10 +896,20 @@ def _prefetch(found: Optional[ops.Versions], checker: Optional[delivery.Checker]
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
+def _check_date(value: str, name: str) -> str:
+    """`value` si es una fecha real `AAAA-MM-DD`; `usage` si no (`name` es la opción o el argumento que la da)."""
+    try:
+        if not _DATE.match(value):
+            raise ValueError
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        raise GvsdError("usage", f"{name} is a date like 2027-01-31, not {value!r}") from None
+    return value
+
+
 def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
-    """`--path`, `--commit` y `--deadline` de `send`, solo con `--type consulta` (`usage` si no); los que se dieron."""
-    given = [name for name, value in (("--path", options.path), ("--commit", options.commit),
-                                      ("--deadline", options.deadline)) if value]
+    """`--path` y `--commit` de `send`, solo con `--type consulta` (`usage` si no); los que se dieron."""
+    given = [name for name, value in (("--path", options.path), ("--commit", options.commit)) if value]
     if options.type != "consulta":
         if given:
             raise GvsdError("usage", f"{given[0]} goes with --type consulta, not {options.type}")
@@ -907,15 +923,6 @@ def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
         scope["commit"] = delivery.parse(options.commit, None, None)["commit"]
         if len(scope["commit"]) < change.MIN_COMMIT:
             raise GvsdError("usage", f"--commit needs at least {change.MIN_COMMIT} hex digits: {options.commit!r}")
-    if options.deadline is not None:
-        try:
-            if not _DATE.match(options.deadline):
-                raise ValueError
-            datetime.strptime(options.deadline, "%Y-%m-%d")
-        except ValueError:
-            raise GvsdError("usage", f"--deadline is a date like 2027-01-31, not {options.deadline!r}") from None
-    if options.deadline is not None:
-        scope["deadline"] = options.deadline
     return scope
 
 
@@ -925,6 +932,8 @@ def _run_send(call: _Call) -> Output:
     pieces = _pieces(options, call)
     body = _text(options.body, options.body_file, "body", call)
     scope = _consulta_scope(options)
+    if options.deadline is not None:
+        scope["deadline"] = _check_date(options.deadline, "--deadline")
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
@@ -1061,13 +1070,16 @@ def _run_transition(call: _Call) -> Output:
     wait = getattr(options, "until", None)
     if wait is not None:
         ops.parse_wait(wait)  # un `usage` antes de tocar la red
+    deadline = getattr(options, "date", None)
+    if deadline is not None:
+        _check_date(deadline, "the date")
     acting = context.acting_reference(options.repo, call.cwd)
     actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
     found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
         acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found,
         objection=getattr(options, "objection", None),
-        version=getattr(options, "version", None)),
+        version=getattr(options, "version", None), deadline=deadline),
         _prefetch(found))
 
 

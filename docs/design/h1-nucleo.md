@@ -50,7 +50,7 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 
 | `event` | Canal | `data` |
 |---|---|---|
-| `created` | todos | `channel` (`request`, `notice`, `announcement`), `to` (Destino; no en Anuncio), `title`, `body` (opcional); en Petición `request_type` (Tipo de petición), `wait` (opcional) y, solo con `request_type` `activo`, `pieces` (Piezas); en Anuncio `version` |
+| `created` | todos | `channel` (`request`, `notice`, `announcement`), `to` (Destino; no en Anuncio), `title`, `body` (opcional); en Petición `request_type` (Tipo de petición), `wait` (opcional), solo con `request_type` `consulta`, `deadline` (opcional, el Plazo; el de las demás va en un evento `deadline` aparte, para que un `gvsd` anterior no dé por inválido el `created`) y, solo con `request_type` `activo`, `pieces` (Piezas); en Anuncio `version` |
 | `ack` | Petición, Aviso | — |
 | `accept`, `reject` | Petición | `reason` (opcional) |
 | `deliver` | Petición | `delivery`: un objeto con una sola clave, `{"commit": "<sha>"}`, `{"version": "0.4"}` o `{"file": "<ruta>"}`; `files` (opcional, solo con `delivery.commit`, que entonces es el sha entero, de 40 o 64 hexadecimales; sin `files`, de 7 a 64): los archivos entregados |
@@ -58,6 +58,7 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 | `close`, `withdraw` | Petición (`withdraw` también Aviso) | `reason` (opcional) |
 | `reply` | Petición | `text` (mensaje del Hilo) |
 | `wait` | Petición | `wait` (pone o cambia la Espera de versión) |
+| `deadline` | Petición | `deadline`: `AAAA-MM-DD` (pone o cambia el Plazo; una fecha que no existe, `bad_content`) |
 
 Los del Cambio de contrato (`change`, v0.6) están en la tabla de [`v0.6.md`](v0.6.md#contratos-por-defecto): `created`,
 `ack`, `agree`, `object`, `reply`, `publish`, `adapt`, `close` y `withdraw`. `reply` con `objection` y `close` sin
@@ -95,6 +96,7 @@ cumple.
 | `withdraw` | cualquiera no final | `withdrawn` | Origen, cualquiera |
 | `reply` | cualquiera no final | (igual) | Origen o Destino |
 | `wait` | `open` | (igual) | Origen, cualquiera |
+| `deadline` | cualquiera no final | (igual) | Origen, cualquiera |
 
 - **(por defecto)** Mientras está en `waiting`, el Destino no puede dar Acuse: el Origen todavía no necesita que lo
   vea. Al cumplirse la Espera, vuelve a `open` sin ningún evento.

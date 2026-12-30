@@ -897,6 +897,39 @@ class Consulta(unittest.TestCase):
         self.assertEqual((m.paths, m.commit, m.deadline), ([], None, None))
 
 
+class Deadline(unittest.TestCase):
+    def move(self, n, date="2027-03-01", repo=ORIGIN):
+        return ev("deadline", n, repo, {"deadline": date})
+
+    def test_any_request_keeps_the_deadline_and_the_origin_moves_it(self):
+        self.assertEqual(one([created(), self.move(1, "2027-02-28")]).deadline, "2027-02-28")
+        m = one([created(), self.move(1, "2027-02-28"), self.move(2)])
+        self.assertEqual((m.deadline, m.status, m.updated, m.last_by), ("2027-03-01", "open", at(2), ORIGIN))
+
+    def test_in_waiting_and_delivered(self):
+        waiting = one([created(wait={"repo": OTHER, "version": "9"}), self.move(1)])
+        self.assertEqual((waiting.effective_status, waiting.deadline), ("waiting", "2027-03-01"))
+        delivered = one([created(), ev("ack", 1, DEST), ev("accept", 2, DEST, actor="person"),
+                         ev("deliver", 3, DEST, {"delivery": {"commit": "abc1234"}}), self.move(4)])
+        self.assertEqual((delivered.status, delivered.deadline), ("delivered", "2027-03-01"))
+
+    def test_why_it_is_ignored(self):
+        notice = ev("created", 0, ORIGIN, {"channel": "notice", "to": DEST, "title": "t"})
+        for events, code in (([created(), self.move(1, repo=DEST)], core.WRONG_REPO),
+                             ([created(), self.move(1, "2027-02-30")], core.BAD_CONTENT),
+                             ([notice, self.move(1)], core.CHANNEL_NOT_ALLOWED),
+                             ([proposal(), self.move(1)], core.CHANNEL_NOT_ALLOWED),
+                             ([created(), ev("withdraw", 1, ORIGIN), self.move(2)], core.AFTER_FINAL)):
+            result = core.compute(events)
+            self.assertEqual((result.messages[MSG].deadline, codes(result)), (None, [code]), code)
+
+    def test_only_a_consulta_has_the_deadline_in_its_created(self):
+        for event, code in ((created(deadline="2027-02-28"), core.INVALID),
+                            (created(request_type="consulta", deadline="2027-02-30"), core.BAD_CONTENT)):
+            result = core.compute([event])
+            self.assertEqual((result.messages, codes(result)), ({}, [code]), code)
+
+
 class Proposal(unittest.TestCase):
     """El Canal Propuesta al flujo (v0.7): `open` -> `seen` -> `accepted`/`rejected`/`deferred`; `accepted` -> `applied`."""
 
