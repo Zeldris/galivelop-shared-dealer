@@ -59,6 +59,7 @@ gvsd-data/
   README.md                                    qué es y que no se edita a mano
   repos/<owner>__<nombre>.json                 gvsd.repo/1
   consumes/<owner>__<nombre>.json              gvsd.consumes/1 (v0.6): los contratos que consume ese Repo
+  gvsd-settings.json                           gvsd.settings/1 (v0.8): ajustes; puede no estar
   messages/<id del mensaje>/<id del evento>-<event>.json   gvsd.event/1
 ```
 
@@ -70,6 +71,11 @@ gvsd-data/
   marca (`not_a_data_repo`), salvo `init` en un repo vacío, que la crea.
 - **Rama (por defecto):** la rama por defecto del remoto (`git ls-remote --symref <remoto> HEAD`); en un remoto vacío,
   `main`.
+
+- **Ajustes (v0.8, RET-1):** `gvsd-settings.json` cumple `gvsd.settings/1`: `kind` y `idle_days` (1 a 365), los días sin
+  moverse para el Retraso. `init` no lo crea. Sin el archivo, 7. Si no se entiende, 7 y un problema en `check`; lo demás
+  se lee igual. No va en la marca: su esquema es cerrado y un `gvsd` anterior rechazaría el Repo de datos entero. Ese
+  `gvsd` anterior lee y escribe como siempre; solo señala el archivo en `check` (`unknown_file`).
 
 ## Leer (Q-22)
 
@@ -88,6 +94,7 @@ gvsd-data/
 | `repos` | `owner/nombre` → documento `gvsd.repo/1` válido |
 | `consumes` | `owner/nombre` → documento `gvsd.consumes/1` válido, sin identificadores repetidos y con instantes reales (vacío en un Repo de datos de antes de la v0.6) |
 | `problems` | `(ruta, motivo)` de lo que no entra: `bad_json`, `misplaced` (nombre o carpeta que no casa), `invalid` (Repo o Consumo que no cumple su esquema, o con un identificador repetido), `unknown_file` |
+| `idle_days`, `idle_default` | los días de `gvsd-settings.json`; 7 y `True` sin el archivo o si no se entiende |
 | `synced` | instante de la última sincronización con éxito (guardado en `.git/gvsd-synced` del clon), o `None` |
 | `stale` | `True` si esta lectura pidió refresco y no lo consiguió |
 | `head` | commit leído |
@@ -124,9 +131,11 @@ gvsd-data/
 - `consumes/<owner>__<nombre>.json` (v0.6, CTR-1): crear o reemplazar; cumple `gvsd.consumes/1`, sin identificador
   repetido, y su `repo` casa con el nombre (el mismo que el de `repos/`). Un `consumes/` que no se entiende solo se
   informa en `check`: no cierra los permisos (eso es `members/`) ni impide leer lo demás, y no se reescribe.
+- `gvsd-settings.json`: crear o reemplazar; cumple `gvsd.settings/1`.
 - `gvsd-data.json` y `README.md`: solo `init`.
 - Una ruta que la lectura no entendió (en `Snapshot.problems`: un Miembro, un Repo o un `consumes/` ilegible) no se reescribe
-  (`bad_write`): se arregla o se borra a mano.
+  (`bad_write`): se arregla o se borra a mano. Salvo `gvsd-settings.json`, que no
+  guarda historial: se rehace entero.
 - Un `Write` sin archivos es un error de quien llama (`bad_write`).
 
 **Commits (por defecto):** el autor es la identidad de git configurada; si no hay, `gvsd <gvsd@invalid>`. Se pasan

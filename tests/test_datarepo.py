@@ -695,6 +695,33 @@ class ReadTest(DataRepoTestCase):
         self.assertIn("does not match its document", self.fails(
             "bad_write", repo.write, lambda snapshot: datarepo.Write({"members/otro.json": ana}, "x")))
 
+    def test_settings_are_read_and_written_like_the_rest(self):
+        where = "gvsd-settings.json"
+        repo = self.ready()
+        snapshot = repo.read()  # un Repo de datos sin el archivo
+        self.assertEqual((snapshot.idle_days, snapshot.idle_default, snapshot.problems), (7, True, []))
+        self.assertNotIn(where, self.remote_files())
+        doc = {"kind": "gvsd.settings/1", "idle_days": 30}
+        repo.write(lambda s: datarepo.Write({where: doc}, "settings"))
+        snapshot = repo.read()
+        self.assertEqual((snapshot.idle_days, snapshot.idle_default, snapshot.problems), (30, False, []))
+        for bad in ({where: dict(doc, idle_days=True)}, {where: repo_doc()}):
+            self.assertIn("not a valid gvsd.settings/1", self.fails(
+                "bad_write", repo.write, lambda s: datarepo.Write(bad, "x")))
+        self.assertIn("not a path", self.fails(
+            "bad_write", repo.write, lambda s: datarepo.Write({"repos/gvsd-settings.yaml": doc}, "x")))
+
+    def test_bad_settings_are_a_problem_and_can_be_rewritten(self):
+        where = "gvsd-settings.json"
+        self.seed({where: {"kind": "gvsd.settings/1", "idle_days": 366}, "repos/zeldris__grun.json": repo_doc()})
+        repo = self.open()
+        snapshot = repo.read()
+        self.assertEqual((snapshot.idle_days, snapshot.idle_default), (7, True))
+        self.assertEqual(snapshot.problems, [(where, "invalid")])
+        self.assertEqual(list(snapshot.repos), ["zeldris/grun"])
+        repo.write(lambda s: datarepo.Write({where: {"kind": "gvsd.settings/1", "idle_days": 2}}, "settings"))
+        self.assertEqual((repo.read().idle_days, repo.read().problems), (2, []))
+
     def test_bad_member_files_are_problems(self):
         ana = {"kind": "gvsd.member/1", "email": "ana@example.org", "history": []}
         self.seed({"members/ana__at__example.org.json": ana, "members/otro.json": dict(ana, history=[{

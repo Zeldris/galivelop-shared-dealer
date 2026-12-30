@@ -14,7 +14,7 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gvsd import consumes as consumption, context, core, datarepo, ids, inbox, members as team, schemas
-from gvsd.datarepo import Snapshot, Write
+from gvsd.datarepo import SETTINGS, Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
 PREFIX = "galivelop-"
@@ -489,6 +489,28 @@ def _other_admin(timeline: team.Timeline, target: str, at: str, activated: bool,
         return author != target
     return any(perms is not None and perms.admin
                for who in timeline.entries if who != target for perms in [timeline.at(who, at)])
+
+
+# --- ajustes del Repo de datos ---
+
+def settings_change(days: int, email: EmailSource, now: Clock = ids.now_instant) -> Op:
+    """`settings --idle-days`: reescribe `gvsd-settings.json`, también si estaba ilegible.
+
+    Con permisos activos, solo un admin (`not_permitted`, `no_email`). Ya escrito ese valor, `Unchanged`.
+    """
+    document = {"kind": "gvsd.settings/1", "idle_days": days}
+    problems = schemas.validate(document)
+    if problems:
+        raise GvsdError("usage", f"not valid settings: {'; '.join(problems)}")
+
+    def op(snapshot: Snapshot) -> Write:
+        perms = _member_perms(snapshot, email, now())
+        if perms is not None and not perms.admin:
+            raise Refused(team.NOT_PERMITTED, f"{email()} is not an admin: only an admin changes the settings")
+        if not snapshot.idle_default and snapshot.idle_days == days:
+            raise Unchanged(f"idle days are already {days}", document)
+        return Write({SETTINGS: document}, f"settings idle-days {days}")
+    return op
 
 
 # --- eventos de los mensajes ---

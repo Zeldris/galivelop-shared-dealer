@@ -389,6 +389,18 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   Espera dé el mismo estado a todos) (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
   acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
 
+### Ajustes (v0.8, RET-1)
+
+| Orden | Qué hace |
+|---|---|
+| `settings` | `{"idle_days", "default"}`: los días sin moverse para el Retraso; `default` si no los fija un archivo válido |
+| `settings --idle-days N` | los cambia; añade `action` (`changed` o `unchanged`), `commit` y `attempts` |
+
+- `N` es un entero de 1 a 365; si no, `usage`.
+- Con permisos activos solo cambia un admin (`not_permitted`, o `no_email`). Leer no pide nada.
+- El valor ya escrito no hace commit. Sin archivo, `--idle-days 7` sí lo escribe. Uno ilegible se reescribe.
+- No exige que el Repo actual esté dado de alta. `--no-refresh` no va con `--idle-days`.
+
 ### Versiones publicadas (Q-35)
 
 - Para cada Repo con una Espera de versión pendiente (en una Petición no final), la CLI lee sus etiquetas con
@@ -402,7 +414,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 
 ### `gvsd check`
 
-Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/`), eventos ignorados del núcleo con su motivo
+Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/` y `gvsd-settings.json`), eventos ignorados del núcleo con su motivo
 (h1), eventos inválidos y Repos de `to`, `wait`, `consumers` o `subscriptions` sin alta. `--json`, sin esquema propio
 **(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
 Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**
