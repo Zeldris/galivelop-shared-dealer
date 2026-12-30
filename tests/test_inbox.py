@@ -29,7 +29,7 @@ def msg(events, mid, versions=None):
 
 
 def build(events, repo, versions=None):
-    doc = inbox.build_inbox(core.compute(events, versions), repo, AT)
+    doc = inbox.build_inbox(core.compute(events, versions), repo, AT, idle_days=7)
     assert schemas.validate(doc) == [], schemas.validate(doc)
     return doc
 
@@ -151,6 +151,54 @@ class InboxTest(unittest.TestCase):
         self.assertEqual([i["id"] for i in build(events, OTHER)["items"]], [other])
 
 
+class LateInbox(unittest.TestCase):
+    """La lista `late`: todos los mensajes en Retraso del Repo, sin tocar `items`."""
+
+    def doc(self, events, repo, moment="2030-01-01T00:00:00.000Z"):
+        doc = inbox.build_inbox(core.compute(events), repo, moment, idle_days=7)
+        assert schemas.validate(doc) == [], schemas.validate(doc)
+        return doc
+
+    def test_absent_without_delays_and_items_unchanged(self):
+        now = self.doc([created()], DEST, AT)
+        later = self.doc([created()], DEST)
+        self.assertNotIn("late", now)
+        self.assertEqual(later["items"], now["items"])
+        self.assertEqual(len(later["late"]), 1)
+
+    def test_the_origin_sees_it_without_an_action(self):
+        events = [created(deadline="2026-12-10", request_type="consulta"), ack(), accept()]
+        doc = self.doc(events, ORIGIN)
+        self.assertEqual(doc["items"], [])
+        self.assertEqual(doc["late"], [{
+            "id": InboxTest.M, "short": ids.short_id("request", InboxTest.M), "channel": "request",
+            "request_type": "consulta", "status": "accepted", "role": "origin", "from": ORIGIN, "to": DEST,
+            "title": "t", "created": at(0), "updated": at(2), "deadline": "2026-12-10",
+            "late": [{"type": "overdue", "since": "2026-12-11T00:00:00.000Z"},
+                     {"type": "idle", "since": "2026-12-12T10:00:02.000Z"}]}])
+        self.assertEqual(self.doc(events, DEST)["late"][0]["role"], "destination")
+        self.assertNotIn("late", self.doc(events, OTHER))
+
+    def test_waiting_status_and_order_by_created(self):
+        first = ulid()
+        events = [created(5, wait={"repo": DEST, "version": "9"}), ev("deadline", 6, ORIGIN, {"deadline": "2026-12-10"})]
+        events += msg([ev("created", 1, ORIGIN, REQ)], first)
+        late = self.doc(events, DEST)["late"]
+        self.assertEqual([(i["id"], i["status"]) for i in late], [(first, "open"), (InboxTest.M, "waiting")])
+
+    def test_role_without_an_action(self):
+        events = [created(wait={"repo": DEST, "version": "9"}), ev("deadline", 1, ORIGIN, {"deadline": "2026-12-10"})]
+        for repo, role in ((DEST, "destination"), (ORIGIN, "origin")):
+            doc = self.doc(events, repo)
+            self.assertEqual((doc["items"], [i["role"] for i in doc["late"]]), ([], [role]))
+
+    def test_change(self):
+        doc = self.doc([change()], OWNER)
+        self.assertEqual((doc["items"], doc["late"][0]["role"], doc["late"][0]["to"]), ([], "origin", OWNER))
+        self.assertEqual(self.doc([change()], USER_A)["late"][0]["role"], "destination")
+        self.assertNotIn("late", self.doc([change()], OTHER))
+
+
 class ChangeInbox(unittest.TestCase):
     """La tabla de `docs/design/v0.6.md`, «Contratos», del Cambio de contrato."""
 
@@ -218,7 +266,7 @@ class ChangeInbox(unittest.TestCase):
         for n in range(1, len(events) + 1):
             result = core.compute(events[:n])
             message = next(iter(result.messages.values()))
-            item = inbox.build_inbox(result, OWNER, AT)["items"]
+            item = inbox.build_inbox(result, OWNER, AT, idle_days=7)["items"]
             with self.subTest(events=n):
                 if item:
                     self.assertEqual((item[0]["updated"], item[0]["last_by"]), (message.updated, message.last_by))

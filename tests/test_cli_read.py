@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -460,6 +461,70 @@ class ShowTest(ReadTestCase):
         self.assertIn(message, text)
         self.assertIn(ULID_A[:-6] + message[-6:], text)
         self.assertEqual(self.succeeds("show", short)["id"], message)  # la letra desambigua
+
+
+class LateTest(ReadTestCase):
+    """El Retraso en `inbox`, `list` y `show`, con los días del Repo de datos."""
+
+    def stuck(self, title="Stuck", at=OLD):
+        self.hand(ULID_A, "created", "acme/galivelop-grun",
+                  {"channel": "request", "to": "acme/gart", "title": title, "request_type": "contrato"}, at=at)
+        self.hand(ULID_A, "deadline", "acme/galivelop-grun", {"deadline": "2020-01-10"}, at=at)
+        self.pushed = self.commits()
+
+    MARKS = [{"type": "overdue", "since": "2020-01-11T00:00:00.000Z"},
+             {"type": "idle", "since": "2020-01-08T00:00:00.000Z"}]
+
+    def test_inbox_show_and_list_carry_it(self):
+        self.stuck()
+        for cwd in (self.gart, self.grun):
+            document = self.read_json("gvsd.inbox/1", "inbox", cwd=cwd)
+            self.assertEqual([(i["id"], i["late"]) for i in document["late"]], [(ULID_A, self.MARKS)])
+        self.assertEqual(self.read_json("gvsd.message/1", "show", ULID_A[-6:].lower())["late"], self.MARKS)
+        self.assertEqual(self.read_json("gvsd.list/1", "list")["items"][0]["late"], self.MARKS)
+        boxes = self.read_json("gvsd.inboxes/1", "inbox", "--all")["inboxes"]
+        self.assertEqual([len(box.get("late", [])) for box in boxes], [1, 1])
+
+    def test_text(self):
+        self.stuck()
+        why = "overdue since 2020-01-11T00:00:00.000Z, idle since 2020-01-08T00:00:00.000Z"
+        out = self.run_cli("inbox", cwd=self.grun)[1].splitlines()
+        self.assertEqual(out[:2], ["gvsd: inbox of acme/galivelop-grun: nothing pending, 1 late", "late:"])
+        self.assertRegex(out[2], rf"^{SHORT}  Stuck  \({why}\)$")
+        self.assertTrue(self.run_cli("list")[1].splitlines()[0].endswith(f"Stuck  (late: {why})"))
+        self.assertIn(f"late: {why}", self.run_cli("show", ULID_A[-6:].lower())[1].splitlines())
+
+    def test_a_title_cannot_forge_a_line(self):
+        self.stuck("Stuck\nP-000000  forged")
+        out = self.run_cli("inbox", cwd=self.grun)[1].splitlines()
+        self.assertEqual(len(out), 3)
+
+    def test_idle_days_come_from_the_data_repo(self):
+        three_days_ago = ids.format_instant((int(time.time()) - 3 * 86400) * 1000)
+        self.hand(ULID_A, "created", "acme/galivelop-grun",
+                  {"channel": "request", "to": "acme/gart", "title": "t", "request_type": "contrato"}, at=three_days_ago)
+        self.assertNotIn("late", self.read_json("gvsd.inbox/1", "inbox", cwd=self.gart))
+        self.succeeds("settings", "--idle-days", "2")
+        box = self.read_json("gvsd.inbox/1", "inbox", cwd=self.gart)["late"][0]
+        shown = self.read_json("gvsd.message/1", "show", ULID_A[-6:].lower())
+        listed = self.read_json("gvsd.list/1", "list")["items"][0]
+        for document in (box, shown, listed):
+            self.assertEqual([m["type"] for m in document["late"]], ["idle"])
+
+    def test_ack_gives_the_delays_left_after_it(self):
+        self.stuck()
+        document = self.read_json("gvsd.inbox/1", "inbox", "--ack", cwd=self.gart)
+        self.assertEqual([m["type"] for m in document["late"][0]["late"]], ["overdue"])
+        self.assertEqual(document["ack"]["action"], "acked")
+        again = self.read_json("gvsd.inbox/1", "inbox", "--ack", cwd=self.gart)
+        self.assertEqual((again["ack"]["action"], len(again["late"])), ("unchanged", 1))
+
+    def test_permissions_hide_the_delay_with_the_message(self):
+        self.stuck()
+        self.seed({members.path("t@invalid"): member("t@invalid", entry(OLD, "t@invalid", True,
+                                                                       receives=["acme/nobody"]))}, mark=False)
+        git.run("config", "--global", "user.email", "t@invalid")
+        self.assertNotIn("late", self.read_json("gvsd.inbox/1", "inbox", "--repo", "gart"))
 
 
 class CheckTest(ReadTestCase):

@@ -4,64 +4,23 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from gvsd import ids
-from gvsd.core import PENDING, SEEN, Message, Result
+from gvsd import ids, late
+from gvsd.core import Message, Result, asks
 
-# (canal, papel, estado) -> action
-_ACTIONS = {
-    ("request", "destination", "open"): "ack",
-    ("request", "destination", "seen"): "decide",
-    ("request", "destination", "accepted"): "deliver",
-    ("request", "origin", "delivered"): "close",
-    ("notice", "destination", "open"): "ack",
-    ("proposal", "destination", "open"): "ack",
-    ("proposal", "destination", "seen"): "decide",
-    ("proposal", "destination", "deferred"): "decide",
-    ("proposal", "destination", "accepted"): "apply",
-}
-
-
-def _entry(message: Message, repo: str) -> Optional[Tuple[str, str]]:
-    """`(papel, action)` de `repo` en el mensaje, o `None` si no le pide nada."""
-    if message.channel == "change":
-        return _change_entry(message, repo)
-    if message.channel == "request" and message.waiting:
-        return None
-    for role, who in (("destination", message.to), ("origin", message.origin)):
-        if who == repo:
-            action = _ACTIONS.get((message.channel, role, message.status))
-            if action is not None:
-                return role, action
-    return None
-
-
-def _change_entry(message: Message, repo: str) -> Optional[Tuple[str, str]]:
-    """Lo mismo en un Cambio de contrato: el Consumidor es `destination` y el Dueño, `origin`."""
-    if message.is_final:
-        return None
-    is_open, breaking = message.status == "open", message.contract["breaking"]
-    consumer = message.consumer(repo)
-    if consumer is not None:
-        if not is_open and consumer.adapted is None:
-            return "destination", "adapt"
-        if is_open and breaking and consumer.response in (PENDING, SEEN):
-            return "destination", "ack" if consumer.response == PENDING else "decide"
-    if repo == message.origin:
-        if any(c.open_objection for c in message.consumers):
-            return "origin", "answer"
-        if is_open and not (breaking and any(c.response in (PENDING, SEEN) for c in message.consumers)):
-            return "origin", "publish"
-    return None
-
-
-def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
+def build_inbox(result: Result, repo: str, at: str, *, idle_days: int) -> Dict[str, Any]:
     """El documento `gvsd.inbox/1` de `repo`: los mensajes que aún le piden algo, por `created` ascendente.
 
     `last_by` es el Repo del último evento del mensaje (de un Consumidor, del último que le concierne: los del Dueño y los suyos): el Vigía no notifica lo que movió el propio Repo.
+
+    `late`, solo si hay alguno, lleva todos los mensajes en Retraso de `repo`, le pidan algo o no (`gvsd.late`).
     """
     items: List[Dict[str, Any]] = []
+    stuck: List[Dict[str, Any]] = []
     for message in sorted(result.messages.values(), key=lambda m: (m.created, m.id)):
-        entry = _entry(message, repo)
+        entry = asks(message, repo)
+        marks = late.marks(message, at, idle_days, repo)
+        if marks:
+            stuck.append(_late_item(message, repo, entry, marks))
         if entry is None:
             continue
         role, action = entry
@@ -77,9 +36,34 @@ def build_inbox(result: Result, repo: str, at: str) -> Dict[str, Any]:
         if message.deadline is not None:
             item["deadline"] = message.deadline
         items.append(item)
-    return {"kind": "gvsd.inbox/1", "repo": repo, "at": at, "items": items}
+    document: Dict[str, Any] = {"kind": "gvsd.inbox/1", "repo": repo, "at": at, "items": items}
+    if stuck:
+        document["late"] = stuck
+    return document
 
 
-def build_inboxes(result: Result, repos: Iterable[str], at: str) -> Dict[str, Any]:
+def _late_item(message: Message, repo: str, entry: Optional[Tuple[str, str]],
+               marks: List[Dict[str, str]]) -> Dict[str, Any]:
+    """Un mensaje en Retraso: el papel es el de lo que le pide a `repo` y, si no le pide nada, el que tiene en él."""
+    change = message.channel == "change"
+    if entry is not None:
+        role = entry[0]
+    elif change:
+        role = "origin" if repo == message.origin else "destination"
+    else:
+        role = "destination" if repo == message.to else "origin"
+    item: Dict[str, Any] = {
+        "id": message.id, "short": ids.short_id(message.channel, message.id), "channel": message.channel,
+        "status": message.effective_status, "role": role, "from": message.origin,
+        "to": repo if change else message.to, "title": message.title, "created": message.created,
+        "updated": message.concern(repo, role)[0], "late": marks}
+    if message.request_type is not None:
+        item["request_type"] = message.request_type
+    if message.deadline is not None:
+        item["deadline"] = message.deadline
+    return item
+
+
+def build_inboxes(result: Result, repos: Iterable[str], at: str, *, idle_days: int) -> Dict[str, Any]:
     """El documento `gvsd.inboxes/1`: el Buzón de cada Repo de `repos`, en su orden, todos con el mismo `at`."""
-    return {"kind": "gvsd.inboxes/1", "at": at, "inboxes": [build_inbox(result, repo, at) for repo in repos]}
+    return {"kind": "gvsd.inboxes/1", "at": at, "inboxes": [build_inbox(result, repo, at, idle_days=idle_days) for repo in repos]}

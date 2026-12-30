@@ -926,7 +926,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         published = versions(snapshot)
         at = now()
         snapshot, before = compute_visible(snapshot, actor.get("email"), at, published)  # solo se acusa lo que se ve
-        document = inbox.build_inbox(before, repo, at)
+        document = inbox.build_inbox(before, repo, at, idle_days=snapshot.idle_days)
         events = []
         pending = []
         if any(item["action"] == "ack" for item in document["items"]):
@@ -957,7 +957,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
                                  f"{shown}: {ignored.text}", ignored.code)
         shorts = [item["short"] for item in pending]
         outcome.update(acked=[{"message": item["id"], "short": item["short"]} for item in pending],
-                       inbox=inbox.build_inbox(after, repo, at))
+                       inbox=inbox.build_inbox(after, repo, at, idle_days=snapshot.idle_days))
         subject = ", ".join(shorts) if len(shorts) <= 4 else f"{len(shorts)} messages"
         return Write({datarepo.event_path(event["message"], event["id"], "ack"): event for event in events},
                      f"ack {subject}")

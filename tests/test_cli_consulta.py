@@ -19,13 +19,13 @@ class ConsultaTestCase(MessagesTestCase):
 class SendConsultaTest(ConsultaTestCase):
     def test_the_event_carries_the_question_scope_and_deadline(self):
         document = self.ask("--path", "src/fonts.rs", "--path", "docs/", "--commit", SHA.upper(),
-                            "--deadline", "2027-02-28")
+                            "--deadline", "9999-12-31")
         self.assertEqual(document["status"], "open")
         [event] = self.events()
         self.assertEqual(event["data"], {
             "channel": "request", "to": "acme/gart", "title": "How does gart pick a font?",
             "body": "Where is the choice made?", "request_type": "consulta", "paths": ["src/fonts.rs", "docs"],
-            "commit": SHA, "deadline": "2027-02-28"})
+            "commit": SHA, "deadline": "9999-12-31"})
 
     def test_scope_and_deadline_are_optional(self):
         self.ask()
@@ -35,19 +35,19 @@ class SendConsultaTest(ConsultaTestCase):
             self.assertNotIn(key, event["data"])
 
     def test_show_and_inbox_have_the_type_the_scope_the_deadline(self):
-        message = self.ask("--path", "src/a.rs", "--deadline", "2027-02-28")["message"]
+        message = self.ask("--path", "src/a.rs", "--deadline", "9999-12-31")["message"]
         shown = self.validated(self.succeeds("show", message, cwd=self.gart), "gvsd.message/1")
         self.assertEqual((shown["request_type"], shown["paths"], shown["deadline"]),
-                         ("consulta", ["src/a.rs"], "2027-02-28"))
+                         ("consulta", ["src/a.rs"], "9999-12-31"))
         code, out, _ = self.run_cli("show", message, cwd=self.gart)
         self.assertIn("about: src/a.rs", out)
-        self.assertIn("answer wanted by: 2027-02-28", out)
+        self.assertIn("answer wanted by: 9999-12-31", out)
         inbox = self.validated(self.succeeds("inbox", cwd=self.gart), "gvsd.inbox/1")
         [item] = inbox["items"]
-        self.assertEqual((item["request_type"], item["deadline"], item["action"]), ("consulta", "2027-02-28", "ack"))
+        self.assertEqual((item["request_type"], item["deadline"], item["action"]), ("consulta", "9999-12-31", "ack"))
         code, out, _ = self.run_cli("inbox", cwd=self.gart)
         self.assertIn("request/consulta", out)
-        self.assertIn("(by 2027-02-28)", out)
+        self.assertIn("(by 9999-12-31)", out)
 
     def test_options_of_a_consulta_with_another_type_are_usage_errors(self):
         for option, value in (("--path", "src/a.rs"), ("--commit", SHA)):

@@ -179,6 +179,9 @@ class Message:
     delivery: Optional[Dict[str, str]] = None
     version: Optional[str] = None  # solo Anuncio
     waiting: bool = False  # calculado al final: hay una Espera sin cumplir
+    # Calculado al final, solo para el Retraso (no sale en ningún documento): el `at` del primer Anuncio que cumple la
+    # Espera de una Petición `open`; `None` si solo la cumplen etiquetas.
+    unblocked: Optional[str] = None
     replies: List[Reply] = field(default_factory=list)
     last_by: Optional[str] = None  # el Repo del último evento aplicado (`created`, respuesta o transición)
     pieces: List[Dict[str, Any]] = field(default_factory=list)  # las Piezas de la Petición `activo`
@@ -237,6 +240,53 @@ class Result:
     published: Dict[str, List[str]] = field(default_factory=dict)
 
 
+# (canal, papel, estado) -> action
+_ACTIONS = {
+    ("request", "destination", "open"): "ack",
+    ("request", "destination", "seen"): "decide",
+    ("request", "destination", "accepted"): "deliver",
+    ("request", "origin", "delivered"): "close",
+    ("notice", "destination", "open"): "ack",
+    ("proposal", "destination", "open"): "ack",
+    ("proposal", "destination", "seen"): "decide",
+    ("proposal", "destination", "deferred"): "decide",
+    ("proposal", "destination", "accepted"): "apply",
+}
+
+
+def asks(message: Message, repo: str) -> Optional[Tuple[str, str]]:
+    """`(papel, action)` de `repo` en el mensaje, o `None` si no le pide nada: la tabla del Buzón y del Retraso."""
+    if message.channel == "change":
+        return _change_entry(message, repo)
+    if message.channel == "request" and message.waiting:
+        return None
+    for role, who in (("destination", message.to), ("origin", message.origin)):
+        if who == repo:
+            action = _ACTIONS.get((message.channel, role, message.status))
+            if action is not None:
+                return role, action
+    return None
+
+
+def _change_entry(message: Message, repo: str) -> Optional[Tuple[str, str]]:
+    """Lo mismo en un Cambio de contrato: el Consumidor es `destination` y el Dueño, `origin`."""
+    if message.is_final:
+        return None
+    is_open, breaking = message.status == "open", message.contract["breaking"]
+    consumer = message.consumer(repo)
+    if consumer is not None:
+        if not is_open and consumer.adapted is None:
+            return "destination", "adapt"
+        if is_open and breaking and consumer.response in (PENDING, SEEN):
+            return "destination", "ack" if consumer.response == PENDING else "decide"
+    if repo == message.origin:
+        if any(c.open_objection for c in message.consumers):
+            return "origin", "answer"
+        if is_open and not (breaking and any(c.response in (PENDING, SEEN) for c in message.consumers)):
+            return "origin", "publish"
+    return None
+
+
 def _is_met(wait: Optional[Mapping[str, str]], published: Mapping[str, Iterable[str]]) -> bool:
     if not wait:
         return True
@@ -276,8 +326,13 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
         if reason:
             result.ignored.append(Ignored(ev["id"], ev["message"], reason[0], reason[1]))
     result.published = published
+    announced = [a for a in result.messages.values() if a.channel == "announcement"]  # por `(at, id)`
     for m in result.messages.values():
         m.waiting = m.channel == "request" and m.status == "open" and not _is_met(m.wait, published)
+        if m.channel == "request" and m.status == "open" and m.wait and not m.waiting:
+            m.unblocked = next((a.created for a in announced
+                                if _is_met(m.wait, {a.origin: filter(None, [normalize_published(a.version)])})),
+                               None)
     return result
 
 

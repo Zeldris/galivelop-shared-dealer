@@ -341,6 +341,10 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   Con permisos activos, `propose`, `ack`, `accept`, `reject`, `defer`, `apply`, `withdraw` y `reply` piden `sends` del
   Origen al Destino o `receives` del Destino, como las demás acciones (`not_permitted`).
 - Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
+- **Retraso (v0.8, RET-1):** `inbox` (también `--all` y `--ack`), `show` y `list` lo enseñan, con los días del Repo de
+  datos (ver `h1-nucleo.md`, «Retraso»). En texto, `inbox` añade «, N late» a su primera línea y, tras `late:`, una
+  línea por mensaje: corto, título y motivo (`overdue since …`, `idle since …`). `list` lo añade al final de la línea y
+  `show` da una línea `late:`.
 
 ### Equipos (v0.4, `docs/design/v0.4.md`)
 

@@ -43,7 +43,9 @@ Se crea **sin preguntar a la persona**: es parte del trabajo. Lo que decide la p
      `format`, `width`, `height` y `path` (solo informativa: dónde acabará en este repo). De 1 a 1000 Piezas; un JSON
      mal formado o una clave repetida da `usage`, sin escribir nada.
 3. Aviso: `gvsd notify <destino> --title "<qué>" --body-file - --json`.
-4. Apunta el id corto que devuelve (`P-…`, `A-…`) en la bitácora, junto a la tarea que lo necesita.
+4. Si la Petición se necesita para una fecha, dale Plazo: `gvsd send … --deadline AAAA-MM-DD` (cualquier tipo), o
+   `gvsd deadline <id> <fecha>` si la fecha llega o cambia después (solo el Origen).
+5. Apunta el id corto que devuelve (`P-…`, `A-…`) en la bitácora, junto a la tarea que lo necesita.
 
 ## Después
 
