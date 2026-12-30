@@ -191,6 +191,7 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.set_defaults(run=_run_subscribe)
     _add_consumes_commands(commands)
     _add_members_commands(commands)
+    _add_settings_command(commands)
     _add_message_commands(commands)
     _add_delivery_commands(commands)
     _add_read_commands(commands)
@@ -295,6 +296,15 @@ def _add_members_commands(commands: Any) -> None:
     listing = group_commands.add_parser("list", parents=[_common(read=True)], help="list the members",
                                         description="List the members and their current permissions.")
     listing.set_defaults(run=_run_members_list)
+
+
+def _add_settings_command(commands: Any) -> None:
+    command = commands.add_parser("settings", parents=[_common(read=True)], help="the settings of the data repo",
+                                  description="Show the settings of the data repo, or change them (with members, "
+                                              "only an admin).")
+    command.add_argument("--idle-days", type=int, metavar="N",
+                         help="days without movement after which a message is late (1-365)")
+    command.set_defaults(run=_run_settings)
 
 
 def _add_message_commands(commands: Any) -> None:
@@ -872,6 +882,28 @@ def _run_members_list(call: _Call) -> Output:
     return document, [f"{row['email']}{' (admin)' if row['admin'] else ''}  receives: "
                       f"{', '.join(row['receives']) or '-'}  sends: "
                       f"{', '.join(p['from'] + ':' + p['to'] for p in row['sends']) or '-'}" for row in rows]
+
+
+def _run_settings(call: _Call) -> Output:
+    options = call.options
+    days = options.idle_days
+    if days is None:
+        snapshot = call.repo.read(refresh=not options.no_refresh)
+        if snapshot.stale:
+            _warn_stale(call, snapshot)
+        document = views.with_stale({"idle_days": snapshot.idle_days, "default": snapshot.idle_default},
+                                    snapshot.stale, snapshot.synced)
+        note = " (default)" if snapshot.idle_default else ""
+        return document, [f"gvsd: idle days: {snapshot.idle_days}{note}"]
+    if options.no_refresh:
+        raise GvsdError("usage", "--no-refresh only reads: it cannot go with --idle-days")
+    try:
+        result = call.repo.write(ops.settings_change(days, lambda: _git_email(call)))
+    except ops.Unchanged as unchanged:
+        return {"idle_days": days, "default": False, "action": "unchanged", **_written(None)}, \
+            [f"gvsd: {unchanged.message}: nothing written"]
+    document = {"idle_days": days, "default": False, "action": "changed", **_written(result)}
+    return document, [f"gvsd: idle days set to {days} (commit {result.commit[:7]})"]
 
 
 def _versions(call: _Call, waits: Sequence[str] = (), *, refresh: bool = True) -> ops.Versions:

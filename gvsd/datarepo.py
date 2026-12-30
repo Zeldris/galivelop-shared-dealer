@@ -23,6 +23,8 @@ from gvsd import consumes as consumption, core, git, home as homes, ids, lock, m
 from gvsd.errors import GvsdError
 
 MARK = "gvsd-data.json"
+SETTINGS = "gvsd-settings.json"
+IDLE_DAYS = 7  # días sin moverse para el Retraso cuando SETTINGS no dice otra cosa
 README = "README.md"
 README_TEXT = """# gvsd-data
 
@@ -67,6 +69,8 @@ class Snapshot:
     stale: bool
     head: Optional[str]  # `None`: el remoto no tiene commits
     consumes: Dict[str, dict] = field(default_factory=dict)  # `owner/nombre` -> gvsd.consumes/1 (vacío antes de la v0.6)
+    idle_days: int = IDLE_DAYS  # de `gvsd-settings.json`
+    idle_default: bool = True  # sin ese archivo, o ilegible
 
 
 @dataclass(frozen=True)
@@ -365,6 +369,8 @@ class DataRepo:
                 kind = "gvsd.member/1"
             elif _CONSUMES_PATH.fullmatch(path):
                 kind = "gvsd.consumes/1"
+            elif path == SETTINGS:
+                kind = "gvsd.settings/1"
             else:
                 raise _bad_write(f"{path!r} is not a path an operation may write")
             problems = schemas.validate(document)
@@ -377,6 +383,8 @@ class DataRepo:
                     expected = team.path(document["email"])
                 elif kind == "gvsd.consumes/1":
                     expected = consumption.path(document["repo"])
+                elif kind == "gvsd.settings/1":
+                    expected = SETTINGS
                 else:
                     expected = repo_path(document["repo"])
             except ValueError as exc:
@@ -386,7 +394,7 @@ class DataRepo:
             twins = [other for other in names[path.casefold()] if other != path]
             if twins:
                 raise _bad_write(f"{path} differs only in case from {twins[0]}: macOS and Windows see one file")
-            if path in broken:
+            if path in broken and kind != "gvsd.settings/1":  # sin historial que perder: se rehace entero
                 # La lectura no lo entendió: reescribirlo perdería lo que tiene (el historial de un Miembro).
                 raise _bad_write(f"{path} is {broken[path]} in the data repo: fix or remove it by hand first")
             if path in tree:
@@ -469,8 +477,20 @@ class DataRepo:
         declared: Dict[str, dict] = {}
         problems: List[Tuple[str, str]] = []
         names = _by_folded_name(tree)
+        idle_days: Optional[int] = None
         for path in sorted(tree):
             if path == MARK or path in _EMPTY_REPO_FILES:
+                continue
+            if path == SETTINGS and tree[path] in _REGULAR:
+                document, problem = self._load(path)
+                if len(names[path.casefold()]) > 1:
+                    problem = MISPLACED
+                elif problem is None and (schemas.validate(document) or document["kind"] != "gvsd.settings/1"):
+                    problem = INVALID
+                if problem:
+                    problems.append((path, problem))
+                else:
+                    idle_days = int(document["idle_days"])  # para el esquema, 3.0 es un entero
                 continue
             parts = path.split("/")
             is_repo = len(parts) == 2 and parts[0] == "repos"
@@ -520,7 +540,8 @@ class DataRepo:
                     problem = MISPLACED
             if problem:
                 problems.append((path, problem))
-        return Snapshot(events, repos, people, problems, self._synced(), stale, self._tip(), declared)
+        return Snapshot(events, repos, people, problems, self._synced(), stale, self._tip(), declared,
+                        IDLE_DAYS if idle_days is None else idle_days, idle_days is None)
 
     # --- el clon ---
 

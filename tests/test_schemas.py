@@ -215,6 +215,18 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(mark, created="2026-12-05"), "does not match the expected format")
         self.rejects(dict(mark, extra=1), 'unknown property "extra"')
 
+    def test_settings(self):
+        settings = {"kind": "gvsd.settings/1", "idle_days": 7}
+        for days in (1, 7, 365):
+            self.assertEqual(schemas.validate(dict(settings, idle_days=days)), [])
+        self.rejects(dict(settings, idle_days=0), "at least 1")
+        self.rejects(dict(settings, idle_days=366), "at most 365")
+        for days in (True, 7.5, "7"):
+            self.rejects(dict(settings, idle_days=days), "integer")
+        self.rejects({"kind": "gvsd.settings/1"}, 'missing required property "idle_days"')
+        self.rejects(dict(settings, extra=1), 'unknown property "extra"')
+        self.assertEqual(schemas.validate({"idle_days": 7}), ['/: missing "kind"'])
+
     def test_foreign_namespace_in_folder_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(shutil.copytree(schemas.FOLDER, Path(tmp) / "schemas"))
