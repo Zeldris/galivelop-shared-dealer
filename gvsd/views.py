@@ -156,9 +156,10 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
     if message.request_type == "consulta":
         if message.paths:
             document["paths"] = list(message.paths)
-        for key, value in (("commit", message.commit), ("deadline", message.deadline)):
-            if value is not None:
-                document[key] = value
+        if message.commit is not None:
+            document["commit"] = message.commit
+    if message.deadline is not None:
+        document["deadline"] = message.deadline
     if message.channel == "proposal":
         if message.repos:
             document["repos"] = list(message.repos)
@@ -340,7 +341,8 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     if "paths" in document:
         lines.append(f"about: {', '.join(document['paths'])}")
     if "deadline" in document:
-        lines.append(f"answer wanted by: {document['deadline']}")
+        wanted = "answer" if document.get("request_type") == "consulta" else "delivery"
+        lines.append(f"{wanted} wanted by: {document['deadline']}")
     for key, label in (("repos", "repos"), ("commit", "commit"), ("reason", "reason"),
                        ("applied_version", "applied in version")):
         if key in document:

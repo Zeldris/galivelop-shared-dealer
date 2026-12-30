@@ -142,6 +142,7 @@ wire_enum!(
         Adapt => "adapt",
         Defer => "defer",
         Apply => "apply",
+        Deadline => "deadline",
     }
 );
 

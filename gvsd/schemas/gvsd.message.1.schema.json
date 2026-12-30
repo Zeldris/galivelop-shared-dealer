@@ -191,7 +191,8 @@
               "publish",
               "adapt",
               "defer",
-              "apply"
+              "apply",
+              "deadline"
             ]
           },
           "at": {
@@ -659,16 +660,31 @@
         },
         "then": {
           "properties": {
-            "paths": false,
-            "deadline": false
+            "paths": false
           }
         },
         "else": {
           "properties": {
             "paths": false,
-            "deadline": false,
             "commit": false
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "request"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "else": {
+        "properties": {
+          "deadline": false
         }
       }
     }

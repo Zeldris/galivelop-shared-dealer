@@ -39,7 +39,8 @@
         "publish",
         "adapt",
         "defer",
-        "apply"
+        "apply",
+        "deadline"
       ]
     },
     "at": {
@@ -213,8 +214,7 @@
                       "else": {
                         "properties": {
                           "paths": false,
-                          "commit": false,
-                          "deadline": false
+                          "commit": false
                         }
                       }
                     }
@@ -408,6 +408,34 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "deadline"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "deadline": {
+                "$ref": "#/$defs/date"
+              }
+            },
+            "required": [
+              "deadline"
+            ],
+            "additionalProperties": false
           }
         }
       }

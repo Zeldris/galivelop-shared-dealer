@@ -118,7 +118,7 @@ class SchemasTest(unittest.TestCase):
         for doc in (event("created", consulta), event("created", full),
                     event("deliver", {"delivery": {"answer": "see src/a.rs"}})):
             self.assertEqual(schemas.validate(doc), [])
-        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+        for name, value in (("paths", ["a"]), ("commit", "abc1234")):
             self.rejects(event("created", dict(REQUEST, **{name: value})), "no value is allowed")
             self.rejects(event("created", dict(REQUEST, request_type="activo", **{name: value})), "no value is allowed")
         self.rejects(event("created", dict(consulta, pieces=[{"key": "a", "description": "x"}])), "no value is allowed")
@@ -133,11 +133,23 @@ class SchemasTest(unittest.TestCase):
                        paths=["src/a.rs"], commit="abc1234", deadline="2027-02-28")
         del message["wait"]
         self.assertEqual(schemas.validate(message), [])
-        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+        for name, value in (("paths", ["a"]), ("commit", "abc1234")):
             self.rejects(dict(message, request_type="contrato", **{name: value}), "no value is allowed")
         item = dict(ITEM, request_type="consulta", deadline="2027-02-28")
         self.assertEqual(schemas.validate(dict(INBOX, items=[item])), [])
         self.rejects(dict(INBOX, items=[dict(item, deadline="soon")]), "does not match")
+
+    def test_deadline_of_any_request(self):
+        for doc in (event("created", dict(REQUEST, deadline="2027-02-28")), event("deadline", {"deadline": "2027-02-28"})):
+            self.assertEqual(schemas.validate(doc), [])
+        self.rejects(event("deadline", {}), 'missing required property "deadline"')
+        self.rejects(event("deadline", {"deadline": "28/02/2027"}), "does not match")
+        self.rejects(event("deadline", {"deadline": "2027-02-28", "extra": 1}), 'unknown property "extra"')
+        self.rejects(event("created", dict(PROPOSAL, deadline="2027-02-28")), 'unknown property "deadline"')
+        message = dict(MESSAGE, request_type="contrato", deadline="2027-02-28",
+                       events=[{"id": U1, "event": "deadline", "applied": True}])
+        self.assertEqual(schemas.validate(message), [])
+        self.rejects(dict(message, channel="notice"), "no value is allowed")
 
     def test_proposal_message_and_inbox(self):
         message = {"kind": "gvsd.message/1", "id": U1, "short": "R-9g5fav", "channel": "proposal", "status": "deferred",

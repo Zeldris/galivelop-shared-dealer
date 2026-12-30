@@ -229,6 +229,17 @@ class ProposalPermissions(unittest.TestCase):
                          {"channel": "proposal", "to": self.FLOW, "consumers": []})
 
 
+class DeadlinePermissions(unittest.TestCase):
+    """`deadline` es del Origen: pide `sends`, como lo demás suyo."""
+
+    def test_it_needs_to_send_to_the_destination(self):
+        data = {"channel": "request", "to": DEST, "title": "t", "request_type": "contrato"}
+        move = ev("deadline", 1, ORIGIN, {"deadline": "2027-02-28"})
+        self.assertIsNone(members.denied(members.Permissions(False, (), ((ORIGIN, DEST),)), move, data, ORIGIN))
+        self.assertIn("no puede enviar de",
+                      members.denied(members.Permissions(False, (ORIGIN, DEST), ()), move, data, ORIGIN))
+
+
 class ChangePermissions(unittest.TestCase):
     """Un Cambio de contrato (v0.6): la misma regla al escribir (`ops.authorize`) y en `check` (`audit`)."""
 

@@ -770,9 +770,10 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                versions: Versions = no_versions, now: Clock = ids.now_instant,
                piece_keys: Optional[Mapping[str, str]] = None, without: Sequence[str] = (),
                files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
-               objection: Optional[str] = None, version: Optional[str] = None) -> Op:
-    """`ack`, `accept`, `reject`, `defer`, `apply`, `agree`, `object`, `close`, `withdraw`, `reply` o `wait` sobre un
-    mensaje (id entero, corto o sufijo).
+               objection: Optional[str] = None, version: Optional[str] = None,
+               deadline: Optional[str] = None) -> Op:
+    """`ack`, `accept`, `reject`, `defer`, `apply`, `agree`, `object`, `close`, `withdraw`, `reply`, `wait` o `deadline`
+    sobre un mensaje (id entero, corto o sufijo).
 
     `apply` (Propuesta al flujo) lleva `version`, la del flujo en que se aplicó; `reject` y `defer`, `reason`.
 
@@ -815,6 +816,8 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                                      f"{short}` and answer again", "clock")
         elif kind == "wait":
             data["wait"] = _wait(wait or "", snapshot)
+        elif kind == "deadline":
+            data["deadline"] = deadline
         elif kind == "deliver":
             data["delivery"] = dict(delivery or {})
         elif kind == "apply":

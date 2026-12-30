@@ -449,6 +449,42 @@ class NotifyTest(MessagesTestCase):
         self.refused("after_final", "ack", message, cwd=self.gart)
 
 
+class DeadlineTest(MessagesTestCase):
+    def shown(self, message):
+        return self.validated(self.succeeds("show", message, cwd=self.gart), "gvsd.message/1")
+
+    def test_send_then_the_origin_moves_it(self):
+        message = self.send("--deadline", "2027-02-28")["message"]
+        self.assertEqual(self.shown(message)["deadline"], "2027-02-28")
+        document = self.step("deadline", message, self.grun, "2027-03-05")
+        self.assertEqual((document["event"], document["status"]), ("deadline", "open"))
+        self.assertEqual(self.events()[-1]["data"], {"deadline": "2027-03-05"})
+        self.assertEqual(self.shown(message)["deadline"], "2027-03-05")
+        _, out, _ = self.run_cli("show", message, cwd=self.gart)
+        self.assertIn("delivery wanted by: 2027-03-05", out)
+        self.assertEqual(self.result().ignored, [])
+
+    def test_in_waiting_and_delivered(self):
+        waiting = self.send("--wait", "gart@9")["message"]
+        self.assertEqual(self.step("deadline", waiting, self.grun, "2027-03-05")["status"], "waiting")
+        message = self.accepted()
+        self.hand(message, "deliver", "acme/gart", {"delivery": {"commit": "a" * 40}})
+        self.assertEqual(self.step("deadline", message, self.grun, "2027-03-05")["status"], "delivered")
+
+    def test_refused_for_its_reason(self):
+        message = self.send()["message"]
+        self.refused("wrong_repo", "deadline", message, "2027-03-05", cwd=self.gart)
+        notice = self.notify()["message"]
+        self.refused("channel_not_allowed", "deadline", notice, "2027-03-05", cwd=self.grun)
+        for bad in ("2027-02-30", "2027-2-1", "soon", ""):
+            text = self.error("usage", "deadline", message, bad, cwd=self.grun)
+            self.assertIn("the date is a date like 2027-01-31", text)
+        self.assertIn("--deadline is a date like", self.error(
+            "usage", "send", "gart", "--type", "contrato", "--title", "T", "--deadline", "2027-02-30", cwd=self.grun))
+        self.step("withdraw", message, self.grun)
+        self.refused("after_final", "deadline", message, "2027-03-05", cwd=self.grun)
+
+
 class TransitionsTest(MessagesTestCase):
     def test_the_whole_cycle(self):
         sent = self.send()
