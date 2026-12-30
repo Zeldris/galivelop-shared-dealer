@@ -8,10 +8,10 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.8-esp-1`, desde `claude/v0.8-ret-1` en `2608976` (`RET-1`, PR #40 a `version/0.8.0`); su PR va a `version/0.8.0` |
+| **Rama** | `claude/v0.8-esp-1`, desde `claude/v0.8-ret-1` en `2608976` (`RET-1`, ya fusionada en `version/0.8.0` por el PR #40); su PR va a `version/0.8.0` |
 | **Fase / tarea** | **v0.7 diseñada** ([`v0.7.md`](design/v0.7.md), Q-121 a Q-126 respondidas, todo «a»): `PRO-1`, `CON-1` y `PRO-2`. `CTR-4` fusionada en `version/0.7.0` (PR #36). v0.6 y v0.5 publicadas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (PR #39; falta solo medir, ver «ALL-1, relevo»). **`RET-1` hecha, PR #40 abierto con el CI en verde: falta que la persona confirme fusionarlo** (`gh pr merge 40 --merge`). Luego `ESP-1` (sin empezar), `DOC-1` y `APP-5`. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9; no frena la 0.8. |
+| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (PR #39; falta solo medir, ver «ALL-1, relevo»). **`RET-1` fusionada** (PR #40). **Siguiente: `ESP-1`**, sin empezar; luego `DOC-1` y `APP-5`. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9; no frena la 0.8. |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ### Mensajes con contexto (0.9), relevo
@@ -33,8 +33,7 @@
 - **Hecho en `claude/v0.8-ret-1`:** los tres trozos, revisados y fusionados: Plazo en toda Petición (A), `gvsd settings` (B) y
   Retraso en Buzón, `show` y `list` con sus skills (C). Aceptación comprobada. Dos leves del B en
   `docs/records/pending.md`.
-- **Falta:** fusionar el PR #40 a `version/0.8.0` (`2608976`, CI en verde el 2026-12-30), con el sí de la persona, que aún no
-  ha contestado; apuntarlo aquí y seguir con `ESP-1`.
+- **PR #40 fusionado** en `version/0.8.0` (`c181e16`, 2026-12-30, confirmado por la persona). Sigue `ESP-1`.
 - **Por mirar (leve):** la subida de `2608976` repitió entero el check que `merge-branch.sh` acababa de pasar sobre ese mismo
   commit; `check.sh` debería evitarlo. Sin investigar.
 - **CI rojo de `16d3d5f`:** era un test de la app, no `RET-1`. Tres tests compartían carpeta temporal y uno borraba el estado
