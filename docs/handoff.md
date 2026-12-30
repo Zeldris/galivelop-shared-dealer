@@ -28,6 +28,19 @@
 - **No hacer commits durante una subida:** `push.sh` sube la punta de la rama aunque el check sea de otro commit
   (`P-qfgvzh`; pasó con `c227a19`, que luego salió verde en el CI).
 
+### RET-1, relevo
+
+- **Hecho en `claude/v0.8-ret-1`:** trozo A (Plazo en toda Petición) y trozo B (`gvsd settings`), revisados y fusionados
+  con el check en verde. Dos leves del B en `docs/records/pending.md`.
+- **A medias:** trozo C (Retraso en Buzón, `show` y `list`; skills), en la rama local `agent/RET-1-retraso`, worktree
+  `.claude/worktrees/ret-1-retraso`, base `4530c3f`. Si no tiene commits propios, se reparte otra vez: el encargo son
+  los puntos 3 a 5 del Contrato de `docs/tasks/RET-1.md`, con el cálculo en un módulo puro, `gvsd/late.py`.
+- **Falta:** revisar el C con `gw-reviewer` y fusionarlo con `merge-branch.sh`; comprobar la Aceptación de la ficha; PR a
+  `version/0.8.0`, en inglés; pedir `/clear`. Luego, `ESP-1`.
+- **Por confirmar con la persona** (hechas por defecto): los días en un archivo aparte de la marca, el Plazo vence a las
+  00:00 UTC del día siguiente, y los Retrasos en una lista `late` aparte de `items`.
+- **Memoria:** con varias sesiones abiertas, dos checks a la vez pueden agotarla (cortó una subida el 2026-12-30).
+
 ### ALL-1, relevo
 
 - **Hecho:** A (`inbox --all`), B (`inboxes()` en `gvsd-client`), C (el Vigía), D (la ventana) y E (leves del Vigía),
