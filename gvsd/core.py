@@ -38,7 +38,8 @@ FINAL_PROPOSAL = frozenset({"rejected", "applied", "withdrawn"})
 PENDING, SEEN, AGREED, OBJECTED = "pending", "seen", "agreed", "objected"
 
 _CHANNEL_EVENTS = {
-    "request": frozenset({"ack", "accept", "reject", "deliver", "return", "close", "withdraw", "reply", "wait"}),
+    "request": frozenset({"ack", "accept", "reject", "deliver", "return", "close", "withdraw", "reply", "wait",
+                          "deadline"}),
     "notice": frozenset({"ack", "withdraw"}),
     "announcement": frozenset(),
     "change": frozenset({"ack", "agree", "object", "reply", "publish", "adapt", "close", "withdraw"}),
@@ -54,6 +55,7 @@ _REQUEST_TABLE = {
     "close": (frozenset({"delivered"}), "closed", "origin", False),
     "withdraw": (None, "withdrawn", "origin", False),
     "wait": (frozenset({"open"}), None, "origin", False),
+    "deadline": (None, None, "origin", False),
 }
 _DECIDABLE = frozenset({"seen", "deferred"})
 _PROPOSAL_TABLE = {
@@ -177,6 +179,9 @@ class Message:
     delivery: Optional[Dict[str, str]] = None
     version: Optional[str] = None  # solo Anuncio
     waiting: bool = False  # calculado al final: hay una Espera sin cumplir
+    # Calculado al final, solo para el Retraso (no sale en ningún documento): el `at` del primer Anuncio que cumple la
+    # Espera de una Petición `open`; `None` si solo la cumplen etiquetas.
+    unblocked: Optional[str] = None
     replies: List[Reply] = field(default_factory=list)
     last_by: Optional[str] = None  # el Repo del último evento aplicado (`created`, respuesta o transición)
     pieces: List[Dict[str, Any]] = field(default_factory=list)  # las Piezas de la Petición `activo`
@@ -193,8 +198,9 @@ class Message:
     commit: Optional[str] = None
     reason: Optional[str] = None
     applied_version: Optional[str] = None
-    # Solo Consulta (Petición de tipo `consulta`): las rutas del Destino que la acotan (y `commit`) y el plazo.
+    # Solo Consulta (Petición de tipo `consulta`): las rutas del Destino que la acotan (y `commit`).
     paths: List[str] = field(default_factory=list)
+    # Solo Petición: el Plazo (`AAAA-MM-DD`), del `created` o del último `deadline`.
     deadline: Optional[str] = None
 
     def concern(self, repo: str, role: str) -> Tuple[str, Optional[str]]:
@@ -232,6 +238,53 @@ class Result:
     messages: Dict[str, Message] = field(default_factory=dict)
     ignored: List[Ignored] = field(default_factory=list)
     published: Dict[str, List[str]] = field(default_factory=dict)
+
+
+# (canal, papel, estado) -> action
+_ACTIONS = {
+    ("request", "destination", "open"): "ack",
+    ("request", "destination", "seen"): "decide",
+    ("request", "destination", "accepted"): "deliver",
+    ("request", "origin", "delivered"): "close",
+    ("notice", "destination", "open"): "ack",
+    ("proposal", "destination", "open"): "ack",
+    ("proposal", "destination", "seen"): "decide",
+    ("proposal", "destination", "deferred"): "decide",
+    ("proposal", "destination", "accepted"): "apply",
+}
+
+
+def asks(message: Message, repo: str) -> Optional[Tuple[str, str]]:
+    """`(papel, action)` de `repo` en el mensaje, o `None` si no le pide nada: la tabla del Buzón y del Retraso."""
+    if message.channel == "change":
+        return _change_entry(message, repo)
+    if message.channel == "request" and message.waiting:
+        return None
+    for role, who in (("destination", message.to), ("origin", message.origin)):
+        if who == repo:
+            action = _ACTIONS.get((message.channel, role, message.status))
+            if action is not None:
+                return role, action
+    return None
+
+
+def _change_entry(message: Message, repo: str) -> Optional[Tuple[str, str]]:
+    """Lo mismo en un Cambio de contrato: el Consumidor es `destination` y el Dueño, `origin`."""
+    if message.is_final:
+        return None
+    is_open, breaking = message.status == "open", message.contract["breaking"]
+    consumer = message.consumer(repo)
+    if consumer is not None:
+        if not is_open and consumer.adapted is None:
+            return "destination", "adapt"
+        if is_open and breaking and consumer.response in (PENDING, SEEN):
+            return "destination", "ack" if consumer.response == PENDING else "decide"
+    if repo == message.origin:
+        if any(c.open_objection for c in message.consumers):
+            return "origin", "answer"
+        if is_open and not (breaking and any(c.response in (PENDING, SEEN) for c in message.consumers)):
+            return "origin", "publish"
+    return None
 
 
 def _is_met(wait: Optional[Mapping[str, str]], published: Mapping[str, Iterable[str]]) -> bool:
@@ -273,8 +326,13 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
         if reason:
             result.ignored.append(Ignored(ev["id"], ev["message"], reason[0], reason[1]))
     result.published = published
+    announced = [a for a in result.messages.values() if a.channel == "announcement"]  # por `(at, id)`
     for m in result.messages.values():
         m.waiting = m.channel == "request" and m.status == "open" and not _is_met(m.wait, published)
+        if m.channel == "request" and m.status == "open" and m.wait and not m.waiting:
+            m.unblocked = next((a.created for a in announced
+                                if _is_met(m.wait, {a.origin: filter(None, [normalize_published(a.version)])})),
+                               None)
     return result
 
 
@@ -354,6 +412,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
     if msg.channel == "proposal" and kind in ("reject", "defer") and not str(data.get("reason", "")).strip():
         return BAD_CONTENT, f"`{kind}` de una Propuesta pide un motivo"
+    if kind == "deadline" and not _is_date(data["deadline"]):
+        return BAD_CONTENT, f"el plazo {data['deadline']!r} no es una fecha"
     files = [dict(f) for f in data.get("files", ())] if kind == "deliver" else []
     if kind == "deliver":
         answered = "answer" in data["delivery"]
@@ -373,7 +433,9 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         for f in files:
             if "piece" in f and f["piece"] not in keys:
                 return BAD_CONTENT, f"el archivo {f['path']!r} es de la Pieza {f['piece']!r}, que la Petición no tiene"
-    if kind == "wait":
+    if kind == "deadline":
+        msg.deadline = data["deadline"]
+    elif kind == "wait":
         msg.wait = dict(data["wait"])
     elif kind == "deliver":
         msg.delivery = dict(data["delivery"])
@@ -395,6 +457,8 @@ def _consulta_problem(data: Mapping[str, Any]) -> Optional[str]:
     """Lo que el esquema no puede decir del `created` de una Consulta, o `None` si vale."""
     if data.get("pieces"):
         return "una Consulta no lleva Piezas"
+    if "deadline" in data and not _is_date(data["deadline"]):
+        return f"el plazo {data['deadline']!r} no es una fecha"
     paths = data.get("paths", ())
     for path in paths:
         if not _is_relative_path(path):
@@ -402,12 +466,16 @@ def _consulta_problem(data: Mapping[str, Any]) -> Optional[str]:
     repeated = _first_repeated(paths)
     if repeated is not None:
         return f"la ruta {repeated!r} está repetida"
-    if "deadline" in data:
-        try:
-            datetime.strptime(data["deadline"], "%Y-%m-%d")
-        except ValueError:
-            return f"el plazo {data['deadline']!r} no es una fecha"
     return None
+
+
+def _is_date(text: str) -> bool:
+    """Si `AAAA-MM-DD` (la forma la mira el esquema) es un día que existe."""
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
 
 
 def _change_problem(data: Mapping[str, Any]) -> Optional[str]:

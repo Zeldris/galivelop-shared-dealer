@@ -1282,7 +1282,189 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-143
 - Refs: ALL-1
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: ¿Debe GVSD_HOME mover también el cerrojo, el estado y el registro del Vigía? a) no, siguen en la carpeta de configuración de la app, b) sí, van con GVSD_HOME
 - Recommendation: a) Dejarlos en la carpeta de configuración de la app, como se decidió en la v0.3
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-144
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: Mensajes con contexto (tipos, prioridad, referencias): ¿en qué versión? a) una 0.9 propia, tras la 0.8 y antes de «La app escribe», que pasa a 0.10 (las siguientes se corren una), b) dentro de la 0.8, c) después de «La app escribe»
+- Recommendation: a) El formulario de la app nace ya con estos campos y gvsd.inbox/1 se congela después; la 0.8 no crece
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-145
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Qué Tipos de petición se añaden? a) error, cambio y contenido, b) solo error, c) ninguno: basta con actualizar gvsd, d) otra lista
+- Recommendation: a) error, cambio (código o configuración) y contenido (textos, documentación, web): cubren casi todo lo que hoy va como otro y no es del flujo
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-146
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Los Avisos llevan tipo? a) sí, obligatorio: norma, reparto, material, version, info, b) sí, opcional, c) no
+- Recommendation: a) Hoy 254 Avisos se leen todos iguales; así se distingue una norma que hay que cumplir de una simple información
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-147
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Cada Repo declara sus propias Áreas, con lo que debe traer un pedido? a) sí, opcionales, y gvsd send enseña lo que pide el Destino, b) Áreas sin ese texto, c) solo tipos comunes
+- Recommendation: a) Es lo que adapta los mensajes a cada Repo; recupera una versión mínima de las plantillas que Q-129 dejó para después de la 1.0
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-148
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: Prioridad: a) alta, normal y baja, la pone y la cambia el Origen, y alta exige un motivo, b) igual sin motivo, c) cuatro niveles con urgente, d) un número de orden
+- Recommendation: a) Tres niveles; el motivo evita que todo acabe en alta; la fecha ya la da el Plazo de la 0.8
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-149
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: Contenido relacionado (Referencias): a) mensaje, archivo de un Repo en un commit, enlace web y ruta de una máquina, con para qué sirve, sin copiar archivos, b) lo mismo y además adjuntar archivos pequeños al Repo de datos, c) solo enlaces web y mensajes
+- Recommendation: a) Cubre lo que ya se cita en prosa y respeta el ADR 0007; la ruta de una máquina se marca como no accesible desde otras
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-150
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: Mandar lo mismo a varios Repos (Tanda): a) una orden para varios Destinos, un mensaje por Destino con su estado, agrupados en listas y app, b) un solo mensaje con muchos Destinos, c) dejarlo fuera
+- Recommendation: a) 14 títulos suman 161 de los 254 Avisos; agruparlos no cambia el ciclo de ningún mensaje
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-151
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Responder a un Aviso: a) sí, con Hilo como una Petición, y un Aviso puede sustituir a otro anterior, que queda retirado, b) solo sustituir, sin Hilo, c) dejarlo como está
+- Recommendation: a) hoy un Aviso solo admite Acuse y retirada, y por eso las respuestas salen como Avisos nuevos
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-152
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Preguntas dentro de un Hilo: a) una respuesta puede marcarse como pregunta, sale en el Buzón de quien debe contestar y no se puede cerrar la Petición hasta que se conteste o se retire la pregunta, b) igual, pero al cerrar solo avisa, c) nada
+- Recommendation: a) se perdieron preguntas en al menos ocho hilos, y varias Peticiones se cerraron con alguna abierta
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-153
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Cambiar un pedido ya enviado (título, texto, fecha, qué se entrega): a) el Origen lo modifica, gvsd enseña la versión vigente y lo anterior, y el Destino da otro Acuse; la Aceptación sigue y el Destino te pregunta solo si el trabajo crece, b) igual, pero toda modificación pide tu Aceptación otra vez, c) retirar y volver a pedir
+- Recommendation: a) conserva la Aceptación y evita reconstruir el pedido leyendo el Hilo
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-154
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Mensajes parados: a) avisar al Origen y a ti, en la app y con el Vigía, tras 3 días sin Acuse, 7 días aceptada sin movimiento o 3 días entregada sin cerrar, y tras 1 día si es de prioridad alta, b) solo enseñarlos en la app, sin notificación, c) nada
+- Recommendation: a) hay Peticiones de 22 días sin que nadie las haya visto
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-155
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Avisos de tipo norma: a) lista de normas vigentes que un Repo nuevo recibe al darse de alta, y cada Repo contesta «aplicada» o «no me toca», b) la lista, con el Acuse de siempre, c) un Aviso más
+- Recommendation: a) las tres reglas para todos siguen sin ver en la mayoría de los Repos, y un Repo nuevo no recibe las anteriores
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-156
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Texto al entregar y cerrar: a) obligatorio, al entregar qué se hizo y qué falta, y al cerrar qué se comprobó, b) obligatorio solo al entregar, c) opcional como hoy
+- Recommendation: a) habría evitado que la AppImage se diera por entregada sin estar en su carpeta
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-157
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Orden del Buzón: a) Prioridad, luego Plazo y luego antigüedad, y solo el Origen cambia la Prioridad, b) igual, pero el Destino puede poner otra para su cola, c) por fecha como hoy
+- Recommendation: a) la Prioridad es del Origen; el Destino que no pueda cumplirla lo dice en el Hilo
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-158
+- Refs: mensajes-con-contexto
+- Status: answered
+- Asked: 2026-12-30
+- Question: Tamaño de la versión: a) una 0.9 en dos bloques, primero tipos, Prioridad, Referencias y responder a Avisos, después preguntas, modificar pedidos, mensajes parados y normas; Áreas y Tanda al final, y si se alarga pasan a la 0.10, b) dos versiones desde el principio, c) solo lo de la primera ronda
+- Recommendation: a) lo que pediste primero sale antes y los dos bloques comparten los eventos nuevos
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-159
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Qué Prioridad interrumpe a un agente? a) un cuarto nivel, urgente, a mano y con motivo, solo ese, b) alta, c) ninguna
+- Recommendation: a) Si todo lo alto interrumpiera, los agentes no acabarían nada
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-160
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Qué hace el agente al recibir algo urgente? a) llega a un punto seguro, guarda, da el Acuse y pregunta a la persona si acepta, b) lo deja todo y empieza, c) solo lo enseña
+- Recommendation: a) No deja nada a medias ni acepta por su cuenta
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-161
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Cómo sube la Prioridad con el Plazo? a) baja a normal a 7 días y todo a alta a 3, nunca sola a urgente, calculada al leer, b) otros días, c) no sube
+- Recommendation: a) Se ve como «alta (por fecha)» sin perder la original; sin Plazo o ya entregada no sube
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-162
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿La Interrupción vale también para sesiones abiertas y paradas? a) sí, si la prueba sale bien, b) no
+- Recommendation: a) Si falla, quedan el inicio de sesión, entre pasos y la Notificación
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-163
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿En qué versión? a) la 0.9, niveles y subida por fecha en el bloque 1 e Interrupción en el 2, con una Petición al flujo para los ganchos, b) más adelante
+- Recommendation: a) La Prioridad ya es de la 0.9; los ganchos los pone el flujo
+- Answer: a
+- Answered: 2026-12-30

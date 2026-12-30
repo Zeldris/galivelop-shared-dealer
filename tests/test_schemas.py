@@ -133,11 +133,22 @@ class SchemasTest(unittest.TestCase):
                        paths=["src/a.rs"], commit="abc1234", deadline="2027-02-28")
         del message["wait"]
         self.assertEqual(schemas.validate(message), [])
-        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
+        for name, value in (("paths", ["a"]), ("commit", "abc1234")):
             self.rejects(dict(message, request_type="contrato", **{name: value}), "no value is allowed")
         item = dict(ITEM, request_type="consulta", deadline="2027-02-28")
         self.assertEqual(schemas.validate(dict(INBOX, items=[item])), [])
         self.rejects(dict(INBOX, items=[dict(item, deadline="soon")]), "does not match")
+
+    def test_deadline_of_any_request(self):
+        self.assertEqual(schemas.validate(event("deadline", {"deadline": "2027-02-28"})), [])
+        self.rejects(event("deadline", {}), 'missing required property "deadline"')
+        self.rejects(event("deadline", {"deadline": "28/02/2027"}), "does not match")
+        self.rejects(event("deadline", {"deadline": "2027-02-28", "extra": 1}), 'unknown property "extra"')
+        self.rejects(event("created", dict(PROPOSAL, deadline="2027-02-28")), 'unknown property "deadline"')
+        message = dict(MESSAGE, request_type="contrato", deadline="2027-02-28",
+                       events=[{"id": U1, "event": "deadline", "applied": True}])
+        self.assertEqual(schemas.validate(message), [])
+        self.rejects(dict(message, channel="notice"), "no value is allowed")
 
     def test_proposal_message_and_inbox(self):
         message = {"kind": "gvsd.message/1", "id": U1, "short": "R-9g5fav", "channel": "proposal", "status": "deferred",
@@ -204,6 +215,18 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(mark, created="2026-12-05"), "does not match the expected format")
         self.rejects(dict(mark, extra=1), 'unknown property "extra"')
 
+    def test_settings(self):
+        settings = {"kind": "gvsd.settings/1", "idle_days": 7}
+        for days in (1, 7, 365):
+            self.assertEqual(schemas.validate(dict(settings, idle_days=days)), [])
+        self.rejects(dict(settings, idle_days=0), "at least 1")
+        self.rejects(dict(settings, idle_days=366), "at most 365")
+        for days in (True, 7.5, "7"):
+            self.rejects(dict(settings, idle_days=days), "integer")
+        self.rejects({"kind": "gvsd.settings/1"}, 'missing required property "idle_days"')
+        self.rejects(dict(settings, extra=1), 'unknown property "extra"')
+        self.assertEqual(schemas.validate({"idle_days": 7}), ['/: missing "kind"'])
+
     def test_foreign_namespace_in_folder_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(shutil.copytree(schemas.FOLDER, Path(tmp) / "schemas"))
@@ -231,6 +254,17 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(INBOXES, inboxes=[dict(INBOX, items=[dict(ITEM, action="x")])]), "must be one of")
         self.rejects({"kind": "gvsd.inboxes/1", "inboxes": []}, 'missing required property "at"')
         self.rejects(dict(INBOXES, ack={}), "ack")
+
+    def test_late_in_inbox_and_message(self):
+        marks = [{"type": "overdue", "since": AT}, {"type": "idle", "since": AT}]
+        item = {k: v for k, v in ITEM.items() if k not in ("action", "replies", "last_by")}
+        item.update(status="waiting", late=marks)
+        self.assertEqual(schemas.validate(dict(INBOX, late=[item])), [])
+        self.assertEqual(schemas.validate(dict(MESSAGE, late=marks)), [])
+        self.rejects(dict(INBOX, late=[]), "late")
+        self.rejects(dict(INBOX, late=[dict(item, action="ack")]), "action")
+        self.rejects(dict(INBOX, items=[dict(ITEM, late=marks)]), "late")
+        self.rejects(dict(MESSAGE, late=[{"type": "stuck", "since": AT}]), "must be one of")
 
     def test_ulid_pattern_matches_ids(self):
         folder = Path(schemas.__file__).parent / "schemas"

@@ -8,11 +8,40 @@
 
 | Campo | Valor |
 |---|---|
-| **Rama** | `claude/v0.8-all-1`, desde `claude/v0.7-diseno` en `e5b1024` (trae `APP-4` y el diseño de la v0.8, que aún no están en `version/0.7.0`); su PR va a `version/0.8.0`, sacada de `version/0.7.0` en `a8f5d89` |
+| **Rama** | `claude/v0.8-ret-1`, desde `claude/v0.8-all-1` en `a1e3dc6` (`ALL-1` ya fusionada en `version/0.8.0` por el PR #39; trae además el diseño de la 0.9); su PR va a `version/0.8.0` |
 | **Fase / tarea** | **v0.7 diseñada** ([`v0.7.md`](design/v0.7.md), Q-121 a Q-126 respondidas, todo «a»): `PRO-1`, `CON-1` y `PRO-2`. `CTR-4` fusionada en `version/0.7.0` (PR #36). v0.6 y v0.5 publicadas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` en curso** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), los cinco trozos revisados y fusionados; PR #39 abierto, falta fusionarlo y medir (ver «ALL-1, relevo»). Luego `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). |
+| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (PR #39; falta solo medir, ver «ALL-1, relevo»). **En curso `RET-1`** (Presupuesto de compactaciones: 1; contrato y trozos en `docs/tasks/RET-1.md`: los tres hechos, falta su PR); luego `ESP-1`, `DOC-1` y `APP-5`. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9; no frena `RET-1`. |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
+
+### Mensajes con contexto (0.9), relevo
+
+- Revisión de los hilos hecha y seis Avisos enviados el 2026-12-30 con el sí de la persona: `A-efcffr`, `A-10gazs`,
+  `A-g4vyfb`, `A-0xftad`, `A-merdkr` y `A-0bny4f`. AppImage 0.6.0 en `~/Desktop/galivelop-apps/GVSD-linux.AppImage`.
+- **Tercera ronda** (Q-159 a Q-163): `urgente`, Prioridad que sube con el Plazo e Interrupción de la sesión. **Falta:** probar
+  en pequeño si un gancho `asyncRewake` despierta una sesión parada y, con el resultado, enviar la Petición a
+  Galivelop-workflow (la persona ya la autorizó).
+- `galivelop-client-center` tiene apagado el Buzón al iniciar sesión (`gvsd.enabled`): `A-efcffr` no se verá sin
+  `gvsd inbox`.
+- **Diseño decidido** (Q-144 a Q-163), con glosario y roadmap. **Falta:** partir la 0.9 en tareas (dos bloques, ver
+  el diseño) cuando la 0.8 esté hecha. El Retraso por estado amplía `RET-1` sin cambiarlo.
+- **No hacer commits durante una subida:** `push.sh` sube la punta de la rama aunque el check sea de otro commit
+  (`P-qfgvzh`; pasó con `c227a19`, que luego salió verde en el CI).
+
+### RET-1, relevo
+
+- **Hecho en `claude/v0.8-ret-1`:** los tres trozos, revisados y fusionados: Plazo en toda Petición (A), `gvsd settings` (B) y
+  Retraso en Buzón, `show` y `list` con sus skills (C). Aceptación comprobada. Dos leves del B en
+  `docs/records/pending.md`.
+- **Falta:** CI en verde de la última subida; PR a `version/0.8.0`, en inglés; pedir `/clear`. Luego, `ESP-1`.
+- **CI rojo de `16d3d5f`:** era un test de la app, no `RET-1`. Tres tests compartían carpeta temporal y uno borraba el estado
+  de otro; ahora cada uno tiene la suya (`Place::new`, `app/crates/gvsd-app/tests/views.rs`).
+- **Por confirmar con la persona** (hechas por defecto): los días en un archivo aparte de la marca, el Plazo vence a las
+  00:00 UTC del día siguiente, los Retrasos en una lista `late` aparte de `items` y, con una Espera cumplida, los días
+  sin moverse cuentan desde el Anuncio que la cumple.
+- **Para el flujo, sin proponer:** el gancho de inicio solo enseña `items`; un Repo que solo tiene Retrasos ajenos no los ve
+  al abrir sesión, solo con `gvsd inbox`.
+- **Memoria:** con varias sesiones abiertas, dos checks a la vez pueden agotarla (cortó una subida el 2026-12-30).
 
 ### ALL-1, relevo
 
@@ -23,10 +52,10 @@
   la medida en la Deck. El check completo salió verde en la fusión de los cinco trozos, antes de esos leves.
 - **Subida de `9f9d272` rechazada** por un test de la app que dependía de la carga de la máquina
   (`a_double_tap_does_not_confirm`: los dos clics tardaron más que `CONFIRM_DELAY`); arreglado el test, no la app.
-- **PR #39** a `version/0.8.0` abierto (2026-12-22). La rama `version/0.8.0` se creó en GitHub con `gh api` sobre
-  `a8f5d89` (CI en verde), sin `pre-push` y con permiso de la persona: su check local fallaba por la carga de la
-  máquina y por el `tools/cargo.sh` anterior a `ec610fc`. **Falta:** CI verde del PR, fusionarlo y la medida en la Deck.
-  Las subidas, con `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
+- **PR #39 fusionado** en `version/0.8.0` (`73c309c`, 2026-12-22, confirmado por la persona). La rama `version/0.8.0`
+  se creó con `gh api` sobre `a8f5d89`, sin `pre-push` y con su permiso (check local caído por la carga y por el
+  `tools/cargo.sh` anterior a `ec610fc`). De `ALL-1` solo queda la medida en la Deck. **Siguiente:** `RET-1`, en rama
+  nueva desde `claude/v0.8-all-1`. Las subidas, con `TMPDIR=~/.cache/gvsd-tmp` (cuota de `/tmp`).
 - **Pregunta abierta para la persona:** (Q-143) si `GVSD_HOME` debe mover también el cerrojo, el estado y el registro del Vigía.
 - **Para medir en la Deck** (la persona): la rama sigue en 0.7.0 y `install_cli` no recopia una versión ya presente; subir
   la versión, borrar esa copia o usar `GVSD_BIN`.

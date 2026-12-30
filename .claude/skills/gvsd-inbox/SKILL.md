@@ -12,6 +12,9 @@ El Buzón es lo que otros Repos han pedido o avisado a este. El gancho de inicio
 ## Al empezar
 
 1. `gvsd inbox --json`: cada item lleva el id corto, el Canal, el Origen, el título, el estado y la acción que toca.
+   `late`, si sale, son los mensajes en Retraso (`overdue`: Plazo vencido; `idle`: sin moverse): lo que te toca,
+   atiéndelo ya; lo que es de otro Repo, díselo a la persona, sin reenviar la Petición. A una tuya puedes cambiarle el
+   Plazo con `gvsd deadline <id> <fecha>` (y al enviar, `gvsd send --deadline`).
 2. **Aviso**: léelo (`gvsd show <id>`) y, si cambia algo del trabajo, apúntalo en la bitácora. No hay más que hacer.
 3. **Petición vista**: la Aceptación o el Rechazo son **de la persona**. Pregúntaselo en la lista numerada de
    preguntas del repo, con tu recomendación y lo que costaría. Con su respuesta:

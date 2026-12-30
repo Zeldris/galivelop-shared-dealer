@@ -14,7 +14,7 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gvsd import consumes as consumption, context, core, datarepo, ids, inbox, members as team, schemas
-from gvsd.datarepo import Snapshot, Write
+from gvsd.datarepo import SETTINGS, Snapshot, Write
 from gvsd.errors import GvsdError, Refused
 
 PREFIX = "galivelop-"
@@ -491,6 +491,28 @@ def _other_admin(timeline: team.Timeline, target: str, at: str, activated: bool,
                for who in timeline.entries if who != target for perms in [timeline.at(who, at)])
 
 
+# --- ajustes del Repo de datos ---
+
+def settings_change(days: int, email: EmailSource, now: Clock = ids.now_instant) -> Op:
+    """`settings --idle-days`: reescribe `gvsd-settings.json`, también si estaba ilegible.
+
+    Con permisos activos, solo un admin (`not_permitted`, `no_email`). Ya escrito ese valor, `Unchanged`.
+    """
+    document = {"kind": "gvsd.settings/1", "idle_days": days}
+    problems = schemas.validate(document)
+    if problems:
+        raise GvsdError("usage", f"not valid settings: {'; '.join(problems)}")
+
+    def op(snapshot: Snapshot) -> Write:
+        perms = _member_perms(snapshot, email, now())
+        if perms is not None and not perms.admin:
+            raise Refused(team.NOT_PERMITTED, f"{email()} is not an admin: only an admin changes the settings")
+        if not snapshot.idle_default and snapshot.idle_days == days:
+            raise Unchanged(f"idle days are already {days}", document)
+        return Write({SETTINGS: document}, f"settings idle-days {days}")
+    return op
+
+
 # --- eventos de los mensajes ---
 
 class NotAllowed(Refused):
@@ -709,8 +731,13 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
 
     El Origen (`acting`) y el Destino (`to`) tienen que estar dados de alta, y ser distintos; `wait` es `repo@versión`.
     El id del mensaje y el del evento se eligen una vez: un reintento escribe el mismo mensaje.
+
+    El `deadline` de una Consulta va en el `created`; el de otra Petición, en un evento `deadline` aparte del mismo
+    commit, para que un `gvsd` anterior, que no admite ahí la fecha, siga viendo la Petición.
     """
-    message_id, event_id = ids.new_ulid(), ids.new_ulid()
+    message_id = ids.new_ulid()
+    # Mismo instante y, en orden, los dos ids: el núcleo ordena por `(at, id)` y el `deadline` va tras el `created`.
+    event_id, deadline_id = sorted((ids.new_ulid(), ids.new_ulid()))
     short = ids.short_id(channel, message_id)
 
     def op(snapshot: Snapshot) -> Write:
@@ -733,15 +760,22 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
             data["commit"] = commit
         if paths is not None:
             data["paths"] = list(paths)
-        if deadline is not None:
+        if deadline is not None and request_type == "consulta":
             data["deadline"] = deadline
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
         authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)
+        files = {datarepo.event_path(message_id, event_id, "created"): event}
+        if deadline is not None and request_type != "consulta":
+            extra = _event(deadline_id, message_id, "deadline", event["at"], origin, actor, {"deadline": deadline})
+            authorize(snapshot, extra, data, origin)
+            created = dataclasses.replace(snapshot, events=[*snapshot.events, event])
+            result = _check(created, extra, versions, result.messages[message_id], short)
+            files[datarepo.event_path(message_id, deadline_id, "deadline")] = extra
         outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel=channel,
                        to=destination, status=result.messages[message_id].effective_status)
         what = {"request": "request", "proposal": "proposal"}.get(channel, "notice")
-        return Write({datarepo.event_path(message_id, event_id, "created"): event},
+        return Write(files,
                      f"{what} {short} to {destination}: {_subject(title)}")
     return op
 
@@ -770,9 +804,10 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                versions: Versions = no_versions, now: Clock = ids.now_instant,
                piece_keys: Optional[Mapping[str, str]] = None, without: Sequence[str] = (),
                files: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
-               objection: Optional[str] = None, version: Optional[str] = None) -> Op:
-    """`ack`, `accept`, `reject`, `defer`, `apply`, `agree`, `object`, `close`, `withdraw`, `reply` o `wait` sobre un
-    mensaje (id entero, corto o sufijo).
+               objection: Optional[str] = None, version: Optional[str] = None,
+               deadline: Optional[str] = None) -> Op:
+    """`ack`, `accept`, `reject`, `defer`, `apply`, `agree`, `object`, `close`, `withdraw`, `reply`, `wait` o `deadline`
+    sobre un mensaje (id entero, corto o sufijo).
 
     `apply` (Propuesta al flujo) lleva `version`, la del flujo en que se aplicó; `reject` y `defer`, `reason`.
 
@@ -815,6 +850,8 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
                                      f"{short}` and answer again", "clock")
         elif kind == "wait":
             data["wait"] = _wait(wait or "", snapshot)
+        elif kind == "deadline":
+            data["deadline"] = deadline
         elif kind == "deliver":
             data["delivery"] = dict(delivery or {})
         elif kind == "apply":
@@ -825,6 +862,9 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         authorize(snapshot, event, team.message_data(found), found.origin)
         check = _check_change if found.channel == "change" else _check
         result = check(snapshot, event, versions, found, short)
+        if kind in ("deadline", "wait") and getattr(result.messages[found.id], kind) != data[kind]:
+            raise NotAllowed(f"{kind} on {short} is not allowed (clock): another {kind} is already written, dated later "
+                             f"than now, and it would override this one (clocks out of step?)", "clock")
         if kind == "deliver" and files is not None:
             _check_pieces(found, short, piece_keys or {}, without)
         if kind == "deliver" and confirm is not None:
@@ -886,7 +926,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
         published = versions(snapshot)
         at = now()
         snapshot, before = compute_visible(snapshot, actor.get("email"), at, published)  # solo se acusa lo que se ve
-        document = inbox.build_inbox(before, repo, at)
+        document = inbox.build_inbox(before, repo, at, idle_days=snapshot.idle_days)
         events = []
         pending = []
         if any(item["action"] == "ack" for item in document["items"]):
@@ -917,7 +957,7 @@ def ack_all(acting: str, actor: Dict[str, str], outcome: Dict[str, Any], *, vers
                                  f"{shown}: {ignored.text}", ignored.code)
         shorts = [item["short"] for item in pending]
         outcome.update(acked=[{"message": item["id"], "short": item["short"]} for item in pending],
-                       inbox=inbox.build_inbox(after, repo, at))
+                       inbox=inbox.build_inbox(after, repo, at, idle_days=snapshot.idle_days))
         subject = ", ".join(shorts) if len(shorts) <= 4 else f"{len(shorts)} messages"
         return Write({datarepo.event_path(event["message"], event["id"], "ack"): event for event in events},
                      f"ack {subject}")

@@ -1,0 +1,20 @@
+{
+  "$id": "gvsd.settings/1",
+  "$comment": "Los ajustes de un Repo de datos (gvsd-settings.json): a los cuántos días sin moverse un mensaje está en Retraso.",
+  "type": "object",
+  "required": [
+    "kind",
+    "idle_days"
+  ],
+  "properties": {
+    "kind": {
+      "const": "gvsd.settings/1"
+    },
+    "idle_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365
+    }
+  },
+  "additionalProperties": false
+}

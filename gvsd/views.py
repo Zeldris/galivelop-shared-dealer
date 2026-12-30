@@ -10,7 +10,7 @@ import unicodedata
 from datetime import timedelta
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from gvsd import consumes as consumption, core, datarepo, ids, members
+from gvsd import consumes as consumption, core, datarepo, ids, late, members
 from gvsd.datarepo import Snapshot, WriteResult
 
 _SHORT_COMMIT = 7
@@ -137,8 +137,12 @@ def _event_entry(event: Mapping[str, Any], codes: Mapping[int, str]) -> Dict[str
     return entry
 
 
-def message_document(message: core.Message, result: core.Result, events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
-    """El documento `gvsd.message/1`: el mensaje con su Hilo, su Entrega, su Espera y sus eventos."""
+def message_document(message: core.Message, result: core.Result, events: Iterable[Dict[str, Any]], *,
+                     at: Optional[str] = None, idle_days: int = 0) -> Dict[str, Any]:
+    """El documento `gvsd.message/1`: el mensaje con su Hilo, su Entrega, su Espera y sus eventos.
+
+    Con `at` e `idle_days`, `late` si el mensaje está en Retraso, visto por su Origen o Dueño (`gvsd.late`).
+    """
     events = list(events)
     codes = ignored_codes(events, result)
     ordered = sorted(events, key=lambda e: (str(e.get("at")), str(e.get("id"))))
@@ -156,9 +160,10 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
     if message.request_type == "consulta":
         if message.paths:
             document["paths"] = list(message.paths)
-        for key, value in (("commit", message.commit), ("deadline", message.deadline)):
-            if value is not None:
-                document[key] = value
+        if message.commit is not None:
+            document["commit"] = message.commit
+    if message.deadline is not None:
+        document["deadline"] = message.deadline
     if message.channel == "proposal":
         if message.repos:
             document["repos"] = list(message.repos)
@@ -190,6 +195,9 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
                 document["closed"] = {"at": event["at"], "reason": event["data"]["reason"]}
                 break
     document["events"] = [_event_entry(e, codes) for e in ordered]
+    marks = late.marks(message, at, idle_days) if at is not None else []
+    if marks:
+        document["late"] = marks
     return document
 
 
@@ -226,11 +234,12 @@ def _change_fields(message: core.Message) -> Dict[str, Any]:
 
 
 def list_document(result: core.Result, events: Iterable[Any], messages: Iterable[core.Message], at: str,
-                  stale: bool, synced: Optional[str]) -> Dict[str, Any]:
+                  stale: bool, synced: Optional[str], *, idle_days: int) -> Dict[str, Any]:
     """El documento `gvsd.list/1`; `stale` siempre, `synced` solo si el refresco falló."""
     grouped = events_by_message(events)
     document: Dict[str, Any] = {"kind": "gvsd.list/1", "at": at, "stale": stale,
-                                "items": [message_document(m, result, grouped.get(m.id, ())) for m in messages]}
+                                "items": [message_document(m, result, grouped.get(m.id, ()), at=at, idle_days=idle_days)
+                                          for m in messages]}
     if stale and synced:
         document["synced"] = synced
     return document
@@ -259,8 +268,16 @@ def _kind(item: Mapping[str, Any]) -> str:
     return f"{item['channel']}/{item['request_type']}" if item.get("request_type") else item["channel"]
 
 
+def _late_text(marks: Iterable[Mapping[str, str]]) -> str:
+    return ", ".join(f"{mark['type']} since {mark['since']}" for mark in marks)
+
+
 def message_line(item: Mapping[str, Any]) -> str:
-    """Una línea por mensaje (`list`): id corto, estado, quién a quién y título."""
+    """Una línea por mensaje (`list`): id corto, estado, quién a quién y título; al final, su Retraso si lo tiene."""
+    return _message_line(item) + (f"  (late: {_late_text(item['late'])})" if "late" in item else "")
+
+
+def _message_line(item: Mapping[str, Any]) -> str:
     if item["channel"] == "announcement":
         who = f"{item['from']} {item['version']}"
     elif item["channel"] == "change":
@@ -312,6 +329,8 @@ def _change_lines(document: Mapping[str, Any]) -> List[str]:
     if "closed" in document:
         lines.append(f"closed at {document['closed']['at']}: {_plain(document['closed']['reason'])}")
     lines += [f"title: {_plain(document['title'])}", f"created {document['created']}, updated {document['updated']}"]
+    if "late" in document:
+        lines.append(f"late: {_late_text(document['late'])}")
     if "body" in document:
         lines += ["", "body:", *_plain_lines(document["body"], "  ")]
     lines += ["", "consumers:"]
@@ -335,12 +354,15 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
     else:
         lines.append(f"from {document['from']} to {document['to']}")
     lines += [document["title"], f"created {document['created']}, updated {document['updated']}"]
+    if "late" in document:
+        lines.append(f"late: {_late_text(document['late'])}")
     if "body" in document:
         lines += ["", document["body"]]
     if "paths" in document:
         lines.append(f"about: {', '.join(document['paths'])}")
     if "deadline" in document:
-        lines.append(f"answer wanted by: {document['deadline']}")
+        wanted = "answer" if document.get("request_type") == "consulta" else "delivery"
+        lines.append(f"{wanted} wanted by: {document['deadline']}")
     for key, label in (("repos", "repos"), ("commit", "commit"), ("reason", "reason"),
                        ("applied_version", "applied in version")):
         if key in document:
@@ -391,11 +413,15 @@ def _event_lines(document: Mapping[str, Any]) -> List[str]:
 
 def inbox_lines(document: Mapping[str, Any], announcements: Iterable[Mapping[str, Any]]) -> List[str]:
     """El texto de `inbox`: lo que pide cada mensaje y, aparte, los Anuncios recientes de las Suscripciones."""
-    items = document["items"]
-    lines = [f"gvsd: inbox of {document['repo']}: " + (f"{len(items)} pending" if items else "nothing pending")]
+    items, stuck = document["items"], document.get("late", [])
+    lines = [f"gvsd: inbox of {document['repo']}: " + (f"{len(items)} pending" if items else "nothing pending")
+             + (f", {len(stuck)} late" if stuck else "")]
     lines += [f"{i['short']}  {i['action']:<7}  {_kind(i)}  from {i['from']}  "
               f"{_plain(i['title']) if i['channel'] == 'change' else i['title']}"
               + (f"  (by {i['deadline']})" if "deadline" in i else "") for i in items]
+    if stuck:
+        lines.append("late:")
+        lines += [f"{i['short']}  {_plain(i['title'])}  ({_late_text(i['late'])})" for i in stuck]
     announced = list(announcements)
     if announced:
         lines.append(f"announcements of the last {RECENT_DAYS} days:")

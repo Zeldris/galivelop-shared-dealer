@@ -156,10 +156,13 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   estándar; pedir la entrada estándar también el cuerpo es `usage`). Archivo ilegible, JSON mal formado (claves
   repetidas, `NaN`, anidado sin fin), no un arreglo, Pieza inválida o clave repetida: `usage`, con la posición y la
   clave de la Pieza, y nada escrito. Sin la opción, el evento es el de siempre.
-- `--path`, `--commit` y `--deadline` (v0.7) acotan una Consulta y solo valen con `--type consulta` (`usage` con otro
+- `--path` y `--commit` (v0.7) acotan una Consulta y solo valen con `--type consulta` (`usage` con otro
   tipo): `--path` repetible y relativa a la raíz del Destino, `--commit` hexadecimal de 4 a 64 (se guarda tal cual, sin
-  comprobarlo en git), `--deadline` una fecha real `AAAA-MM-DD`. Una Consulta no admite `--pieces-file` ni `--wait`.
-  Datos del `created`: `paths`, `commit`, `deadline`.
+  comprobarlo en git). Una Consulta no admite `--pieces-file` ni `--wait`.
+  Datos del `created`: `paths`, `commit`.
+- `--deadline` (RET-1) es el Plazo de una Petición de cualquier tipo: una fecha real `AAAA-MM-DD` (`usage` si no). En una
+  Consulta es el dato `deadline` del `created`; en las demás, un evento `deadline` del Origen en el mismo commit, para
+  que un `gvsd` anterior, que no admite ahí la fecha, siga viendo la Petición.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
@@ -217,6 +220,7 @@ escribe el `publish` del Dueño (`gvsd/change.py`):
 | `agree <id> --person [--reason …]` / `object <id> --person --reason <texto>` | `agree` / `object` | un Consumidor de un Cambio de contrato, tras su Acuse y hasta que se publique |
 | `reply <id> <texto>` (o `--text-file <ruta o ->`) | `reply` | `--objection <repo>`: el Dueño contesta la Objeción de ese Consumidor; en otro Canal, `usage` |
 | `wait <id> <repo>@<versión>` | `wait` | |
+| `deadline <id> <AAAA-MM-DD>` | `deadline` | pone o cambia el Plazo de una Petición; solo el Origen, desde cualquier estado no final; una fecha que no existe, `usage`; con permisos activos exige `sends` |
 
 - Antes de escribir, la CLI aplica el evento con el núcleo sobre el estado del intento (`compute` con el evento nuevo
   añadido): si el núcleo lo ignoraría, `not_allowed` con su motivo y nada escrito. Así no hay dos tablas de
@@ -224,6 +228,7 @@ escribe el `publish` del Dueño (`gvsd/change.py`):
   **(por defecto)** El motivo va entre paréntesis en el mensaje y, con `--json`, en `error.reason`
   (`{"error": {"code": "not_allowed", "message", "reason"}}`). Si el evento nuevo, por su `at`, haría que otro ya escrito
   dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
+  Lo es igual un `deadline` o un `wait` que otro ya escrito con un `at` posterior pisaría.
 - En un Cambio de contrato, `clock` es también una respuesta que no es posterior a lo último del Consumidor que toca (h1
   §Eventos contradictorios). Si aun con el reloj en hora no valdría, el motivo es ese otro.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve
@@ -336,6 +341,10 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   Con permisos activos, `propose`, `ack`, `accept`, `reject`, `defer`, `apply`, `withdraw` y `reply` piden `sends` del
   Origen al Destino o `receives` del Destino, como las demás acciones (`not_permitted`).
 - Las lecturas calculan con `core.compute(events, versions)`, con `versions` de §Versiones publicadas.
+- **Retraso (v0.8, RET-1):** `inbox` (también `--all` y `--ack`), `show` y `list` lo enseñan, con los días del Repo de
+  datos (ver `h1-nucleo.md`, «Retraso»). En texto, `inbox` añade «, N late» a su primera línea y, tras `late:`, una
+  línea por mensaje: corto, título y motivo (`overdue since …`, `idle since …`). `list` lo añade al final de la línea y
+  `show` da una línea `late:`.
 
 ### Equipos (v0.4, `docs/design/v0.4.md`)
 
@@ -384,6 +393,18 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
   Espera dé el mismo estado a todos) (`show` da `unknown_message`). No Miembro: nada. Sin correo: `no_email`. `inbox --ack` solo
   acusa lo visible y rechaza con `not_permitted` lo que no puede acusar.
 
+### Ajustes (v0.8, RET-1)
+
+| Orden | Qué hace |
+|---|---|
+| `settings` | `{"idle_days", "default"}`: los días sin moverse para el Retraso; `default` si no los fija un archivo válido |
+| `settings --idle-days N` | los cambia; añade `action` (`changed` o `unchanged`), `commit` y `attempts` |
+
+- `N` es un entero de 1 a 365; si no, `usage`.
+- Con permisos activos solo cambia un admin (`not_permitted`, o `no_email`). Leer no pide nada.
+- El valor ya escrito no hace commit. Sin archivo, `--idle-days 7` sí lo escribe. Uno ilegible se reescribe.
+- No exige que el Repo actual esté dado de alta. `--no-refresh` no va con `--idle-days`.
+
 ### Versiones publicadas (Q-35)
 
 - Para cada Repo con una Espera de versión pendiente (en una Petición no final), la CLI lee sus etiquetas con
@@ -397,7 +418,7 @@ comprobados. No escribe ningún evento ni cierra la Petición; lee el Repo de da
 
 ### `gvsd check`
 
-Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/`), eventos ignorados del núcleo con su motivo
+Informa de lo que no entra en el estado: `problems` del Snapshot (h2, también los de `consumes/` y `gvsd-settings.json`), eventos ignorados del núcleo con su motivo
 (h1), eventos inválidos y Repos de `to`, `wait`, `consumers` o `subscriptions` sin alta. `--json`, sin esquema propio
 **(por defecto)**: `{"ok", "problems": [{"path" o "event", "code", "message"}], "stale"}`.
 Salida 0 si `ok`, 1 si hay problemas (para usarlo en el CI o en un gancho). **(por defecto)**

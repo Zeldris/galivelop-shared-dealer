@@ -191,6 +191,7 @@ def _parser() -> argparse.ArgumentParser:
     subscribe.set_defaults(run=_run_subscribe)
     _add_consumes_commands(commands)
     _add_members_commands(commands)
+    _add_settings_command(commands)
     _add_message_commands(commands)
     _add_delivery_commands(commands)
     _add_read_commands(commands)
@@ -297,6 +298,15 @@ def _add_members_commands(commands: Any) -> None:
     listing.set_defaults(run=_run_members_list)
 
 
+def _add_settings_command(commands: Any) -> None:
+    command = commands.add_parser("settings", parents=[_common(read=True)], help="the settings of the data repo",
+                                  description="Show the settings of the data repo, or change them (with members, "
+                                              "only an admin).")
+    command.add_argument("--idle-days", type=int, metavar="N",
+                         help="days without movement after which a message is late (1-365)")
+    command.set_defaults(run=_run_settings)
+
+
 def _add_message_commands(commands: Any) -> None:
     """`send`, `notify` y las transiciones (`docs/design/h3-cli.md`, «Crear» y «Transiciones»)."""
     send = commands.add_parser("send", parents=[_common(read=False)], help="send a request to another repo",
@@ -314,7 +324,7 @@ def _add_message_commands(commands: Any) -> None:
     send.add_argument("--commit", metavar="SHA",
                       help="a commit of the destination the question is about (only with --type consulta)")
     send.add_argument("--deadline", metavar="YYYY-MM-DD",
-                      help="the date by which the answer is wanted (only with --type consulta)")
+                      help="the date by which the request is wanted (the answer, for a consulta)")
     send.set_defaults(run=_run_send)
     notify = commands.add_parser("notify", parents=[_common(read=False)], help="notify another repo",
                                  description="Send a notice (a message that asks for nothing but to be seen).")
@@ -420,6 +430,12 @@ def _add_message_commands(commands: Any) -> None:
     wait.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
     wait.add_argument("until", metavar="REPO@VERSION", help="the repo and the version, like grun@0.4")
     wait.set_defaults(run=_run_transition, event="wait")
+    deadline = commands.add_parser("deadline", parents=[_common(read=False)], help="set the deadline of a request (the "
+                                                                                  "origin)",
+                                   description="Set or change the date by which a request is wanted.")
+    deadline.add_argument("message", metavar="id", help="the message: full id, P-xxxxxx or its 6 characters")
+    deadline.add_argument("date", metavar="YYYY-MM-DD", help="the new deadline")
+    deadline.set_defaults(run=_run_transition, event="deadline")
 
 
 def _add_delivery_commands(commands: Any) -> None:
@@ -868,6 +884,28 @@ def _run_members_list(call: _Call) -> Output:
                       f"{', '.join(p['from'] + ':' + p['to'] for p in row['sends']) or '-'}" for row in rows]
 
 
+def _run_settings(call: _Call) -> Output:
+    options = call.options
+    days = options.idle_days
+    if days is None:
+        snapshot = call.repo.read(refresh=not options.no_refresh)
+        if snapshot.stale:
+            _warn_stale(call, snapshot)
+        document = views.with_stale({"idle_days": snapshot.idle_days, "default": snapshot.idle_default},
+                                    snapshot.stale, snapshot.synced)
+        note = " (default)" if snapshot.idle_default else ""
+        return document, [f"gvsd: idle days: {snapshot.idle_days}{note}"]
+    if options.no_refresh:
+        raise GvsdError("usage", "--no-refresh only reads: it cannot go with --idle-days")
+    try:
+        result = call.repo.write(ops.settings_change(days, lambda: _git_email(call)))
+    except ops.Unchanged as unchanged:
+        return {"idle_days": days, "default": False, "action": "unchanged", **_written(None)}, \
+            [f"gvsd: {unchanged.message}: nothing written"]
+    document = {"idle_days": days, "default": False, "action": "changed", **_written(result)}
+    return document, [f"gvsd: idle days set to {days} (commit {result.commit[:7]})"]
+
+
 def _versions(call: _Call, waits: Sequence[str] = (), *, refresh: bool = True) -> ops.Versions:
     """Las versiones publicadas de las etiquetas de los Repos esperados (una escritura siempre refresca)."""
     return versions.published(homes.origin_url(call.cwd), call.warn, waits=waits, refresh=refresh)
@@ -890,10 +928,20 @@ def _prefetch(found: Optional[ops.Versions], checker: Optional[delivery.Checker]
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
+def _check_date(value: str, name: str) -> str:
+    """`value` si es una fecha real `AAAA-MM-DD`; `usage` si no (`name` es la opción o el argumento que la da)."""
+    try:
+        if not _DATE.match(value):
+            raise ValueError
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        raise GvsdError("usage", f"{name} is a date like 2027-01-31, not {value!r}") from None
+    return value
+
+
 def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
-    """`--path`, `--commit` y `--deadline` de `send`, solo con `--type consulta` (`usage` si no); los que se dieron."""
-    given = [name for name, value in (("--path", options.path), ("--commit", options.commit),
-                                      ("--deadline", options.deadline)) if value]
+    """`--path` y `--commit` de `send`, solo con `--type consulta` (`usage` si no); los que se dieron."""
+    given = [name for name, value in (("--path", options.path), ("--commit", options.commit)) if value]
     if options.type != "consulta":
         if given:
             raise GvsdError("usage", f"{given[0]} goes with --type consulta, not {options.type}")
@@ -907,15 +955,6 @@ def _consulta_scope(options: argparse.Namespace) -> Dict[str, Any]:
         scope["commit"] = delivery.parse(options.commit, None, None)["commit"]
         if len(scope["commit"]) < change.MIN_COMMIT:
             raise GvsdError("usage", f"--commit needs at least {change.MIN_COMMIT} hex digits: {options.commit!r}")
-    if options.deadline is not None:
-        try:
-            if not _DATE.match(options.deadline):
-                raise ValueError
-            datetime.strptime(options.deadline, "%Y-%m-%d")
-        except ValueError:
-            raise GvsdError("usage", f"--deadline is a date like 2027-01-31, not {options.deadline!r}") from None
-    if options.deadline is not None:
-        scope["deadline"] = options.deadline
     return scope
 
 
@@ -925,6 +964,8 @@ def _run_send(call: _Call) -> Output:
     pieces = _pieces(options, call)
     body = _text(options.body, options.body_file, "body", call)
     scope = _consulta_scope(options)
+    if options.deadline is not None:
+        scope["deadline"] = _check_date(options.deadline, "--deadline")
     if options.wait is not None:
         ops.parse_wait(options.wait)  # un `usage` antes de tocar la red
     acting = context.acting_reference(options.repo, call.cwd)
@@ -1061,13 +1102,16 @@ def _run_transition(call: _Call) -> Output:
     wait = getattr(options, "until", None)
     if wait is not None:
         ops.parse_wait(wait)  # un `usage` antes de tocar la red
+    deadline = getattr(options, "date", None)
+    if deadline is not None:
+        _check_date(deadline, "the date")
     acting = context.acting_reference(options.repo, call.cwd)
     actor = _actor(call, "person" if getattr(options, "person", False) else "agent")
     found = _versions(call, [wait] if wait else ())
     return _write_event(call, lambda outcome: ops.transition(
         acting, options.message, kind, actor, outcome, reason=reason, text=text, wait=wait, versions=found,
         objection=getattr(options, "objection", None),
-        version=getattr(options, "version", None)),
+        version=getattr(options, "version", None), deadline=deadline),
         _prefetch(found))
 
 
@@ -1153,7 +1197,7 @@ def _run_inbox(call: _Call) -> Output:
         return _run_inbox_ack(call)
     snapshot, result, at = _read(call)
     repo = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
-    build = inbox.build_inbox(result, repo, at)
+    build = inbox.build_inbox(result, repo, at, idle_days=snapshot.idle_days)
     document = views.with_stale(dict(build), snapshot.stale, snapshot.synced)
     return document, views.inbox_lines(build, _news(result, snapshot, repo, at))
 
@@ -1162,7 +1206,7 @@ def _run_inbox_all(call: _Call) -> Output:
     """Los Buzones de los Repos de `repo list` con una sola lectura; no necesita el Repo que actúa."""
     snapshot, result, at = _read(call)
     listed = repos_document(snapshot.repos, False, None)["repos"]
-    document = inbox.build_inboxes(result, [entry["repo"] for entry in listed], at)
+    document = inbox.build_inboxes(result, [entry["repo"] for entry in listed], at, idle_days=snapshot.idle_days)
     lines: List[str] = []
     for build in document["inboxes"]:
         lines += views.inbox_lines(build, _news(result, snapshot, build["repo"], at))
@@ -1219,15 +1263,17 @@ def _run_list(call: _Call) -> Output:
     to = context.resolve_repo(options.to, snapshot.repos) if options.to else None
     chosen = views.select_messages(result, at, channel=options.channel, status=options.status, origin=origin, to=to,
                                    everything=options.all)
-    document = views.list_document(result, snapshot.events, chosen, at, snapshot.stale, snapshot.synced)
+    document = views.list_document(result, snapshot.events, chosen, at, snapshot.stale, snapshot.synced,
+                                   idle_days=snapshot.idle_days)
     return document, views.list_lines(document)
 
 
 def _run_show(call: _Call) -> Output:
-    snapshot, result, _ = _read(call)
+    snapshot, result, at = _read(call)
     message = context.resolve_message(call.options.message, result)
     events = views.events_by_message(snapshot.events).get(message.id, ())
-    document = views.with_stale(views.message_document(message, result, events), snapshot.stale, snapshot.synced)
+    document = views.with_stale(views.message_document(message, result, events, at=at, idle_days=snapshot.idle_days),
+                                snapshot.stale, snapshot.synced)
     return document, views.show_lines(document)
 
 

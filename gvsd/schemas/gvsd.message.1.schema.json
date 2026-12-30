@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.message/1",
-  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected. repos, commit, reason (el de la ultima decision reject o defer) y applied_version (la del apply) solo van en el canal proposal, que lleva to y no lleva Piezas, Espera ni Entrega.",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. late solo va si el mensaje esta en Retraso (overdue: Plazo vencido; idle: N dias sin moverse), con since el instante en que entro, visto por el Origen o el Dueño. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected. repos, commit, reason (el de la ultima decision reject o defer) y applied_version (la del apply) solo van en el canal proposal, que lleva to y no lleva Piezas, Espera ni Entrega.",
   "type": "object",
   "required": [
     "kind",
@@ -191,7 +191,8 @@
               "publish",
               "adapt",
               "defer",
-              "apply"
+              "apply",
+              "deadline"
             ]
           },
           "at": {
@@ -481,6 +482,9 @@
     "deadline": {
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "late": {
+      "$ref": "#/$defs/late"
     }
   },
   "additionalProperties": false,
@@ -659,16 +663,31 @@
         },
         "then": {
           "properties": {
-            "paths": false,
-            "deadline": false
+            "paths": false
           }
         },
         "else": {
           "properties": {
             "paths": false,
-            "deadline": false,
             "commit": false
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "channel": {
+            "const": "request"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "else": {
+        "properties": {
+          "deadline": false
         }
       }
     }
@@ -693,6 +712,30 @@
     "short": {
       "type": "string",
       "pattern": "^[PANCR]-[0-9a-z]{6}$"
+    },
+    "late": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "since"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "overdue",
+              "idle"
+            ]
+          },
+          "since": {
+            "$ref": "#/$defs/instant"
+          }
+        }
+      }
     },
     "pieces": {
       "type": "array",

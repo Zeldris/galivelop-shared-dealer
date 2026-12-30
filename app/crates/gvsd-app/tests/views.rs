@@ -1,6 +1,6 @@
 //! The views and the actions of the person, headless, over a fake client that answers with the fixtures of `gvsd-client`.
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -155,12 +155,16 @@ impl Gvsd for Fake {
     }
 }
 
-/// A temporary folder for the state file, removed at the end.
+/// A temporary folder for the state file, removed at the end. Each one is its own, also for the same `name`: the tests
+/// run in parallel in one process, and a shared folder lets one remove the state of another.
 struct Place(PathBuf);
 
 impl Place {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("gvsd-app-{name}-{}", std::process::id()));
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("gvsd-app-{name}-{}-{number}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a temporary folder");
         Self(dir)
@@ -2122,7 +2126,7 @@ fn the_detail_of_a_consulta_shows_its_scope_deadline_and_answer() {
     assert!(shows(&runner, strings::SCOPE));
     assert!(shows(&runner, "Rutas: src/fonts.rs, docs"));
     assert!(shows(&runner, "Commit 0123abc"));
-    assert!(shows(&runner, "Plazo 2027-02-28"));
+    assert!(shows(&runner, "Plazo 9999-12-31"));
     assert!(shows(&runner, strings::ANSWER));
     assert!(shows(
         &runner,

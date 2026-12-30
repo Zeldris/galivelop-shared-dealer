@@ -637,7 +637,7 @@ fn a_consulta_reads_its_scope_and_its_answer() {
     assert_eq!(asked.request_type, Some(RequestType::Consulta));
     assert_eq!(asked.paths, ["src/fonts.rs", "docs"]);
     assert_eq!(asked.commit.as_deref(), Some("0123abc"));
-    assert_eq!(asked.deadline.as_deref(), Some("2027-02-28"));
+    assert_eq!(asked.deadline.as_deref(), Some("9999-12-31"));
     assert!(asked.delivery.is_none());
 
     let answered: gvsd_client::Message = read("consulta-show-answered.json");
