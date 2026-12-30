@@ -209,3 +209,18 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 - Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,
   `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer) y `replies` (cuántos mensajes
   tiene el Hilo). Orden: `created` ascendente.
+- `late` (v0.8), solo si hay alguno: los mensajes en Retraso del Repo, le pidan algo o no. `items` no cambia. Cada uno:
+  `id`, `short`, `channel`, `request_type`, `status` (el que se muestra, `waiting` incluido), `role`, `from`, `to`,
+  `title`, `created`, `updated`, `deadline` y `late: [{"type", "since"}]`. Orden: `created` ascendente.
+
+### Retraso (v0.8, RET-1)
+
+Lo calcula `gvsd/late.py`, puro. `since` es el instante en que el mensaje entró en Retraso. `overdue` va antes que `idle`.
+
+- **`overdue`:** desde las 00:00 UTC del día siguiente al Plazo, si la Petición no está entregada ni es final (en
+  espera, también). Si la Entrega se devuelve, vuelve a contar.
+- **`idle`:** desde el último evento más N días (N del Repo de datos, 7 por defecto), si el mensaje le pide algo a
+  alguien (la tabla de arriba). No en espera, finales ni Anuncios.
+- **Quién lo ve:** Origen y Destino. En un Cambio de contrato, cada Consumidor solo lo suyo, desde el último evento que
+  le concierne; el Dueño, lo suyo y lo de sus Consumidores, con el `since` más antiguo. `show` y `list` dan la vista del
+  Origen o del Dueño, en el mismo `late` de `gvsd.message/1`.

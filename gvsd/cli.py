@@ -1197,7 +1197,7 @@ def _run_inbox(call: _Call) -> Output:
         return _run_inbox_ack(call)
     snapshot, result, at = _read(call)
     repo = context.resolve_repo(context.acting_reference(options.repo, call.cwd), snapshot.repos)
-    build = inbox.build_inbox(result, repo, at)
+    build = inbox.build_inbox(result, repo, at, idle_days=snapshot.idle_days)
     document = views.with_stale(dict(build), snapshot.stale, snapshot.synced)
     return document, views.inbox_lines(build, _news(result, snapshot, repo, at))
 
@@ -1206,7 +1206,7 @@ def _run_inbox_all(call: _Call) -> Output:
     """Los Buzones de los Repos de `repo list` con una sola lectura; no necesita el Repo que actúa."""
     snapshot, result, at = _read(call)
     listed = repos_document(snapshot.repos, False, None)["repos"]
-    document = inbox.build_inboxes(result, [entry["repo"] for entry in listed], at)
+    document = inbox.build_inboxes(result, [entry["repo"] for entry in listed], at, idle_days=snapshot.idle_days)
     lines: List[str] = []
     for build in document["inboxes"]:
         lines += views.inbox_lines(build, _news(result, snapshot, build["repo"], at))
@@ -1263,15 +1263,17 @@ def _run_list(call: _Call) -> Output:
     to = context.resolve_repo(options.to, snapshot.repos) if options.to else None
     chosen = views.select_messages(result, at, channel=options.channel, status=options.status, origin=origin, to=to,
                                    everything=options.all)
-    document = views.list_document(result, snapshot.events, chosen, at, snapshot.stale, snapshot.synced)
+    document = views.list_document(result, snapshot.events, chosen, at, snapshot.stale, snapshot.synced,
+                                   idle_days=snapshot.idle_days)
     return document, views.list_lines(document)
 
 
 def _run_show(call: _Call) -> Output:
-    snapshot, result, _ = _read(call)
+    snapshot, result, at = _read(call)
     message = context.resolve_message(call.options.message, result)
     events = views.events_by_message(snapshot.events).get(message.id, ())
-    document = views.with_stale(views.message_document(message, result, events), snapshot.stale, snapshot.synced)
+    document = views.with_stale(views.message_document(message, result, events, at=at, idle_days=snapshot.idle_days),
+                                snapshot.stale, snapshot.synced)
     return document, views.show_lines(document)
 
 

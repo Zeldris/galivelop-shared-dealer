@@ -255,6 +255,17 @@ class SchemasTest(unittest.TestCase):
         self.rejects({"kind": "gvsd.inboxes/1", "inboxes": []}, 'missing required property "at"')
         self.rejects(dict(INBOXES, ack={}), "ack")
 
+    def test_late_in_inbox_and_message(self):
+        marks = [{"type": "overdue", "since": AT}, {"type": "idle", "since": AT}]
+        item = {k: v for k, v in ITEM.items() if k not in ("action", "replies", "last_by")}
+        item.update(status="waiting", late=marks)
+        self.assertEqual(schemas.validate(dict(INBOX, late=[item])), [])
+        self.assertEqual(schemas.validate(dict(MESSAGE, late=marks)), [])
+        self.rejects(dict(INBOX, late=[]), "late")
+        self.rejects(dict(INBOX, late=[dict(item, action="ack")]), "action")
+        self.rejects(dict(INBOX, items=[dict(ITEM, late=marks)]), "late")
+        self.rejects(dict(MESSAGE, late=[{"type": "stuck", "since": AT}]), "must be one of")
+
     def test_ulid_pattern_matches_ids(self):
         folder = Path(schemas.__file__).parent / "schemas"
         for name in ("gvsd.event.1.schema.json", "gvsd.inbox.1.schema.json"):
