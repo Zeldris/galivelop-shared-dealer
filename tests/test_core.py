@@ -902,9 +902,9 @@ class Deadline(unittest.TestCase):
         return ev("deadline", n, repo, {"deadline": date})
 
     def test_any_request_keeps_the_deadline_and_the_origin_moves_it(self):
-        self.assertEqual(one([created(deadline="2027-02-28")]).deadline, "2027-02-28")
-        m = one([created(deadline="2027-02-28"), self.move(1)])
-        self.assertEqual((m.deadline, m.status, m.updated, m.last_by), ("2027-03-01", "open", at(1), ORIGIN))
+        self.assertEqual(one([created(), self.move(1, "2027-02-28")]).deadline, "2027-02-28")
+        m = one([created(), self.move(1, "2027-02-28"), self.move(2)])
+        self.assertEqual((m.deadline, m.status, m.updated, m.last_by), ("2027-03-01", "open", at(2), ORIGIN))
 
     def test_in_waiting_and_delivered(self):
         waiting = one([created(wait={"repo": OTHER, "version": "9"}), self.move(1)])
@@ -923,9 +923,11 @@ class Deadline(unittest.TestCase):
             result = core.compute(events)
             self.assertEqual((result.messages[MSG].deadline, codes(result)), (None, [code]), code)
 
-    def test_a_request_of_any_type_with_an_impossible_date_is_not_created(self):
-        result = core.compute([created(deadline="2027-02-30")])
-        self.assertEqual((result.messages, codes(result)), ({}, [core.BAD_CONTENT]))
+    def test_only_a_consulta_has_the_deadline_in_its_created(self):
+        for event, code in ((created(deadline="2027-02-28"), core.INVALID),
+                            (created(request_type="consulta", deadline="2027-02-30"), core.BAD_CONTENT)):
+            result = core.compute([event])
+            self.assertEqual((result.messages, codes(result)), ({}, [code]), code)
 
 
 class Proposal(unittest.TestCase):

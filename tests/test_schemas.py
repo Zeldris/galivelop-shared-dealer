@@ -118,7 +118,7 @@ class SchemasTest(unittest.TestCase):
         for doc in (event("created", consulta), event("created", full),
                     event("deliver", {"delivery": {"answer": "see src/a.rs"}})):
             self.assertEqual(schemas.validate(doc), [])
-        for name, value in (("paths", ["a"]), ("commit", "abc1234")):
+        for name, value in (("paths", ["a"]), ("commit", "abc1234"), ("deadline", "2027-02-28")):
             self.rejects(event("created", dict(REQUEST, **{name: value})), "no value is allowed")
             self.rejects(event("created", dict(REQUEST, request_type="activo", **{name: value})), "no value is allowed")
         self.rejects(event("created", dict(consulta, pieces=[{"key": "a", "description": "x"}])), "no value is allowed")
@@ -140,8 +140,7 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(INBOX, items=[dict(item, deadline="soon")]), "does not match")
 
     def test_deadline_of_any_request(self):
-        for doc in (event("created", dict(REQUEST, deadline="2027-02-28")), event("deadline", {"deadline": "2027-02-28"})):
-            self.assertEqual(schemas.validate(doc), [])
+        self.assertEqual(schemas.validate(event("deadline", {"deadline": "2027-02-28"})), [])
         self.rejects(event("deadline", {}), 'missing required property "deadline"')
         self.rejects(event("deadline", {"deadline": "28/02/2027"}), "does not match")
         self.rejects(event("deadline", {"deadline": "2027-02-28", "extra": 1}), 'unknown property "extra"')

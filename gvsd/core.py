@@ -301,8 +301,6 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             repeated = _first_repeated(data.get("repos", ()))
             if repeated is not None:
                 return BAD_CONTENT, f"el Repo {repeated!r} está repetido en `repos`"
-        if channel == "request" and "deadline" in data and not _is_date(data["deadline"]):
-            return BAD_CONTENT, f"el plazo {data['deadline']!r} no es una fecha"
         if channel == "request" and data.get("request_type") == "consulta":
             problem = _consulta_problem(data)
             if problem is not None:
@@ -404,6 +402,8 @@ def _consulta_problem(data: Mapping[str, Any]) -> Optional[str]:
     """Lo que el esquema no puede decir del `created` de una Consulta, o `None` si vale."""
     if data.get("pieces"):
         return "una Consulta no lleva Piezas"
+    if "deadline" in data and not _is_date(data["deadline"]):
+        return f"el plazo {data['deadline']!r} no es una fecha"
     paths = data.get("paths", ())
     for path in paths:
         if not _is_relative_path(path):

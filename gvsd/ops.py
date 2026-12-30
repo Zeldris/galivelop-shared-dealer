@@ -709,8 +709,13 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
 
     El Origen (`acting`) y el Destino (`to`) tienen que estar dados de alta, y ser distintos; `wait` es `repo@versión`.
     El id del mensaje y el del evento se eligen una vez: un reintento escribe el mismo mensaje.
+
+    El `deadline` de una Consulta va en el `created`; el de otra Petición, en un evento `deadline` aparte del mismo
+    commit, para que un `gvsd` anterior, que no admite ahí la fecha, siga viendo la Petición.
     """
-    message_id, event_id = ids.new_ulid(), ids.new_ulid()
+    message_id = ids.new_ulid()
+    # Mismo instante y, en orden, los dos ids: el núcleo ordena por `(at, id)` y el `deadline` va tras el `created`.
+    event_id, deadline_id = sorted((ids.new_ulid(), ids.new_ulid()))
     short = ids.short_id(channel, message_id)
 
     def op(snapshot: Snapshot) -> Write:
@@ -733,15 +738,22 @@ def create(acting: str, channel: str, to: str, title: str, body: Optional[str], 
             data["commit"] = commit
         if paths is not None:
             data["paths"] = list(paths)
-        if deadline is not None:
+        if deadline is not None and request_type == "consulta":
             data["deadline"] = deadline
         event = _event(event_id, message_id, "created", now(), origin, actor, data)
         authorize(snapshot, event)
         result = _check(snapshot, event, versions, None, short)
+        files = {datarepo.event_path(message_id, event_id, "created"): event}
+        if deadline is not None and request_type != "consulta":
+            extra = _event(deadline_id, message_id, "deadline", event["at"], origin, actor, {"deadline": deadline})
+            authorize(snapshot, extra, data, origin)
+            created = dataclasses.replace(snapshot, events=[*snapshot.events, event])
+            result = _check(created, extra, versions, result.messages[message_id], short)
+            files[datarepo.event_path(message_id, deadline_id, "deadline")] = extra
         outcome.update(message=message_id, short=short, event="created", event_id=event_id, channel=channel,
                        to=destination, status=result.messages[message_id].effective_status)
         what = {"request": "request", "proposal": "proposal"}.get(channel, "notice")
-        return Write({datarepo.event_path(message_id, event_id, "created"): event},
+        return Write(files,
                      f"{what} {short} to {destination}: {_subject(title)}")
     return op
 
@@ -828,6 +840,9 @@ def transition(acting: str, message: str, kind: str, actor: Dict[str, str], outc
         authorize(snapshot, event, team.message_data(found), found.origin)
         check = _check_change if found.channel == "change" else _check
         result = check(snapshot, event, versions, found, short)
+        if kind in ("deadline", "wait") and getattr(result.messages[found.id], kind) != data[kind]:
+            raise NotAllowed(f"{kind} on {short} is not allowed (clock): another {kind} is already written, dated later "
+                             f"than now, and it would override this one (clocks out of step?)", "clock")
         if kind == "deliver" and files is not None:
             _check_pieces(found, short, piece_keys or {}, without)
         if kind == "deliver" and confirm is not None:

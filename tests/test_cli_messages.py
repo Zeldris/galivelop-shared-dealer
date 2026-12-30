@@ -453,6 +453,42 @@ class DeadlineTest(MessagesTestCase):
     def shown(self, message):
         return self.validated(self.succeeds("show", message, cwd=self.gart), "gvsd.message/1")
 
+    def test_send_writes_it_apart_from_the_created_in_one_commit(self):
+        message = self.send("--deadline", "2027-02-28")["message"]
+        self.assertEqual(self.commits(), self.pushed)
+        events = sorted(self.events(), key=lambda e: (e["at"], e["id"]))
+        self.assertEqual([e["event"] for e in events], ["created", "deadline"])
+        self.assertNotIn("deadline", events[0]["data"])
+        self.assertEqual(events[1]["data"], {"deadline": "2027-02-28"})
+        self.assertEqual(self.shown(message)["deadline"], "2027-02-28")
+        # Lo que ve un `gvsd` anterior, que ignora el `deadline`: la Petición sigue ahí.
+        old = core.compute(events[:1])
+        self.assertEqual((old.messages[message].status, old.ignored), ("open", []))
+
+    def test_a_consulta_keeps_it_in_its_only_event(self):
+        self.send("--deadline", "2027-02-28", type="consulta")
+        [event] = self.events()
+        self.assertEqual((event["event"], event["data"]["deadline"]), ("created", "2027-02-28"))
+
+    def test_it_applies_after_the_created_even_within_the_same_instant(self):
+        repo_of_data = DataRepo.open(self.remote, env=self.env, cwd=self.root, query=self.query)
+        outcome = {}
+        # Ids que salen al revés: el orden no puede depender del azar del ULID.
+        backwards = ["01J0000000000000000000000M", "01J00000000000000000000009", "01J00000000000000000000001"]
+        with mock.patch.object(ids, "new_ulid", side_effect=backwards):
+            op = ops.create("acme/galivelop-grun", "request", "acme/gart", "T", None, "contrato", None,
+                            {"kind": "agent", "via": "test"}, outcome, deadline="2027-02-28",
+                            now=lambda: "2027-01-01T00:00:00.000Z")
+        repo_of_data.write(op)
+        result = self.result()
+        self.assertEqual((result.messages[outcome["message"]].deadline, result.ignored), ("2027-02-28", []))
+
+    def test_one_that_a_later_dated_one_would_override_is_refused(self):
+        message = self.send()["message"]
+        self.hand(message, "deadline", "acme/galivelop-grun", {"deadline": "2027-02-28"}, at=FAR_FUTURE)
+        text = self.refused("clock", "deadline", message, "2027-03-05", cwd=self.grun)
+        self.assertIn("would override", text)
+
     def test_send_then_the_origin_moves_it(self):
         message = self.send("--deadline", "2027-02-28")["message"]
         self.assertEqual(self.shown(message)["deadline"], "2027-02-28")
@@ -664,6 +700,13 @@ class TransitionsTest(MessagesTestCase):
         self.refused("waiting", "ack", message, cwd=self.gart)
         # y se cambia con otro `wait`
         self.assertEqual(self.step("wait", message, self.grun, "grun@1.0")["status"], "waiting")
+
+    def test_a_wait_that_a_later_dated_one_would_override_is_refused(self):
+        message = self.send()["message"]
+        self.hand(message, "wait", "acme/galivelop-grun", {"wait": {"repo": "acme/gart", "version": "9"}},
+                  at=FAR_FUTURE)
+        text = self.refused("clock", "wait", message, "gart@0.4", cwd=self.grun)
+        self.assertIn("would override", text)
 
     def test_wait_refusals(self):
         message = self.send()["message"]

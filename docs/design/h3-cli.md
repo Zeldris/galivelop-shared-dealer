@@ -160,8 +160,9 @@ y una primera escritura real desde la nube en el Repo de datos (`gvsd repo add` 
   tipo): `--path` repetible y relativa a la raíz del Destino, `--commit` hexadecimal de 4 a 64 (se guarda tal cual, sin
   comprobarlo en git). Una Consulta no admite `--pieces-file` ni `--wait`.
   Datos del `created`: `paths`, `commit`.
-- `--deadline` (RET-1) es el Plazo de una Petición de cualquier tipo: una fecha real `AAAA-MM-DD` (`usage` si no), dato
-  `deadline` del `created`.
+- `--deadline` (RET-1) es el Plazo de una Petición de cualquier tipo: una fecha real `AAAA-MM-DD` (`usage` si no). En una
+  Consulta es el dato `deadline` del `created`; en las demás, un evento `deadline` del Origen en el mismo commit, para
+  que un `gvsd` anterior, que no admite ahí la fecha, siga viendo la Petición.
 - **(por defecto)** El DDD llama a todo `send`; el Aviso tiene su propia orden, `notify`, para que el Canal no
   dependa de una opción que se olvida.
 - `announce` de una versión ya anunciada por ese Repo: `duplicate`. La versión cumple el patrón de h1 (`0.4`, sin `v`).
@@ -227,6 +228,7 @@ escribe el `publish` del Dueño (`gvsd/change.py`):
   **(por defecto)** El motivo va entre paréntesis en el mensaje y, con `--json`, en `error.reason`
   (`{"error": {"code": "not_allowed", "message", "reason"}}`). Si el evento nuevo, por su `at`, haría que otro ya escrito
   dejara de aplicarse (el reloj de otra máquina iba adelantado), también es `not_allowed`, con motivo `clock`.
+  Lo es igual un `deadline` o un `wait` que otro ya escrito con un `at` posterior pisaría.
 - En un Cambio de contrato, `clock` es también una respuesta que no es posterior a lo último del Consumidor que toca (h1
   §Eventos contradictorios). Si aun con el reloj en hora no valdría, el motivo es ese otro.
 - **Acuse en el Buzón:** `inbox --ack` da el Acuse a cada item con `action: ack`, en una sola escritura, y devuelve

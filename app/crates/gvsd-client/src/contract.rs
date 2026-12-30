@@ -329,7 +329,7 @@ pub struct Message {
     /// The commit a Consulta or a Propuesta points at (v0.7).
     #[serde(default)]
     pub commit: Option<String>,
-    /// The deadline of a Consulta (v0.7).
+    /// The deadline of a request (v0.7 for a Consulta; any type since RET-1).
     #[serde(default)]
     pub deadline: Option<String>,
     /// The repos a Propuesta touches (v0.7).
