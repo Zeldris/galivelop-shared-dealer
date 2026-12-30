@@ -1,6 +1,7 @@
 # Mensajes con contexto: tipos, prioridad y referencias
 
-**Estado:** propuesta, sin decidir (Q-144 a Q-150 de [`docs/questions.md`](../questions.md)). Pedida por la persona el
+**Estado:** primera ronda decidida el 2026-12-30 (Q-144 a Q-150 de [`docs/questions.md`](../questions.md), todo «a»);
+segunda ronda abierta (Q-151 a Q-158). Pedida por la persona el
 2026-12-30: clasificar mejor los mensajes para el conjunto y para cada Repo, darles prioridad y poder añadirles
 contenido relacionado. Usa los términos de [`GLOSSARY.md`](../../GLOSSARY.md); los nuevos entran allí al decidirse.
 
@@ -36,7 +37,7 @@ solo lo nuevo.
 `created`; un tipo de petición nuevo deja `otro` en `created`. Lo que no lo lleva se lee como prioridad normal y sin tipo
 de aviso: los 514 mensajes de hoy no se tocan.
 
-## Propuesta
+## Decidido
 
 1. **Versión** (Q-144): una 0.9 propia, detrás de la 0.8 y delante de «La app escribe», que pasa a 0.10; las siguientes
    se corren una. El formulario de la app nace con estos campos y `gvsd.inbox/1` se congela después.
@@ -51,9 +52,32 @@ de aviso: los 514 mensajes de hoy no se tocan.
    ([ADR 0007](../adr/0007-los-archivos-entregados-no-entran-en-el-repo-de-datos.md)).
 7. **Tanda** (Q-150): una orden para varios Destinos; un mensaje por Destino, cada uno con su estado, agrupados.
 
-## Segunda ronda, según lo que se decida
+## Revisión de las conversaciones
 
-- Orden del Buzón entre Prioridad, Plazo y antigüedad, y si el Destino puede cambiar la Prioridad para su propia cola.
-- Si el Vigía notifica distinto una Prioridad `alta`.
-- Si un Aviso de tipo `norma` pide algo más que un Acuse (constancia de que se aplica).
-- Quién declara las Áreas y cómo se comprueban las Referencias.
+El 2026-12-30 se leyeron los 113 hilos con respuestas y los 103 Avisos distintos. De los 113 hilos, 57 bien, 52 con algún
+problema (bastantes leves) y 4 dudosos: es un juicio de lectura, no una medida. Los casos sueltos se han dicho a la
+persona; aquí, los patrones que la herramienta puede evitar.
+
+| Patrón | Ejemplos | Causa en `gvsd` |
+|---|---|---|
+| Mensajes que nadie ve: 129 Avisos y 46 Peticiones sin Acuse, algunos de 22 días | `P-mvh8ye`, `P-6mrwj2`, `P-qfgvzh` | 9 de los 32 Repos no han escrito nunca en el Repo de datos y nada avisa de ello |
+| Preguntas perdidas dentro de un Hilo, también al cerrar | `P-hwnbx4`, `P-nqezbg`, `P-p7yfm1` | una respuesta no puede marcarse como pregunta |
+| El pedido vigente hay que reconstruirlo leyendo el Hilo; título y fecha se quedan viejos | `P-d7sjvz`, `P-y9gw47`, `P-fvh06d` | una Petición enviada no se puede modificar |
+| Pedido anulado en prosa que sigue `accepted` | `P-fnrhza` | `withdraw` existe y no se usó |
+| Entregas mudas o cerradas sin comprobar todo lo pedido | `P-91m9e7`, `P-pr8qdt`, `P-8xgbng` | `deliver` y `close` no piden texto |
+| Avisos que contestan o corrigen a otro Aviso | `A-dxb62y`, `A-gywe3w`, `A-rr3vgb` | un Aviso solo admite `ack` y `withdraw` |
+| Avisos que en realidad piden trabajo | `A-40w13f`, `A-c40hxt` | el Aviso no lleva tipo y nadie sigue lo que pide |
+| Reglas para todos en varias entregas, que un Repo nuevo no recibe | `A-01hmg8`, `A-qbw7fn`, `A-2dr3f5` | no hay lista de normas vigentes |
+
+`P-91m9e7` es nuestro: se entregó y se cerró la norma escrita, y la AppImage no estaba en la carpeta hasta el 2026-12-30.
+
+**Lo que funciona:** el Destino que comprueba los datos antes de producir y las entregas que dicen en qué se apartan de
+lo pedido y cómo verificarlo.
+
+## Segunda ronda (sin decidir)
+
+Q-151 a Q-158: responder a un Aviso, preguntas pendientes, modificar una Petición, mensajes parados, normas vigentes,
+texto al entregar y cerrar, orden del Buzón y cómo se parte la versión.
+
+**Por defecto:** las Áreas las declara la sesión de cada Repo, con el sí de la persona; las Referencias a un mensaje o a un
+commit se comprueban al enviar, y las rutas de una máquina se marcan «solo en esta máquina».
