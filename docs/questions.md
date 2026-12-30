@@ -1286,3 +1286,52 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-22
 - Question: ¿Debe GVSD_HOME mover también el cerrojo, el estado y el registro del Vigía? a) no, siguen en la carpeta de configuración de la app, b) sí, van con GVSD_HOME
 - Recommendation: a) Dejarlos en la carpeta de configuración de la app, como se decidió en la v0.3
+
+## Q-144
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: Mensajes con contexto (tipos, prioridad, referencias): ¿en qué versión? a) una 0.9 propia, tras la 0.8 y antes de «La app escribe», que pasa a 0.10 (las siguientes se corren una), b) dentro de la 0.8, c) después de «La app escribe»
+- Recommendation: a) El formulario de la app nace ya con estos campos y gvsd.inbox/1 se congela después; la 0.8 no crece
+
+## Q-145
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: ¿Qué Tipos de petición se añaden? a) error, cambio y contenido, b) solo error, c) ninguno: basta con actualizar gvsd, d) otra lista
+- Recommendation: a) error, cambio (código o configuración) y contenido (textos, documentación, web): cubren casi todo lo que hoy va como otro y no es del flujo
+
+## Q-146
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: ¿Los Avisos llevan tipo? a) sí, obligatorio: norma, reparto, material, version, info, b) sí, opcional, c) no
+- Recommendation: a) Hoy 254 Avisos se leen todos iguales; así se distingue una norma que hay que cumplir de una simple información
+
+## Q-147
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: ¿Cada Repo declara sus propias Áreas, con lo que debe traer un pedido? a) sí, opcionales, y gvsd send enseña lo que pide el Destino, b) Áreas sin ese texto, c) solo tipos comunes
+- Recommendation: a) Es lo que adapta los mensajes a cada Repo; recupera una versión mínima de las plantillas que Q-129 dejó para después de la 1.0
+
+## Q-148
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: Prioridad: a) alta, normal y baja, la pone y la cambia el Origen, y alta exige un motivo, b) igual sin motivo, c) cuatro niveles con urgente, d) un número de orden
+- Recommendation: a) Tres niveles; el motivo evita que todo acabe en alta; la fecha ya la da el Plazo de la 0.8
+
+## Q-149
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: Contenido relacionado (Referencias): a) mensaje, archivo de un Repo en un commit, enlace web y ruta de una máquina, con para qué sirve, sin copiar archivos, b) lo mismo y además adjuntar archivos pequeños al Repo de datos, c) solo enlaces web y mensajes
+- Recommendation: a) Cubre lo que ya se cita en prosa y respeta el ADR 0007; la ruta de una máquina se marca como no accesible desde otras
+
+## Q-150
+- Refs:
+- Status: open
+- Asked: 2026-12-30
+- Question: Mandar lo mismo a varios Repos (Tanda): a) una orden para varios Destinos, un mensaje por Destino con su estado, agrupados en listas y app, b) un solo mensaje con muchos Destinos, c) dejarlo fuera
+- Recommendation: a) 14 títulos suman 161 de los 254 Avisos; agruparlos no cambia el ciclo de ningún mensaje
