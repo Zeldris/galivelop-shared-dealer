@@ -44,19 +44,22 @@ Fijado al empezar (2026-12-30); por defecto, se puede revisar hasta cerrar la ve
 |---|---|---|
 | A | Punto 1: `send --deadline` en todo tipo, evento y orden `deadline` | hecho: revisado y fusionado (`1bdfd6f`) |
 | B | Punto 2: `gvsd-settings.json` y `gvsd settings` | hecho: revisado (dos leves en pendientes) |
-| C | Puntos 3 a 5: Retraso en Buzón, `show` y `list`; skills | en curso en `agent/RET-1-retraso` |
+| C | Puntos 3 a 5: Retraso en Buzón, `show` y `list`; skills | hecho: revisado con los otros dos, cuatro hallazgos arreglados (`f67e53a`) |
 
 Van en serie: los tres tocan `gvsd/cli.py`.
 
 ## Acceptance
 
-- [ ] Ciclo con Plazo: `send --deadline`, `deadline` del Origen, `deadline` del Destino rechazado con su motivo.
-- [ ] Retraso `overdue` el día siguiente al Plazo y no antes; desaparece al entregar.
-- [ ] Retraso `idle` a los N días, no en espera ni en finales; N leído del Repo de datos.
-- [ ] El Origen ve en su Buzón las Peticiones en Retraso aunque no tenga acción.
-- [ ] Esquemas validados; un Repo de datos de la 0.7 se lee igual (sin Plazo ni N: 7), y con N puesto la marca
+- [x] Ciclo con Plazo: `send --deadline`, `deadline` del Origen, `deadline` del Destino rechazado con su motivo.
+- [x] Retraso `overdue` el día siguiente al Plazo y no antes; desaparece al entregar.
+- [x] Retraso `idle` a los N días, no en espera ni en finales; N leído del Repo de datos.
+- [x] El Origen ve en su Buzón las Peticiones en Retraso aunque no tenga acción.
+- [x] Esquemas validados; un Repo de datos de la 0.7 se lee igual (sin Plazo ni N: 7), y con N puesto la marca
       `gvsd.data/1` no cambia.
-- [ ] Revisión del bloque.
+- [x] Revisión del bloque.
+
+Comprobada el 2026-12-30 por el revisor del trozo C con la CLI real sobre un Repo de datos temporal nuevo (no uno creado por una
+0.7 real); el `idle` tras una Espera cumplida, con los tests de `tests/test_late.py`.
 
 ## Files
 
