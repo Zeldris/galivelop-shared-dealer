@@ -179,6 +179,9 @@ class Message:
     delivery: Optional[Dict[str, str]] = None
     version: Optional[str] = None  # solo Anuncio
     waiting: bool = False  # calculado al final: hay una Espera sin cumplir
+    # Calculado al final, solo para el Retraso (no sale en ningún documento): el `at` del primer Anuncio que cumple la
+    # Espera de una Petición `open`; `None` si solo la cumplen etiquetas.
+    unblocked: Optional[str] = None
     replies: List[Reply] = field(default_factory=list)
     last_by: Optional[str] = None  # el Repo del último evento aplicado (`created`, respuesta o transición)
     pieces: List[Dict[str, Any]] = field(default_factory=list)  # las Piezas de la Petición `activo`
@@ -323,8 +326,13 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
         if reason:
             result.ignored.append(Ignored(ev["id"], ev["message"], reason[0], reason[1]))
     result.published = published
+    announced = [a for a in result.messages.values() if a.channel == "announcement"]  # por `(at, id)`
     for m in result.messages.values():
         m.waiting = m.channel == "request" and m.status == "open" and not _is_met(m.wait, published)
+        if m.channel == "request" and m.status == "open" and m.wait and not m.waiting:
+            m.unblocked = next((a.created for a in announced
+                                if _is_met(m.wait, {a.origin: filter(None, [normalize_published(a.version)])})),
+                               None)
     return result
 
 

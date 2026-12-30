@@ -30,7 +30,8 @@ Fijado al empezar (2026-12-30); por defecto, se puede revisar hasta cerrar la ve
    activos, solo un admin. Sin archivo, 7; si no se entiende, 7 y un problema en `check`.
 3. **Tipos:** `overdue` desde las 00:00 UTC del día siguiente al Plazo, si la Petición no está entregada ni es final (en
    espera, también). `idle` desde `stamp` + N días, si el mensaje no está en espera y le pide algo a alguien (la misma
-   tabla que el Buzón, en todos los Canales). Un mensaje puede tener los dos. `since` es el instante en que entró en Retraso.
+   tabla que el Buzón, en todos los Canales). Con la Espera ya cumplida, los N días de una Petición `open` cuentan desde
+   lo más tarde entre `stamp` y el primer Anuncio que la cumple (solo etiquetas, sin fecha: `stamp`). Un mensaje puede tener los dos. `since` es el instante en que entró en Retraso.
 4. **Cambio de contrato:** cada Consumidor ve solo lo suyo (su `stamp`); el Dueño, lo suyo y lo de sus Consumidores,
    con el `since` más antiguo.
 5. **Buzón:** `items` no cambia (sigue siendo «lo que me pide algo»). Lista nueva `late` arriba, solo si hay alguno, con
@@ -68,7 +69,11 @@ Van en serie: los tres tocan `gvsd/cli.py`.
 `docs/design/h1-nucleo.md`, `docs/design/h2-repo-datos.md`, `docs/design/h3-cli.md`, `docs/design/v0.8.md`,
 `app/crates/gvsd-client/src/contract.rs`, `tests/test_cli_consulta.py`,
 `tests/test_core.py`, `tests/test_inbox.py`, `tests/test_cli_messages.py`, `tests/test_schemas.py`,
-`tests/test_late.py`, `tests/test_members.py`, `tests/test_datarepo.py`, `tests/test_cli_settings.py`
+`tests/test_late.py`, `tests/test_members.py`, `tests/test_datarepo.py`, `tests/test_cli_settings.py`,
+`tests/test_cli_read.py`, `tests/test_app_fixtures.py`, `app/crates/gvsd-client/tests/fixtures.rs`,
+`app/crates/gvsd-app/tests/views.rs`, `app/crates/gvsd-client/tests/fixtures/consulta-inbox.json`,
+`app/crates/gvsd-client/tests/fixtures/consulta-show.json`,
+`app/crates/gvsd-client/tests/fixtures/consulta-show-answered.json`
 
 ## Change log
 
@@ -80,6 +85,12 @@ Van en serie: los tres tocan `gvsd/cli.py`.
 - 2026-12-30, revisión de A: el Plazo de una Petición nueva va en un evento aparte (Contrato, punto 1), porque un `gvsd`
   anterior daba por inválida la Petición entera. Entran `tests/test_cli_consulta.py` y, por el evento nuevo,
   `app/crates/gvsd-client/src/contract.rs`.
+- 2026-12-30, revisión de C: con la Espera cumplida, `idle` cuenta desde lo más tarde entre `updated` y el primer Anuncio
+  que la cumple (solo etiquetas: `updated`). Entran `tests/test_cli_read.py`, `tests/test_app_fixtures.py` y, porque el
+  Plazo de sus fixtures pasa a `9999-12-31` (el reloj real no lo alcanza), `app/crates/gvsd-client/tests/fixtures.rs`,
+  `app/crates/gvsd-app/tests/views.rs`, `app/crates/gvsd-client/tests/fixtures/consulta-inbox.json`,
+  `app/crates/gvsd-client/tests/fixtures/consulta-show.json` y
+  `app/crates/gvsd-client/tests/fixtures/consulta-show-answered.json`.
 
 ## Verification
 

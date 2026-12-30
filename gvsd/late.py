@@ -43,7 +43,7 @@ def _idle_from(message: Message, repo: str, days: int) -> Optional[datetime]:
     stamps = []
     if message.channel != "change":
         if any(asks(message, who) for who in (message.to, message.origin)):
-            stamps.append(message.updated)
+            stamps.append(max(message.updated, message.unblocked or ""))  # en espera no contaba
     else:
         watched = [repo] if repo != message.origin else [repo, *(c.repo for c in message.consumers)]
         for who in watched:

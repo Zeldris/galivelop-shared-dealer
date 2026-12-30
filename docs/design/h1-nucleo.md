@@ -220,7 +220,9 @@ Lo calcula `gvsd/late.py`, puro. `since` es el instante en que el mensaje entró
 - **`overdue`:** desde las 00:00 UTC del día siguiente al Plazo, si la Petición no está entregada ni es final (en
   espera, también). Si la Entrega se devuelve, vuelve a contar.
 - **`idle`:** desde el último evento más N días (N del Repo de datos, 7 por defecto), si el mensaje le pide algo a
-  alguien (la tabla de arriba). No en espera, finales ni Anuncios.
+  alguien (la tabla de arriba). No en espera, finales ni Anuncios. En una Petición `open` con la Espera cumplida, los
+  días cuentan desde lo más tarde entre el último evento y el primer Anuncio que la cumple (las etiquetas no traen fecha:
+  si solo la cumplen ellas, desde el último evento).
 - **Quién lo ve:** Origen y Destino. En un Cambio de contrato, cada Consumidor solo lo suyo, desde el último evento que
   le concierne; el Dueño, lo suyo y lo de sus Consumidores, con el `since` más antiguo. `show` y `list` dan la vista del
   Origen o del Dueño, en el mismo `late` de `gvsd.message/1`.

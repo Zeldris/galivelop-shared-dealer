@@ -321,7 +321,7 @@ class ProposalFixturesTest(MessagesTestCase):
         """Va al final: sus ULIDs reciben los últimos marcadores y las fixtures de arriba no cambian."""
         sent = self.write("send", "gart", "--type", "consulta", "--title", "How does gart pick a font?", "--body",
                           "Where is the choice made?", "--path", "src/fonts.rs", "--path", "docs", "--commit",
-                          "0123abc", "--deadline", "2027-02-28", "--repo", "grun")
+                          "0123abc", "--deadline", "9999-12-31", "--repo", "grun")
         short, message = sent["short"], sent["message"]
         self.fixture("consulta-inbox", self.write("inbox", "--repo", "gart"), "gvsd.inbox/1")
         self.fixture("consulta-show", self.write("show", short), "gvsd.message/1")

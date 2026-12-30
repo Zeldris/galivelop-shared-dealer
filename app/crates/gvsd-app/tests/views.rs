@@ -2122,7 +2122,7 @@ fn the_detail_of_a_consulta_shows_its_scope_deadline_and_answer() {
     assert!(shows(&runner, strings::SCOPE));
     assert!(shows(&runner, "Rutas: src/fonts.rs, docs"));
     assert!(shows(&runner, "Commit 0123abc"));
-    assert!(shows(&runner, "Plazo 2027-02-28"));
+    assert!(shows(&runner, "Plazo 9999-12-31"));
     assert!(shows(&runner, strings::ANSWER));
     assert!(shows(
         &runner,

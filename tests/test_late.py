@@ -2,7 +2,7 @@ import unittest
 
 from gvsd import core, late
 from tests.test_core import (DEST, MSG, ORIGIN, OTHER, OWNER, USER_A, USER_B, adapt, agree, answer, at, change,
-                             compatible, created, ev, objection, publish)
+                             compatible, created, ev, objection, publish, ulid)
 
 FAR = "2030-01-01T00:00:00.000Z"
 OVERDUE_FROM = "2026-12-11T00:00:00.000Z"
@@ -86,6 +86,38 @@ class IdleTest(unittest.TestCase):
         for repo in (ORIGIN, DEST):
             self.assertEqual(types([created()], repo=repo), ["idle"])
         self.assertEqual(types([created()], repo=OTHER), [])
+
+
+class MetWaitTest(unittest.TestCase):
+    """Con la Espera cumplida, los días cuentan desde el Anuncio que la cumple: antes no le pedía nada a nadie."""
+
+    WAITS = dict(wait={"repo": DEST, "version": "9"})
+
+    def announced(self, n, version, when):
+        event = ev("created", n, DEST, {"channel": "announcement", "title": "a", "version": version})
+        return dict(event, id=ulid(), message=ulid(), at=when)
+
+    def since(self, *events, versions=None):
+        result = core.compute([created(**self.WAITS), *events], versions)
+        return [m["since"] for m in late.marks(result.messages[MSG], FAR, 7)]
+
+    def test_counts_from_the_announcement(self):
+        events = [created(**self.WAITS), self.announced(1, "9.0", "2026-12-20T08:00:00.000Z")]
+        self.assertEqual(marks(events, "2026-12-27T07:59:59.999Z"), [])
+        self.assertEqual(marks(events, "2026-12-27T08:00:00.000Z"),
+                         [{"type": "idle", "since": "2026-12-27T08:00:00.000Z"}])
+
+    def test_the_first_that_meets_it_wins_and_one_that_does_not_is_ignored(self):
+        self.assertEqual(self.since(self.announced(2, "10", "2026-12-22T08:00:00.000Z"),
+                                    self.announced(1, "9", "2026-12-20T08:00:00.000Z"),
+                                    self.announced(3, "8", "2026-12-15T08:00:00.000Z")),
+                         ["2026-12-27T08:00:00.000Z"])
+
+    def test_an_announcement_older_than_the_request_leaves_updated(self):
+        self.assertEqual(self.since(self.announced(1, "9", "2026-11-01T08:00:00.000Z")), [IDLE_FROM])
+
+    def test_tags_have_no_date_so_updated(self):
+        self.assertEqual(self.since(versions={DEST: ["9"]}), [IDLE_FROM])
 
 
 class ChangeTest(unittest.TestCase):

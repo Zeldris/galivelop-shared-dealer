@@ -186,6 +186,12 @@ class LateInbox(unittest.TestCase):
         late = self.doc(events, DEST)["late"]
         self.assertEqual([(i["id"], i["status"]) for i in late], [(first, "open"), (InboxTest.M, "waiting")])
 
+    def test_role_without_an_action(self):
+        events = [created(wait={"repo": DEST, "version": "9"}), ev("deadline", 1, ORIGIN, {"deadline": "2026-12-10"})]
+        for repo, role in ((DEST, "destination"), (ORIGIN, "origin")):
+            doc = self.doc(events, repo)
+            self.assertEqual((doc["items"], [i["role"] for i in doc["late"]]), ([], [role]))
+
     def test_change(self):
         doc = self.doc([change()], OWNER)
         self.assertEqual((doc["items"], doc["late"][0]["role"], doc["late"][0]["to"]), ([], "origin", OWNER))
