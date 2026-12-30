@@ -22,6 +22,8 @@ Fijado al empezar (2026-12-30); por defecto, se puede revisar hasta cerrar la ve
 1. **Evento `deadline`:** `data: {"deadline": "AAAA-MM-DD"}`, solo en Peticiones, solo del Origen, desde cualquier estado no
    final (también en espera y entregada: cuenta si se devuelve). Mueve el mensaje como cualquier evento (`updated`,
    `last_by`). Una fecha que no existe, `bad_content`. Con permisos activos pide `sends`, como lo demás del Origen.
+   `send --deadline` lo escribe junto al `created`, en el mismo commit; solo la Consulta lleva la fecha en su `created`,
+   como en la 0.7. Así un `gvsd` anterior ve la Petición e ignora solo el Plazo.
 2. **Los N días** van en `gvsd-settings.json` (`gvsd.settings/1`: `kind`, `idle_days` entero de 1 a 365), no en la marca
    `gvsd.data/1`: su esquema es cerrado y un `gvsd` anterior rechazaría el Repo de datos entero; un archivo que no conoce
    solo lo señala en `check`. `gvsd settings` los enseña y `gvsd settings --idle-days N` los cambia; con permisos
@@ -40,7 +42,7 @@ Fijado al empezar (2026-12-30); por defecto, se puede revisar hasta cerrar la ve
 
 | Trozo | Qué | Estado |
 |---|---|---|
-| A | Punto 1: `send --deadline` en todo tipo, evento y orden `deadline` | |
+| A | Punto 1: `send --deadline` en todo tipo, evento y orden `deadline` | hecho en `agent/RET-1-plazo` y revisado; arreglos en curso |
 | B | Punto 2: `gvsd-settings.json` y `gvsd settings` | |
 | C | Puntos 3 a 5: Retraso en Buzón, `show` y `list`; skills | |
 
@@ -62,13 +64,22 @@ Van en serie: los tres tocan `gvsd/cli.py`.
 `gvsd/schemas/gvsd.event.1.schema.json`, `gvsd/schemas/gvsd.message.1.schema.json`,
 `gvsd/schemas/gvsd.inbox.1.schema.json`, `gvsd/schemas/gvsd.inboxes.1.schema.json`,
 `gvsd/schemas/gvsd.settings.1.schema.json`, `gvsd/skills/gvsd-send/SKILL.md`, `gvsd/skills/gvsd-inbox/SKILL.md`,
-`.claude/skills/gvsd-send/SKILL.md`, `.claude/skills/gvsd-inbox/SKILL.md`, `docs/design/h1-nucleo.md`, `docs/design/h2-repo-datos.md`, `docs/design/h3-cli.md`,
+`.claude/skills/gvsd-send/SKILL.md`, `.claude/skills/gvsd-inbox/SKILL.md`,
+`docs/design/h1-nucleo.md`, `docs/design/h2-repo-datos.md`, `docs/design/h3-cli.md`, `docs/design/v0.8.md`,
+`app/crates/gvsd-client/src/contract.rs`, `tests/test_cli_consulta.py`,
 `tests/test_core.py`, `tests/test_inbox.py`, `tests/test_cli_messages.py`, `tests/test_schemas.py`,
 `tests/test_late.py`, `tests/test_members.py`, `tests/test_datarepo.py`, `tests/test_cli_settings.py`
 
 ## Change log
 
-- 2026-12-30: los N días pasan de la marca `gvsd.data/1` a un archivo propio (Contrato, punto 2); Q-137 no cambia.
+- 2026-12-30: los N días pasan de la marca `gvsd.data/1` a un archivo propio (Contrato, punto 2); Q-137 no cambia. Por eso entran
+  `gvsd/schemas/gvsd.settings.1.schema.json`, `docs/design/h2-repo-datos.md`, `docs/design/v0.8.md`, `tests/test_datarepo.py`
+  y `tests/test_cli_settings.py`.
+- 2026-12-30: el Retraso se calcula en un módulo puro, `gvsd/late.py` (`tests/test_late.py`); los eventos y permisos
+  nuevos tocan `gvsd/members.py`, `tests/test_members.py` y `docs/design/h1-nucleo.md`.
+- 2026-12-30, revisión de A: el Plazo de una Petición nueva va en un evento aparte (Contrato, punto 1), porque un `gvsd`
+  anterior daba por inválida la Petición entera. Entran `tests/test_cli_consulta.py` y, por el evento nuevo,
+  `app/crates/gvsd-client/src/contract.rs`.
 
 ## Verification
 
