@@ -42,8 +42,8 @@ Fijado al empezar (2026-12-30); por defecto, se puede revisar hasta cerrar la ve
 
 | Trozo | Qué | Estado |
 |---|---|---|
-| A | Punto 1: `send --deadline` en todo tipo, evento y orden `deadline` | hecho en `agent/RET-1-plazo` y revisado; arreglos en curso |
-| B | Punto 2: `gvsd-settings.json` y `gvsd settings` | |
+| A | Punto 1: `send --deadline` en todo tipo, evento y orden `deadline` | hecho: revisado y fusionado (`1bdfd6f`) |
+| B | Punto 2: `gvsd-settings.json` y `gvsd settings` | en curso en `agent/RET-1-settings` |
 | C | Puntos 3 a 5: Retraso en Buzón, `show` y `list`; skills | |
 
 Van en serie: los tres tocan `gvsd/cli.py`.
