@@ -1352,56 +1352,72 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-151
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Responder a un Aviso: a) sí, con Hilo como una Petición, y un Aviso puede sustituir a otro anterior, que queda retirado, b) solo sustituir, sin Hilo, c) dejarlo como está
 - Recommendation: a) hoy un Aviso solo admite Acuse y retirada, y por eso las respuestas salen como Avisos nuevos
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-152
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Preguntas dentro de un Hilo: a) una respuesta puede marcarse como pregunta, sale en el Buzón de quien debe contestar y no se puede cerrar la Petición hasta que se conteste o se retire la pregunta, b) igual, pero al cerrar solo avisa, c) nada
 - Recommendation: a) se perdieron preguntas en al menos ocho hilos, y varias Peticiones se cerraron con alguna abierta
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-153
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Cambiar un pedido ya enviado (título, texto, fecha, qué se entrega): a) el Origen lo modifica, gvsd enseña la versión vigente y lo anterior, y el Destino da otro Acuse; la Aceptación sigue y el Destino te pregunta solo si el trabajo crece, b) igual, pero toda modificación pide tu Aceptación otra vez, c) retirar y volver a pedir
 - Recommendation: a) conserva la Aceptación y evita reconstruir el pedido leyendo el Hilo
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-154
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Mensajes parados: a) avisar al Origen y a ti, en la app y con el Vigía, tras 3 días sin Acuse, 7 días aceptada sin movimiento o 3 días entregada sin cerrar, y tras 1 día si es de prioridad alta, b) solo enseñarlos en la app, sin notificación, c) nada
 - Recommendation: a) hay Peticiones de 22 días sin que nadie las haya visto
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-155
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Avisos de tipo norma: a) lista de normas vigentes que un Repo nuevo recibe al darse de alta, y cada Repo contesta «aplicada» o «no me toca», b) la lista, con el Acuse de siempre, c) un Aviso más
 - Recommendation: a) las tres reglas para todos siguen sin ver en la mayoría de los Repos, y un Repo nuevo no recibe las anteriores
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-156
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Texto al entregar y cerrar: a) obligatorio, al entregar qué se hizo y qué falta, y al cerrar qué se comprobó, b) obligatorio solo al entregar, c) opcional como hoy
 - Recommendation: a) habría evitado que la AppImage se diera por entregada sin estar en su carpeta
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-157
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Orden del Buzón: a) Prioridad, luego Plazo y luego antigüedad, y solo el Origen cambia la Prioridad, b) igual, pero el Destino puede poner otra para su cola, c) por fecha como hoy
 - Recommendation: a) la Prioridad es del Origen; el Destino que no pueda cumplirla lo dice en el Hilo
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-158
 - Refs: mensajes-con-contexto
-- Status: open
+- Status: answered
 - Asked: 2026-12-30
 - Question: Tamaño de la versión: a) una 0.9 en dos bloques, primero tipos, Prioridad, Referencias y responder a Avisos, después preguntas, modificar pedidos, mensajes parados y normas; Áreas y Tanda al final, y si se alarga pasan a la 0.10, b) dos versiones desde el principio, c) solo lo de la primera ronda
 - Recommendation: a) lo que pediste primero sale antes y los dos bloques comparten los eventos nuevos
+- Answer: a
+- Answered: 2026-12-30

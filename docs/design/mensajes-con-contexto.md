@@ -1,7 +1,7 @@
 # Mensajes con contexto: tipos, prioridad y referencias
 
-**Estado:** primera ronda decidida el 2026-12-30 (Q-144 a Q-150 de [`docs/questions.md`](../questions.md), todo «a»);
-segunda ronda abierta (Q-151 a Q-158). Pedida por la persona el
+**Estado:** decidido el 2026-12-30 (Q-144 a Q-158 de [`docs/questions.md`](../questions.md), todo «a»); falta partirlo en
+tareas. Pedida por la persona el
 2026-12-30: clasificar mejor los mensajes para el conjunto y para cada Repo, darles prioridad y poder añadirles
 contenido relacionado. Usa los términos de [`GLOSSARY.md`](../../GLOSSARY.md); los nuevos entran allí al decidirse.
 
@@ -74,10 +74,30 @@ persona; aquí, los patrones que la herramienta puede evitar.
 **Lo que funciona:** el Destino que comprueba los datos antes de producir y las entregas que dicen en qué se apartan de
 lo pedido y cómo verificarlo.
 
-## Segunda ronda (sin decidir)
+## Decidido en la segunda ronda
 
-Q-151 a Q-158: responder a un Aviso, preguntas pendientes, modificar una Petición, mensajes parados, normas vigentes,
-texto al entregar y cerrar, orden del Buzón y cómo se parte la versión.
+1. **Responder a un Aviso** (Q-151): un Aviso lleva Hilo, y puede sustituir a otro anterior del mismo Origen, que queda
+   retirado.
+2. **Pregunta** (Q-152): una respuesta del Hilo puede marcarse como Pregunta; sale en el Buzón de quien debe contestar, y
+   la Petición no se cierra hasta que se conteste o se retire.
+3. **Modificación** (Q-153): el Origen cambia título, texto, Plazo o lo que se entrega; `gvsd` enseña la versión vigente y lo
+   anterior, y el Destino da otro Acuse. La Aceptación sigue; la sesión del Destino pregunta a la persona solo si el
+   trabajo crece.
+4. **Retraso por estado** (Q-154): 3 días sin Acuse (1 con Prioridad `alta`), 7 aceptada sin moverse y 3 entregada sin
+   cerrar. Amplía el Retraso de `RET-1`, que trae el Plazo, un solo valor de 7 días y la marca en Origen y Destino; la
+   Notificación es de `APP-5`. `RET-1` no cambia, pero conviene que sus días salgan de un solo sitio.
+5. **Normas vigentes** (Q-155): lista de los Avisos de tipo `norma` en vigor, que un Repo nuevo recibe al darse de alta;
+   cada Repo contesta «aplicada» o «no me toca».
+6. **Texto al entregar y al cerrar** (Q-156): obligatorio; al entregar, qué se hizo y qué falta; al cerrar, qué se
+   comprobó. Una Entrega o un Cierre anteriores, sin texto, siguen valiendo.
+7. **Orden del Buzón** (Q-157): Prioridad, Plazo y antigüedad. Solo el Origen cambia la Prioridad.
+8. **Una 0.9 en dos bloques** (Q-158):
+   - Bloque 1: tipos de petición y de aviso, Prioridad y orden del Buzón, Referencias y Hilo en los Avisos.
+   - Bloque 2: Preguntas, Modificación, Retraso por estado, normas vigentes y texto al entregar y cerrar.
+   - Al final, Áreas y Tanda; si la versión se alarga, pasan a la 0.10.
 
 **Por defecto:** las Áreas las declara la sesión de cada Repo, con el sí de la persona; las Referencias a un mensaje o a un
 commit se comprueban al enviar, y las rutas de una máquina se marcan «solo en esta máquina».
+
+**Por resolver al partir en tareas:** qué enseña una versión anterior ante cada evento nuevo (un Aviso con Hilo o una
+Modificación los ignoraría y vería el texto viejo).

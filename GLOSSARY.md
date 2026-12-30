@@ -54,6 +54,28 @@ _Avoid_: pregunta, duda, canal de consultas
 Mensaje de un Origen a un Destino que informa y solo espera un Acuse.
 _Avoid_: notificación, nota
 
+**Tipo de aviso** (v0.9):
+De qué informa un Aviso: `norma` (regla que cumplir), `reparto` (quién hace qué), `material` (algo listo para recoger),
+`version` o `info`.
+_Avoid_: categoría, canal
+
+**Área** (v0.9):
+Parte del trabajo de un Repo a la que va dirigido un mensaje; la declara el Destino, con lo que debe traer el pedido.
+_Avoid_: categoría, tema, etiqueta
+
+**Prioridad** (v0.9):
+Cuánto corre un mensaje para su Origen: `alta` (con motivo), `normal` o `baja`. No es el Plazo, que es una fecha.
+_Avoid_: urgencia, importancia
+
+**Referencia** (v0.9):
+Contenido relacionado que un mensaje señala, con para qué sirve: otro mensaje, un archivo en un commit, un enlace web o
+una ruta de una máquina. No copia el archivo.
+_Avoid_: adjunto, enlace relacionado
+
+**Tanda** (v0.9):
+Mensajes iguales enviados de una vez a varios Destinos, cada uno con su propio estado.
+_Avoid_: difusión, envío masivo
+
 **Anuncio**:
 Mensaje de un Origen a todos los Repos suscritos a él, sin respuesta: una versión publicada, un contrato cambiado.
 _Avoid_: difusión, broadcast, release note
@@ -76,6 +98,15 @@ _Avoid_: harvest, sugerencia
 **Hilo**:
 Los mensajes que Origen y Destino se cruzan dentro de una misma Petición.
 _Avoid_: conversación, comentarios
+
+**Pregunta** (v0.9):
+Mensaje del Hilo que espera contestación del otro Repo e impide cerrar la Petición. No es una Consulta, que es una
+Petición entera.
+_Avoid_: duda
+
+**Modificación** (v0.9):
+Cambio que el Origen hace a una Petición ya enviada; su contenido pasa a ser el vigente y pide otro Acuse.
+_Avoid_: enmienda, edición, cambio de alcance
 
 **Acuse**:
 La constancia de que el Destino ha visto un mensaje. No es aceptarlo.
