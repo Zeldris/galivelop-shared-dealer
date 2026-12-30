@@ -11,14 +11,19 @@
 | **Rama** | `claude/v0.8-all-1`, desde `claude/v0.7-diseno` en `e5b1024` (trae `APP-4` y el diseño de la v0.8, que aún no están en `version/0.7.0`); su PR va a `version/0.8.0`, sacada de `version/0.7.0` en `a8f5d89` |
 | **Fase / tarea** | **v0.7 diseñada** ([`v0.7.md`](design/v0.7.md), Q-121 a Q-126 respondidas, todo «a»): `PRO-1`, `CON-1` y `PRO-2`. `CTR-4` fusionada en `version/0.7.0` (PR #36). v0.6 y v0.5 publicadas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), los cinco trozos revisados y fusionados; PR #39 en `version/0.8.0`, falta solo medir (ver «ALL-1, relevo»). Sigue `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9, decidida; falta partirla en tareas; no frena `RET-1`. |
+| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (`docs/tasks/ALL-1.md`; Presupuesto de compactaciones: 1), los cinco trozos revisados y fusionados; PR #39 en `version/0.8.0`, falta solo medir (ver «ALL-1, relevo»). Sigue `RET-1`, `ESP-1`, `DOC-1` y `APP-5`, en ese orden. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9; no frena `RET-1`. |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ### Mensajes con contexto (0.9), relevo
 
 - Revisión de los hilos hecha y seis Avisos enviados el 2026-12-30 con el sí de la persona: `A-efcffr`, `A-10gazs`,
   `A-g4vyfb`, `A-0xftad`, `A-merdkr` y `A-0bny4f`. AppImage 0.6.0 en `~/Desktop/galivelop-apps/GVSD-linux.AppImage`.
-- **Diseño cerrado** (Q-144 a Q-158, todo «a»), con glosario y roadmap. **Falta:** partir la 0.9 en tareas (dos bloques, ver
+- **Tercera ronda** (Q-159 a Q-163): `urgente`, Prioridad que sube con el Plazo e Interrupción de la sesión. **Falta:** probar
+  en pequeño si un gancho `asyncRewake` despierta una sesión parada y, con el resultado, enviar la Petición a
+  Galivelop-workflow (la persona ya la autorizó).
+- `galivelop-client-center` tiene apagado el Buzón al iniciar sesión (`gvsd.enabled`): `A-efcffr` no se verá sin
+  `gvsd inbox`.
+- **Diseño decidido** (Q-144 a Q-163), con glosario y roadmap. **Falta:** partir la 0.9 en tareas (dos bloques, ver
   el diseño) cuando la 0.8 esté hecha. El Retraso por estado amplía `RET-1` sin cambiarlo.
 - **No hacer commits durante una subida:** `push.sh` sube la punta de la rama aunque el check sea de otro commit
   (`P-qfgvzh`; pasó con `c227a19`, que luego salió verde en el CI).

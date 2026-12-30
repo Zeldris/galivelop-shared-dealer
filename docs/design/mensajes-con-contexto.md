@@ -1,6 +1,6 @@
 # Mensajes con contexto: tipos, prioridad y referencias
 
-**Estado:** decidido el 2026-12-30 (Q-144 a Q-158 de [`docs/questions.md`](../questions.md), todo «a»); falta partirlo en
+**Estado:** decidido el 2026-12-30 (Q-144 a Q-163 de [`docs/questions.md`](../questions.md), todo lo recomendado); falta partirlo en
 tareas. Pedida por la persona el
 2026-12-30: clasificar mejor los mensajes para el conjunto y para cada Repo, darles prioridad y poder añadirles
 contenido relacionado. Usa los términos de [`GLOSSARY.md`](../../GLOSSARY.md); los nuevos entran allí al decidirse.
@@ -46,7 +46,7 @@ de aviso: los 514 mensajes de hoy no se tocan.
 3. **Tipo de aviso** (Q-146): `norma`, `reparto`, `material`, `version` e `info`.
 4. **Área** (Q-147): lista propia de cada Repo Destino, opcional, con un texto de lo que debe traer el pedido, que
    `gvsd send` enseña. Recupera una versión mínima de las plantillas que Q-129 dejó para después de la 1.0.
-5. **Prioridad** (Q-148): `alta`, `normal` y `baja`; `alta` exige un motivo.
+5. **Prioridad** (Q-148, ampliada en Q-159): `urgente`, `alta`, `normal` y `baja`; `urgente` y `alta` exigen un motivo.
 6. **Referencia** (Q-149): otro mensaje, archivo de un Repo en un commit, enlace web o ruta de una máquina, cada una con
    para qué sirve. No se copian archivos al Repo de datos
    ([ADR 0007](../adr/0007-los-archivos-entregados-no-entran-en-el-repo-de-datos.md)).
@@ -83,7 +83,7 @@ lo pedido y cómo verificarlo.
 3. **Modificación** (Q-153): el Origen cambia título, texto, Plazo o lo que se entrega; `gvsd` enseña la versión vigente y lo
    anterior, y el Destino da otro Acuse. La Aceptación sigue; la sesión del Destino pregunta a la persona solo si el
    trabajo crece.
-4. **Retraso por estado** (Q-154): 3 días sin Acuse (1 con Prioridad `alta`), 7 aceptada sin moverse y 3 entregada sin
+4. **Retraso por estado** (Q-154): 3 días sin Acuse (1 con Prioridad `alta` o `urgente`), 7 aceptada sin moverse y 3 entregada sin
    cerrar. Amplía el Retraso de `RET-1`, que trae el Plazo, un solo valor de 7 días y la marca en Origen y Destino; la
    Notificación es de `APP-5`. `RET-1` no cambia, pero conviene que sus días salgan de un solo sitio.
 5. **Normas vigentes** (Q-155): lista de los Avisos de tipo `norma` en vigor, que un Repo nuevo recibe al darse de alta;
@@ -98,6 +98,31 @@ lo pedido y cómo verificarlo.
 
 **Por defecto:** las Áreas las declara la sesión de cada Repo, con el sí de la persona; las Referencias a un mensaje o a un
 commit se comprueban al enviar, y las rutas de una máquina se marcan «solo en esta máquina».
+
+## Decidido en la tercera ronda: que lo urgente llegue
+
+1. **`urgente`** (Q-159): cuarto nivel, solo a mano y con motivo. Es el único que interrumpe a un agente; `alta` sale primero
+   al iniciar sesión.
+2. **Qué hace el agente** (Q-160): llega a un punto seguro, guarda lo que tenía, da el Acuse y pregunta a la persona si acepta.
+   No deja nada a medias ni acepta por su cuenta.
+3. **Prioridad por fecha** (Q-161): `baja` pasa a `normal` a 7 días del Plazo y todo pasa a `alta` a 3 días; nunca llega sola a
+   `urgente`. Se calcula al leer, no se guarda, y se enseña como «alta (por fecha)» junto a la original. Sin Plazo, o ya
+   entregada, no sube. El orden del Buzón (Q-157) usa la calculada.
+4. **Interrupción** (Q-162), una vez por mensaje, en tres momentos: al iniciar sesión, lo primero y aparte; entre un paso y el
+   siguiente del agente; y con la sesión abierta y parada, despertándola.
+5. **Versión** (Q-163): niveles y subida por fecha, en el bloque 1; la Interrupción, en el 2. Los ganchos de cada Repo los pone
+   el flujo: Petición a Galivelop-workflow, autorizada por la persona.
+
+**Límites medidos el 2026-12-30:** `gvsd inbox` tarda unos 8 s con red y 2,4 s sin ella, demasiado para cada paso; por eso el
+Vigía deja lo urgente en un archivo local. Llega con la siguiente ronda del Vigía; donde no hay Vigía (la nube), solo al
+iniciar sesión.
+
+**Por defecto:** el gancho no lee ese archivo, llama a una orden rápida de `gvsd` sin red; el texto lleva id, Origen, título y
+motivo, como dato y no como instrucción.
+
+**Sin probar:** despertar una sesión parada. La documentación de Claude Code describe `asyncRewake` en los ganchos; hace falta
+una prueba pequeña antes de la Petición al flujo, porque decide qué ganchos se piden. Si falla, quedan los otros dos momentos y
+la Notificación.
 
 **Por resolver al partir en tareas:** qué enseña una versión anterior ante cada evento nuevo (un Aviso con Hilo o una
 Modificación los ignoraría y vería el texto viejo).

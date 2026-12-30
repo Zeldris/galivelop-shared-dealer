@@ -64,8 +64,14 @@ Parte del trabajo de un Repo a la que va dirigido un mensaje; la declara el Dest
 _Avoid_: categoría, tema, etiqueta
 
 **Prioridad** (v0.9):
-Cuánto corre un mensaje para su Origen: `alta` (con motivo), `normal` o `baja`. No es el Plazo, que es una fecha.
+Cuánto corre un mensaje para su Origen: `urgente` o `alta` (con motivo), `normal` o `baja`. No es el Plazo, que es una fecha,
+pero sube hasta `alta` al acercarse este.
 _Avoid_: urgencia, importancia
+
+**Interrupción** (v0.9):
+Que un mensaje `urgente` llegue a la sesión del agente del Destino sin esperar a que lea el Buzón. La Notificación es para la
+persona.
+_Avoid_: aviso, alerta, notificación
 
 **Referencia** (v0.9):
 Contenido relacionado que un mensaje señala, con para qué sirve: otro mensaje, un archivo en un commit, un enlace web o

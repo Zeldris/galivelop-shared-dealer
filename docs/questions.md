@@ -1282,10 +1282,12 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-143
 - Refs: ALL-1
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: ¿Debe GVSD_HOME mover también el cerrojo, el estado y el registro del Vigía? a) no, siguen en la carpeta de configuración de la app, b) sí, van con GVSD_HOME
 - Recommendation: a) Dejarlos en la carpeta de configuración de la app, como se decidió en la v0.3
+- Answer: a
+- Answered: 2026-12-30
 
 ## Q-144
 - Refs:
@@ -1419,5 +1421,50 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-30
 - Question: Tamaño de la versión: a) una 0.9 en dos bloques, primero tipos, Prioridad, Referencias y responder a Avisos, después preguntas, modificar pedidos, mensajes parados y normas; Áreas y Tanda al final, y si se alarga pasan a la 0.10, b) dos versiones desde el principio, c) solo lo de la primera ronda
 - Recommendation: a) lo que pediste primero sale antes y los dos bloques comparten los eventos nuevos
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-159
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Qué Prioridad interrumpe a un agente? a) un cuarto nivel, urgente, a mano y con motivo, solo ese, b) alta, c) ninguna
+- Recommendation: a) Si todo lo alto interrumpiera, los agentes no acabarían nada
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-160
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Qué hace el agente al recibir algo urgente? a) llega a un punto seguro, guarda, da el Acuse y pregunta a la persona si acepta, b) lo deja todo y empieza, c) solo lo enseña
+- Recommendation: a) No deja nada a medias ni acepta por su cuenta
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-161
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿Cómo sube la Prioridad con el Plazo? a) baja a normal a 7 días y todo a alta a 3, nunca sola a urgente, calculada al leer, b) otros días, c) no sube
+- Recommendation: a) Se ve como «alta (por fecha)» sin perder la original; sin Plazo o ya entregada no sube
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-162
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿La Interrupción vale también para sesiones abiertas y paradas? a) sí, si la prueba sale bien, b) no
+- Recommendation: a) Si falla, quedan el inicio de sesión, entre pasos y la Notificación
+- Answer: a
+- Answered: 2026-12-30
+
+## Q-163
+- Refs:
+- Status: answered
+- Asked: 2026-12-30
+- Question: ¿En qué versión? a) la 0.9, niveles y subida por fecha en el bloque 1 e Interrupción en el 2, con una Petición al flujo para los ganchos, b) más adelante
+- Recommendation: a) La Prioridad ya es de la 0.9; los ganchos los pone el flujo
 - Answer: a
 - Answered: 2026-12-30
