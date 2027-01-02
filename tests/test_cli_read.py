@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest import mock
 
-from gvsd import datarepo, git, ids, members, ops, views
+from gvsd import core, datarepo, git, ids, members, ops, schemas, views
 from gvsd.datarepo import DataRepo
 from tests import test_cli_repos as base_repos
 from tests.test_cli_messages import SHORT, MessagesTestCase
@@ -389,6 +389,60 @@ class ShowTest(ReadTestCase):
         self.succeeds("announce", "0.4", "--repo", "gart")
         document = self.read_json("gvsd.message/1", "show", waiting)
         self.assertEqual((document["status"], document["wait"]["met"]), ("open", True))
+
+    def test_message_wait(self):
+        target = self.send(title="First")["message"]
+        message = self.send(title="Second")["message"]
+        short = self.succeeds("show", target)["short"]
+
+        def shown():
+            document = self.read_json("gvsd.message/1", "show", message)
+            code, out, err = self.run_cli("show", message, cwd=self.grun)
+            self.assertEqual((code, err), (0, ""))
+            line = next(l for l in out.splitlines() if l.startswith("waits for "))
+            return (document["status"], document.get("back_to"), document["wait"], line)
+
+        self.hand(message, "wait", "acme/gart", {"wait": {"message": target}})
+        pending = {"message": target, "short": short, "status": "open", "met": False}
+        self.assertEqual(shown(), ("waiting", "open", pending, f"waits for {short} (open, pending); back to open"))
+        self.assertEqual([i["wait"] for i in self.succeeds("list", "--status", "waiting")["items"]], [pending])
+
+        self.hand(target, "ack", "acme/gart", {})
+        self.hand(target, "accept", "acme/gart", {}, actor="person")
+        self.hand(target, "deliver", "acme/gart", {"delivery": {"version": "0.4"}})
+        met = dict(pending, status="delivered", met=True)
+        self.assertEqual(shown(), ("open", None, met, f"waits for {short} (delivered, met)"))
+
+        self.hand(target, "withdraw", "acme/galivelop-grun", {})
+        fell = dict(pending, status="withdrawn", fell=True)
+        self.assertEqual(shown(), ("open", None, fell, f"waits for {short} (withdrawn, fell)"))
+        box = self.read_json("gvsd.inbox/1", "inbox", cwd=self.gart)
+        self.assertEqual([i.get("wait_fell") for i in box["items"]], [{"message": target, "status": "withdrawn"}])
+        boxes = self.read_json("gvsd.inboxes/1", "inbox", "--all")["inboxes"]
+        self.assertEqual([i["wait_fell"]["status"] for b in boxes for i in b["items"]], ["withdrawn"])
+
+    def test_version_wait_says_where_it_goes_back(self):
+        message = self.send("--wait", "gart@9")["message"]
+        self.hand(message, "wait", "acme/gart", {"wait": {"repo": "acme/gart", "version": "9"}})
+        self.assertEqual(self.succeeds("show", message)["back_to"], "open")
+        code, out, err = self.run_cli("show", message, cwd=self.grun)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("waits for acme/gart@9 (not published yet); back to open", out.splitlines())
+
+    def test_message_wait_on_a_message_the_reader_does_not_get(self):
+        target, message = ids.new_ulid(), ids.new_ulid()
+        data = {"channel": "request", "to": "acme/gart", "title": "t", "request_type": "contrato"}
+        events = [{"kind": "gvsd.event/1", "id": ids.new_ulid(), "message": m, "event": event, "at": f"2026-12-05T10:00:0{n}.000Z",
+                   "repo": "acme/grun", "actor": {"kind": "agent", "via": "t"}, "data": d}
+                  for n, (m, event, d) in enumerate(((target, "created", data), (message, "created", data),
+                                                     (message, "wait", {"wait": {"message": target}})))]
+        result = core.compute(events)
+        waiting = result.messages.pop(message)
+        result.messages = {message: waiting}
+        document = views.message_document(waiting, result, events[1:])
+        self.assertEqual(schemas.validate(document), [])
+        self.assertEqual(document["wait"], {"message": target, "met": False})
+        self.assertIn(f"waits for {target} (pending); back to open", views.show_lines(document))
 
     def test_announcement_and_notice(self):
         self.succeeds("announce", "0.4", "--repo", "gart", "--body", "Notes")

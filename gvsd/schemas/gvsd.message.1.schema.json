@@ -1,6 +1,6 @@
 {
   "$id": "gvsd.message/1",
-  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple). events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. late solo va si el mensaje esta en Retraso (overdue: Plazo vencido; idle: N dias sin moverse), con since el instante en que entro, visto por el Origen o el Dueño. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected. repos, commit, reason (el de la ultima decision reject o defer) y applied_version (la del apply) solo van en el canal proposal, que lleva to y no lleva Piezas, Espera ni Entrega.",
+  "$comment": "Un mensaje con su Hilo, su Entrega, su Espera y sus eventos: lo que gvsd show --json devuelve y cada item de gvsd.list/1. status es el efectivo (waiting mientras la Espera no se cumple ni cae) y back_to, solo en waiting, el estado al que vuelve. wait es de version (repo, version) o de mensaje (message; short y status del otro mensaje, que faltan si quien lee no lo recibe; fell si cayo), con met. events lleva todos los eventos del mensaje por at: applied false con reason (el codigo del nucleo) si se ignoro; un evento invalido solo lleva id, applied y reason. stale y synced solo van en show, si el refresco fallo. late solo va si el mensaje esta en Retraso (overdue: Plazo vencido; idle: N dias sin moverse), con since el instante en que entro, visto por el Origen o el Dueño. pieces, files (los de la Entrega vigente) y returns solo van si no estan vacios. contract, draft, consumers, published (desde que se publica; con without, despite y reason si los tiene), closed (el at y el motivo del close aplicado) y objection en un item de replies (a quien contesta el Dueño) solo van en el canal change, que no lleva to; answered, solo con response objected. repos, commit, reason (el de la ultima decision reject o defer) y applied_version (la del apply) solo van en el canal proposal, que lleva to y no lleva Piezas, Espera ni Entrega.",
   "type": "object",
   "required": [
     "kind",
@@ -85,8 +85,6 @@
     "wait": {
       "type": "object",
       "required": [
-        "repo",
-        "version",
         "met"
       ],
       "additionalProperties": false,
@@ -98,10 +96,63 @@
           "type": "string",
           "pattern": "^[0-9]+(\\.[0-9]+)*$"
         },
+        "message": {
+          "$ref": "#/$defs/ulid"
+        },
+        "short": {
+          "$ref": "#/$defs/short"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "waiting",
+            "seen",
+            "accepted",
+            "deferred",
+            "delivered",
+            "closed",
+            "rejected",
+            "withdrawn",
+            "published",
+            "applied"
+          ]
+        },
         "met": {
           "type": "boolean"
+        },
+        "fell": {
+          "const": true
+        }
+      },
+      "if": {
+        "required": [
+          "message"
+        ]
+      },
+      "then": {
+        "properties": {
+          "repo": false,
+          "version": false
+        }
+      },
+      "else": {
+        "required": [
+          "repo",
+          "version"
+        ],
+        "properties": {
+          "short": false,
+          "status": false,
+          "fell": false
         }
       }
+    },
+    "back_to": {
+      "enum": [
+        "open",
+        "seen",
+        "accepted"
+      ]
     },
     "delivery": {
       "type": "object",
@@ -489,6 +540,28 @@
   },
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "waiting"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "back_to"
+        ]
+      },
+      "else": {
+        "properties": {
+          "back_to": false
+        }
+      }
+    },
     {
       "if": {
         "properties": {

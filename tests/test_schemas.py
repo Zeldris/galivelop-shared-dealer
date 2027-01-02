@@ -65,8 +65,8 @@ REPOS = {"kind": "gvsd.repos/1", "repos": [REPO]}
 INBOX = {"kind": "gvsd.inbox/1", "repo": "zeldris/gart", "at": AT, "items": [ITEM]}
 INBOXES = {"kind": "gvsd.inboxes/1", "at": AT, "inboxes": [INBOX]}
 MESSAGE = {"kind": "gvsd.message/1", "id": U1, "short": "P-9g5fav", "channel": "request", "request_type": "contrato",
-           "status": "waiting", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t", "body": "b", "created": AT,
-           "updated": AT, "wait": {"repo": "zeldris/gart", "version": "0.4", "met": False},
+           "status": "open", "from": "zeldris/grun", "to": "zeldris/gart", "title": "t", "body": "b", "created": AT,
+           "updated": AT, "wait": {"repo": "zeldris/gart", "version": "0.4", "met": True},
            "delivery": {"commit": "abc1234"}, "replies": [{"repo": "zeldris/gart", "actor": "agent", "at": AT, "text": "x"}],
            "events": [{"id": U2, "event": "created", "at": AT, "repo": "zeldris/grun",
                        "actor": {"kind": "agent", "via": "t"}, "applied": True},
@@ -265,6 +265,33 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(INBOX, late=[dict(item, action="ack")]), "action")
         self.rejects(dict(INBOX, items=[dict(ITEM, late=marks)]), "late")
         self.rejects(dict(MESSAGE, late=[{"type": "stuck", "since": AT}]), "must be one of")
+
+    def test_message_wait_and_back_to(self):
+        wait = {"message": U2, "short": "P-9g5fav", "status": "rejected", "met": False, "fell": True}
+        self.assertEqual(schemas.validate(dict(MESSAGE, wait=wait)), [])
+        self.assertEqual(schemas.validate(dict(MESSAGE, wait={"message": U2, "met": False})), [])
+        for status in ("open", "seen", "accepted"):
+            self.assertEqual(schemas.validate(dict(MESSAGE, status="waiting", back_to=status)), [], status)
+        self.rejects(dict(MESSAGE, status="waiting"), 'missing required property "back_to"')
+        self.rejects(dict(MESSAGE, back_to="open"), "no value is allowed here")
+        self.rejects(dict(MESSAGE, status="waiting", back_to="delivered"), "must be one of")
+        for name, value in (("repo", "a/b"), ("version", "1")):
+            self.rejects(dict(MESSAGE, wait=dict(wait, **{name: value})), "no value is allowed here")
+        for name in ("short", "status", "fell"):
+            version = {"repo": "a/b", "version": "1", "met": False, name: wait[name]}
+            self.rejects(dict(MESSAGE, wait=version), "no value is allowed here")
+        self.rejects(dict(MESSAGE, wait=dict(wait, fell=False)), "must be exactly")
+        self.rejects(dict(MESSAGE, wait={"message": U2}), 'missing required property "met"')
+
+    def test_wait_fell_in_the_inbox(self):
+        fell = {"message": U2, "status": "withdrawn"}
+        self.assertEqual(schemas.validate(dict(INBOX, items=[dict(ITEM, wait_fell=fell)])), [])
+        self.assertEqual(schemas.validate(dict(INBOXES, inboxes=[dict(INBOX, items=[dict(ITEM, wait_fell=fell)])])), [])
+        self.rejects(dict(INBOX, items=[dict(ITEM, wait_fell=dict(fell, status="delivered"))]), "must be one of")
+        self.rejects(dict(INBOX, items=[dict(ITEM, wait_fell={"message": U2})]), 'missing required property "status"')
+        notice = dict(ITEM, channel="notice", wait_fell=fell)
+        del notice["request_type"]
+        self.rejects(dict(INBOX, items=[notice]), "no value is allowed here")
 
     def test_ulid_pattern_matches_ids(self):
         folder = Path(schemas.__file__).parent / "schemas"

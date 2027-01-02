@@ -12,6 +12,9 @@ def build_inbox(result: Result, repo: str, at: str, *, idle_days: int) -> Dict[s
 
     `last_by` es el Repo del último evento del mensaje (de un Consumidor, del último que le concierne: los del Dueño y los suyos): el Vigía no notifica lo que movió el propio Repo.
 
+    `wait_fell`: la Espera de mensaje de la Petición cayó (el otro mensaje se rechazó o se retiró) y la Petición no se
+    ha movido después.
+
     `late`, solo si hay alguno, lleva todos los mensajes en Retraso de `repo`, le pidan algo o no (`gvsd.late`).
     """
     items: List[Dict[str, Any]] = []
@@ -35,6 +38,9 @@ def build_inbox(result: Result, repo: str, at: str, *, idle_days: int) -> Dict[s
             item["request_type"] = message.request_type
         if message.deadline is not None:
             item["deadline"] = message.deadline
+        # `unblocked` solo está en una Petición `open`, `seen` o `accepted` que ya no espera; solo cae la de mensaje.
+        if message.wait_fell and message.unblocked and message.updated <= message.unblocked[0]:
+            item["wait_fell"] = {"message": message.wait["message"], "status": message.wait_fell}
         items.append(item)
     document: Dict[str, Any] = {"kind": "gvsd.inbox/1", "repo": repo, "at": at, "items": items}
     if stuck:

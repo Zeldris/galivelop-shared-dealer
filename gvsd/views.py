@@ -176,9 +176,9 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
             document["body"] = event["data"]["body"]
             break
     if message.wait:
-        document["wait"] = dict(message.wait, met=message.wait_met)
-        if message.wait_fell:
-            document["wait"]["fell"] = True
+        document["wait"] = _wait_entry(message, result)
+    if message.waiting:
+        document["back_to"] = message.status
     if message.delivery:
         document["delivery"] = dict(message.delivery)
     if message.pieces:
@@ -199,6 +199,30 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
     if marks:
         document["late"] = marks
     return document
+
+
+def _wait_entry(message: core.Message, result: core.Result) -> Dict[str, Any]:
+    """La Espera en `gvsd.message/1`. De la de mensaje, `short` y `status` (el que se muestra) del otro mensaje solo
+    si está entre los que ha recibido quien lee."""
+    entry: Dict[str, Any] = dict(message.wait, met=message.wait_met)
+    if "message" in entry:
+        target = result.messages.get(entry["message"])
+        if target is not None:
+            entry["short"] = ids.short_id(target.channel, target.id)
+            entry["status"] = target.effective_status
+    if message.wait_fell:
+        entry["fell"] = True
+    return entry
+
+
+def _wait_text(wait: Mapping[str, Any]) -> str:
+    """La línea de la Espera en `show`."""
+    if "message" not in wait:
+        return f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})"
+    state = "met" if wait["met"] else "fell" if wait.get("fell") else "pending"
+    if "status" in wait:
+        state = f"{wait['status']}, {state}"
+    return f"waits for {wait.get('short', wait['message'])} ({state})"
 
 
 def _reply(reply: core.Reply, channel: str) -> Dict[str, Any]:
@@ -369,12 +393,8 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
             value = ", ".join(document[key]) if key == "repos" else document[key]
             lines.append(f"{label}: {value}")
     if "wait" in document:
-        wait = document["wait"]
-        if "message" in wait:
-            state = "met" if wait["met"] else "fell" if wait.get("fell") else "not met yet"
-            lines.append(f"waits for {wait['message']} ({state})")
-        else:
-            lines.append(f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})")
+        back = f"; back to {document['back_to']}" if "back_to" in document else ""
+        lines.append(_wait_text(document["wait"]) + back)
     if "delivery" in document:
         (kind, value), = document["delivery"].items()
         if kind == "answer":
