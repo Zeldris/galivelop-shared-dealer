@@ -37,13 +37,21 @@
 - **B1, Buzón, vistas y esquemas (Python): hecho, revisado y fusionado** (`8cc7d79`). Dos medios, arreglados en `dadfbe9`:
   `inbox --ack` borraba `wait_fell` sin enseñarlo y el texto de `inbox` no lo decía. La suite entera la pasa el `pre-push`:
   ya está en `origin` (`5a9344f`).
-- **B2, lector de la app (Rust): hecho y revisado**, en la rama de trabajo. `Wait` lee las dos formas, `back_to`, el texto
-  de la Espera de mensaje y la fixture `show-wait-message.json`. Un leve, arreglado (estados irreales en un test).
-  `wait_fell` en la app es `APP-5`. Falta subirlo (con C1, o antes si C1 tarda).
-- **C1, `gvsd wait`, `--clear` y permisos: en curso** en `agent/ESP-1-orden` (worktree). **C2, skills y `h3-cli.md`:
-  después de C1.** El texto del error `waiting` de `gvsd/ops.py`
-  (~577) diría `None@None` con una Espera de mensaje; `restrict` y `ack_all` tienen que calcular con todo y filtrar después.
-  También `wait['repo']` en `transition` (~877), y `wait_fell` sin `short` ni `status` si quien lee no ve el otro mensaje.
+- **B2, lector de la app (Rust): hecho, revisado y subido** (`8257a05`). `wait_fell` en la app es `APP-5`.
+- **C1, `gvsd wait`, `--clear` y permisos: escrito y revisado, faltan los arreglos** (`84267d2`, rama `agent/ESP-1-orden`,
+  **solo en local**, en `.claude/worktrees/agent-acb48131c9eb3419f`; suite de Python en verde, 1167 tests). Hallazgos:
+  1. **Medio, a arreglar:** `expected_repos` (`gvsd/versions.py`, ~78) deja de leer las etiquetas de un Repo cuando este
+     anuncia la versión. Un Acuse y una aceptación dados gracias a la etiqueta, antes del Anuncio, pasan a ignorarse y la
+     Petición vuelve atrás. Caso: Espera de `c@1`, etiqueta `v1`, `ack`, `accept` y luego `announce 1` en `c`.
+  2. Leve: un mensaje esperado con el reloj adelantado bloquea todo `inbox --ack` (`gvsd/ops.py`, ~1049), sin decir cuál es
+     ni que es el reloj.
+  3. Leve: dos eventos en el mismo milisegundo dan «closes a cycle» sin haber ciclo (`gvsd/ops.py`, ~652).
+  **Falta:** el 1 con un subagente `opus medium` en ese worktree (test rojo sin el arreglo), los leves a la vez si son
+  pequeños o a pendientes, y `merge-branch.sh` con `Findings:`.
+- **C2, skills y `h3-cli.md`: sin empezar, después de C1.** Archivos en `docs/tasks/ESP-1.md`; `.claude/skills/gvsd-*` son
+  copias de `gvsd/skills/`. Cuenta la orden, `--clear`, `wait_fell` y que el estado es el mismo para todos.
+- Por confirmar con la persona: `last_by` y `updated` del Buzón pueden nombrar el Repo y el instante del evento de un mensaje
+  oculto que acabó una Espera. Lo dice el diseño y lo usa el Vigía; se deja así salvo que diga lo contrario.
 - Trabajo pesado siempre con plaza de `gvrun` (regla en `AGENTS.md`); no hacer commits mientras haya una subida en curso.
 - Presupuesto de compactaciones: 3 (era 1; ya gastado con el trozo A)
 - Q-164 y Q-165 respondidas (2027-01-02), las dos «a»: hay `--clear`, y una Entrega devuelta devuelve la espera.
