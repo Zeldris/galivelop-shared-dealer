@@ -51,7 +51,7 @@ def expected_repos(snapshot: Snapshot, extra: Iterable[str] = ()) -> List[str]:
     pending: Dict[str, None] = {}
     for message in result.messages.values():
         wait = message.wait
-        if message.channel != "request" or message.is_final or not wait:
+        if message.channel != "request" or message.is_final or not wait or "message" in wait:
             continue
         if wait["repo"] in snapshot.repos and \
                 not any(core.version_at_least(v, wait["version"]) for v in result.published.get(wait["repo"], ())):

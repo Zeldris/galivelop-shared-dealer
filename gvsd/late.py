@@ -40,16 +40,12 @@ def _idle_from(message: Message, repo: str, days: int) -> Optional[datetime]:
     del Buzón), en espera o final. En un Cambio de contrato, el más antiguo de lo que `repo` ve."""
     if message.is_final or message.channel == "announcement":
         return None
-    stamps = []
     if message.channel != "change":
-        if any(asks(message, who) for who in (message.to, message.origin)):
-            stamps.append(max(message.updated, message.unblocked or ""))  # en espera no contaba
+        watched = [message.to, message.origin]
     else:
         watched = [repo] if repo != message.origin else [repo, *(c.repo for c in message.consumers)]
-        for who in watched:
-            entry = asks(message, who)
-            if entry is not None:
-                stamps.append(message.concern(who, entry[0])[0])
+    entries = ((who, asks(message, who)) for who in watched)  # en espera no pide nada
+    stamps = [message.concern(who, entry[0])[0] for who, entry in entries if entry is not None]
     if not stamps:
         return None
     return _later(parse_instant(min(stamps)), days)

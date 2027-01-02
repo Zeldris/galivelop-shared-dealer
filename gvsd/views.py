@@ -176,9 +176,9 @@ def message_document(message: core.Message, result: core.Result, events: Iterabl
             document["body"] = event["data"]["body"]
             break
     if message.wait:
-        met = any(core.version_at_least(v, message.wait["version"])
-                  for v in result.published.get(message.wait["repo"], ()))
-        document["wait"] = dict(message.wait, met=met)
+        document["wait"] = dict(message.wait, met=message.wait_met)
+        if message.wait_fell:
+            document["wait"]["fell"] = True
     if message.delivery:
         document["delivery"] = dict(message.delivery)
     if message.pieces:
@@ -370,7 +370,11 @@ def show_lines(document: Mapping[str, Any]) -> List[str]:
             lines.append(f"{label}: {value}")
     if "wait" in document:
         wait = document["wait"]
-        lines.append(f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})")
+        if "message" in wait:
+            state = "met" if wait["met"] else "fell" if wait.get("fell") else "not met yet"
+            lines.append(f"waits for {wait['message']} ({state})")
+        else:
+            lines.append(f"waits for {wait['repo']}@{wait['version']} ({'published' if wait['met'] else 'not published yet'})")
     if "delivery" in document:
         (kind, value), = document["delivery"].items()
         if kind == "answer":
@@ -445,7 +449,7 @@ def check_document(snapshot: Snapshot, result: core.Result, stale: bool) -> Dict
             named.append(("destination", data["to"]))
         if event["event"] in ("created", "publish"):
             named += [("consumer", repo) for repo in data.get("consumers", ())]
-        if event["event"] in ("created", "wait") and data.get("wait"):
+        if event["event"] in ("created", "wait") and "repo" in (data.get("wait") or ()):
             named.append(("awaited repo", data["wait"]["repo"]))
         for role, repo in named:
             if repo not in snapshot.repos:

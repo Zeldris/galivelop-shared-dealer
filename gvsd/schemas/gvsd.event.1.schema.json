@@ -628,20 +628,39 @@
             "type": "object",
             "properties": {
               "wait": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "repo": {
                     "$ref": "#/$defs/repo"
                   },
                   "version": {
                     "$ref": "#/$defs/version"
+                  },
+                  "message": {
+                    "$ref": "#/$defs/ulid"
                   }
                 },
-                "required": [
-                  "repo",
-                  "version"
-                ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "if": {
+                  "required": [
+                    "message"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "repo": false,
+                    "version": false
+                  }
+                },
+                "else": {
+                  "required": [
+                    "repo",
+                    "version"
+                  ]
+                }
               }
             },
             "required": [
