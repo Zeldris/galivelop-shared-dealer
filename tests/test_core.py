@@ -106,9 +106,10 @@ class RequestTable(unittest.TestCase):
     def test_wait_event(self):
         w = {"wait": {"repo": DEST, "version": "0.4"}}
         self.assertEqual(one([created(), ev("wait", 1, ORIGIN, w)]).wait, w["wait"])
-        r = core.compute([created(), ev("ack", 1, DEST), ev("wait", 2, ORIGIN, w)])
-        self.assertEqual(codes(r), [core.INVALID_TRANSITION])
-        r = core.compute([created(), ev("wait", 2, DEST, w)])
+        r = core.compute([created(), ev("ack", 1, DEST), ev("wait", 2, ORIGIN, w)])  # desde `seen` vale (ESP-1)
+        self.assertEqual((codes(r), r.messages[MSG].effective_status), ([], "waiting"))
+        self.assertEqual(one([created(), ev("wait", 2, DEST, w)]).wait, w["wait"])  # la pone también el Destino
+        r = core.compute([created(), ev("wait", 2, OTHER, w)])
         self.assertEqual(codes(r), [core.WRONG_REPO])
 
 
@@ -229,6 +230,244 @@ class Waits(unittest.TestCase):
 
     def test_no_wait(self):
         self.assertEqual(one([created()]).effective_status, "open")
+
+
+TARGET, THIRD = "01ARZ3NDEKTSV4RRFFQ69G5FT1", "01ARZ3NDEKTSV4RRFFQ69G5FT2"
+
+
+def on(ident):
+    return {"wait": {"message": ident}}
+
+
+def req(n=0, message=TARGET):
+    return ev("created", n, ORIGIN, REQ, message=message)
+
+
+def to(state, message=TARGET, n=1):
+    """Los eventos que llevan una Petición recién creada a `state`, desde el segundo `n`."""
+    steps = [("ack", DEST, {}, "agent"), ("accept", DEST, {}, "person"),
+             ("deliver", DEST, {"delivery": {"file": "a"}}, "agent"), ("close", ORIGIN, {}, "agent")]
+    count = {"open": 0, "seen": 1, "accepted": 2, "delivered": 3, "closed": 4}[state]
+    return [ev(name, n + i, repo, data, actor, message=message)
+            for i, (name, repo, data, actor) in enumerate(steps[:count])]
+
+
+class MessageWaits(unittest.TestCase):
+    def waiting(self, state="open", *after):
+        """Una Petición en `state` que se pone (segundo 10) a esperar a TARGET, más `after`."""
+        return [created(), req(), *to(state, MSG), ev("wait", 10, ORIGIN, on(TARGET)), *after]
+
+    def result(self, events):
+        r = core.compute(events)
+        self.assertEqual(codes(r), [])
+        return r.messages[MSG]
+
+    def state(self, m):
+        return (m.effective_status, m.status, m.wait_met, m.wait_fell, m.unblocked)
+
+    def test_from_each_state_and_back_to_it(self):
+        for state in ("open", "seen", "accepted"):
+            m = self.result(self.waiting(state))
+            self.assertEqual(self.state(m), ("waiting", state, False, None, None), state)
+            m = self.result(self.waiting(state, *to("delivered", n=20)))
+            self.assertEqual(self.state(m), (state, state, True, None, (at(22), DEST)), state)
+
+    def test_closed_keeps_the_instant_of_the_delivery(self):
+        m = self.result(self.waiting("open", *to("closed", n=20)))
+        self.assertEqual(self.state(m), ("open", "open", True, None, (at(22), DEST)))
+
+    def test_returned_and_delivered_again(self):
+        back = ev("return", 30, ORIGIN, {"reason": "no"}, message=TARGET)
+        events = self.waiting("seen", *to("delivered", n=20), back)
+        self.assertEqual(self.state(self.result(events)), ("waiting", "seen", False, None, None))
+        events.append(ev("deliver", 31, DEST, {"delivery": {"file": "b"}}, message=TARGET))
+        self.assertEqual(self.state(self.result(events)), ("seen", "seen", True, None, (at(31), DEST)))
+
+    def test_falls_when_rejected_or_withdrawn(self):
+        rejected = [*to("seen", n=20), ev("reject", 30, DEST, actor="person", message=TARGET)]
+        m = self.result(self.waiting("accepted", *rejected))
+        self.assertEqual(self.state(m), ("accepted", "accepted", False, "rejected", (at(30), DEST)))
+        gone = ev("withdraw", 30, ORIGIN, message=TARGET)
+        m = self.result(self.waiting("open", gone))
+        self.assertEqual(self.state(m), ("open", "open", False, "withdrawn", (at(30), ORIGIN)))
+        # Entregada (cumplida) y luego retirada: cae, con el instante de la retirada.
+        m = self.result(self.waiting("open", *to("delivered", n=20), gone))
+        self.assertEqual(self.state(m), ("open", "open", False, "withdrawn", (at(30), ORIGIN)))
+        self.assertEqual(self.result(self.waiting("open", gone, ev("ack", 31, DEST))).status, "seen")
+
+    def check_channel(self, opening, channel_events, who, met_status):
+        events = [created(), opening, ev("wait", 10, DEST, on(TARGET))]
+        self.assertEqual(self.result(events).effective_status, "waiting")
+        m = self.result(events + channel_events)
+        self.assertEqual(self.state(m), ("open", "open", True, None, (at(who[0]), who[1])), met_status)
+
+    def test_notice(self):
+        notice = ev("created", 0, ORIGIN, {"channel": "notice", "to": DEST, "title": "n"}, message=TARGET)
+        self.check_channel(notice, [ev("ack", 20, DEST, message=TARGET)], (20, DEST), "seen")
+        m = self.result([created(), notice, ev("wait", 10, DEST, on(TARGET)),
+                         ev("withdraw", 20, ORIGIN, message=TARGET)])
+        self.assertEqual(m.wait_fell, "withdrawn")
+
+    def test_change(self):
+        opening = dict(compatible(), message=TARGET)
+        published = publish(20)
+        published["message"] = TARGET
+        self.check_channel(opening, [published], (20, OWNER), "published")
+        adapted = [adapt(21, USER_A), adapt(22, USER_B)]
+        for event in adapted:
+            event["message"] = TARGET
+        self.check_channel(opening, [published, *adapted], (20, OWNER), "closed")
+
+    def test_proposal(self):
+        opening = ev("created", 0, ORIGIN, PROP, message=TARGET)
+        steps = [ev("ack", 20, FLOW, message=TARGET), ev("accept", 21, FLOW, actor="person", message=TARGET)]
+        self.assertTrue(self.result([created(), opening, ev("wait", 10, DEST, on(TARGET)), *steps]).waiting)
+        self.check_channel(opening, [*steps, ev("apply", 22, FLOW, {"version": "1"}, message=TARGET)], (22, FLOW),
+                           "applied")
+
+    def test_target_already_met(self):
+        m = self.result([created(), req(), *to("delivered"), ev("wait", 10, ORIGIN, on(TARGET))])
+        self.assertEqual(self.state(m), ("open", "open", True, None, (at(3), DEST)))
+
+    def test_replaced_while_waiting(self):
+        version = {"wait": {"repo": DEST, "version": "9"}}
+        m = self.result(self.waiting("seen", ev("wait", 11, DEST, version), *to("delivered", n=20)))
+        self.assertEqual((m.effective_status, m.wait), ("waiting", version["wait"]))
+        m = self.result(self.waiting("seen", ev("wait", 11, DEST, version), ev("wait", 12, ORIGIN, on(TARGET)),
+                                     *to("delivered", n=20)))
+        self.assertEqual((m.effective_status, m.wait), ("seen", {"message": TARGET}))
+
+    def test_removed_from_each_state(self):
+        remove = ev("wait", 20, DEST, {"wait": None})
+        version = {"wait": {"repo": DEST, "version": "9"}}
+        for state in ("open", "seen", "accepted"):
+            for put in (on(TARGET), version):
+                events = [created(), req(), *to(state, MSG), ev("wait", 10, ORIGIN, put), remove]
+                m = self.result(events)
+                self.assertEqual((m.wait, m.waiting, self.state(m), m.updated),
+                                 (None, False, (state, state, False, None, None), at(20)), (state, put))
+        m = self.result([created(wait=version["wait"]), ev("wait", 20, ORIGIN, {"wait": None})])
+        self.assertEqual(m.effective_status, "open")
+
+    def test_nothing_to_remove_third_repo_and_created(self):
+        remove = {"wait": None}
+        self.bad([created(), ev("wait", 10, ORIGIN, remove)], "ninguna Espera")
+        self.bad(self.waiting("open", ev("wait", 20, ORIGIN, remove), ev("wait", 21, ORIGIN, remove)), "ninguna Espera")
+        r = core.compute(self.waiting("open", ev("wait", 20, OTHER, remove)))
+        self.assertEqual((codes(r), r.messages[MSG].waiting), ([core.WRONG_REPO], True))
+        self.assertEqual(codes(core.compute([created(wait=None)])), [core.INVALID])
+
+    def test_removed_wait_leaves_no_link_for_the_cycle(self):
+        reverse = ev("wait", 30, ORIGIN, on(MSG), message=TARGET)
+        self.bad(self.waiting("open", reverse), "ciclo")
+        events = self.waiting("open", ev("wait", 20, DEST, {"wait": None}), reverse)
+        self.assertFalse(self.result(events).waiting)
+        self.assertTrue(core.compute(events).messages[TARGET].waiting)
+
+    def test_blocked_events_in_each_state(self):
+        for state, blocked in (("open", "ack"), ("seen", "accept"), ("accepted", "deliver")):
+            data = {"delivery": {"file": "a"}} if blocked == "deliver" else {}
+            m_events = self.waiting(state, ev(blocked, 20, DEST, data, actor="person"))
+            r = core.compute(m_events)
+            self.assertEqual((codes(r), r.messages[MSG].status), ([core.WAITING], state), state)
+        # Lo que no valdría desde el estado guardado sigue siendo de transición.
+        for state, name in (("open", "accept"), ("open", "deliver"), ("seen", "ack"), ("accepted", "accept")):
+            data = {"delivery": {"file": "a"}} if name == "deliver" else {}
+            r = core.compute(self.waiting(state, ev(name, 20, DEST, data, actor="person")))
+            self.assertEqual(codes(r), [core.INVALID_TRANSITION], (state, name))
+
+    def test_other_events_apply_while_waiting(self):
+        reply = ev("reply", 20, DEST, {"text": "x"})
+        deadline = ev("deadline", 21, ORIGIN, {"deadline": "2027-01-01"})
+        m = self.result(self.waiting("seen", reply, deadline))
+        self.assertEqual((m.effective_status, len(m.replies), m.deadline), ("waiting", 1, "2027-01-01"))
+        m = self.result(self.waiting("seen", ev("reject", 20, DEST, actor="person")))
+        self.assertEqual((m.effective_status, m.waiting), ("rejected", False))
+        self.assertEqual(self.result(self.waiting("open", ev("withdraw", 20, ORIGIN))).effective_status, "withdrawn")
+
+    def test_wrong_repo_and_wrong_state(self):
+        r = core.compute([created(), req(), ev("wait", 10, OTHER, on(TARGET))])
+        self.assertEqual(codes(r), [core.WRONG_REPO])
+        r = core.compute([created(), req(), *to("delivered", MSG), ev("wait", 10, ORIGIN, on(TARGET))])
+        self.assertEqual(codes(r), [core.INVALID_TRANSITION])
+
+    def bad(self, events, reason):
+        r = core.compute(events)
+        self.assertEqual(codes(r), [core.BAD_CONTENT])
+        self.assertIn(reason, r.ignored[0].text)
+        return r
+
+    def test_missing_announcement_and_fallen_targets(self):
+        r = self.bad([created(), ev("wait", 10, ORIGIN, on(TARGET))], "no existe")
+        self.assertIsNone(r.messages[MSG].wait)
+        self.bad([created(), ev("wait", 10, ORIGIN, on(TARGET)), req(11)], "no existe")  # creada después
+        news = ev("created", 0, ORIGIN, {"channel": "announcement", "title": "a", "version": "1"}, message=TARGET)
+        self.bad([created(), news, ev("wait", 10, ORIGIN, on(TARGET))], "Anuncio")
+        self.bad([created(), req(), ev("withdraw", 1, ORIGIN, message=TARGET), ev("wait", 10, ORIGIN, on(TARGET))],
+                 "withdrawn")
+        rejected = [*to("seen"), ev("reject", 2, DEST, actor="person", message=TARGET)]
+        self.bad([created(), req(), *rejected, ev("wait", 10, ORIGIN, on(TARGET))], "rejected")
+
+    def test_cycles(self):
+        self.bad([created(), ev("wait", 10, ORIGIN, on(MSG))], "ciclo")
+        base = [created(), req(), req(0, THIRD)]
+        two = [ev("wait", 10, ORIGIN, on(TARGET)), ev("wait", 11, ORIGIN, on(MSG), message=TARGET)]
+        self.bad(base + two, "ciclo")
+        three = [ev("wait", 10, ORIGIN, on(TARGET)), ev("wait", 11, ORIGIN, on(THIRD), message=TARGET),
+                 ev("wait", 12, ORIGIN, on(MSG), message=THIRD)]
+        self.bad(base + three, "ciclo")
+
+    def test_cycle_through_a_met_wait(self):
+        # MSG entregada, THIRD la espera (cumplida) y se entrega, TARGET espera a THIRD (cumplida). Tras la Devolución de
+        # MSG, esperar a TARGET cerraría el ciclo por dos Esperas cumplidas.
+        events = [created(), req(), req(0, THIRD), *to("delivered", MSG),
+                  ev("wait", 10, ORIGIN, on(MSG), message=THIRD), *to("delivered", THIRD, n=11),
+                  ev("wait", 20, ORIGIN, on(THIRD), message=TARGET), ev("return", 30, ORIGIN, {"reason": "x"})]
+        self.assertEqual(self.result(events).status, "accepted")
+        self.bad(events + [ev("wait", 31, ORIGIN, on(TARGET))], "ciclo")
+
+    def test_chain_through_a_final_message_is_no_cycle(self):
+        events = [created(), req(), req(0, THIRD), ev("wait", 5, ORIGIN, on(MSG), message=THIRD),
+                  ev("wait", 6, ORIGIN, on(THIRD), message=TARGET), ev("withdraw", 7, ORIGIN, message=THIRD),
+                  ev("wait", 8, ORIGIN, on(TARGET))]
+        self.assertTrue(self.result(events).waiting)
+
+    def test_input_order_does_not_matter(self):
+        back = ev("return", 30, ORIGIN, {"reason": "no"}, message=TARGET)
+        again = ev("deliver", 31, DEST, {"delivery": {"file": "b"}}, message=TARGET)
+        events = self.waiting("seen", *to("delivered", n=20), back, again, ev("wait", 40, ORIGIN, on(MSG), message=TARGET))
+        expected = core.compute(events)
+        rng = random.Random(7)
+        for _ in range(20):
+            shuffled = events[:]
+            rng.shuffle(shuffled)
+            r = core.compute(shuffled)
+            self.assertEqual((r.messages, r.ignored), (expected.messages, expected.ignored))
+        self.assertEqual(expected.messages[MSG].unblocked, (at(31), DEST))
+
+
+class VersionWaitStates(unittest.TestCase):
+    W = {"wait": {"repo": DEST, "version": "9"}}
+
+    def test_from_seen_and_accepted(self):
+        news = ev("created", 30, DEST, {"channel": "announcement", "title": "a", "version": "9"}, message=ulid())
+        for state in ("seen", "accepted"):
+            events = [created(), *to(state, MSG), ev("wait", 10, DEST, self.W)]
+            m = one(events)
+            self.assertEqual((m.status, m.effective_status, m.unblocked), (state, "waiting", None), state)
+            m = one(events + [news])
+            self.assertEqual((m.effective_status, m.wait_met, m.unblocked), (state, True, (at(30), DEST)), state)
+            m = one(events, {DEST: ["9"]})
+            self.assertEqual((m.effective_status, m.unblocked), (state, None), state)
+
+    def test_an_announcement_after_the_tag_does_not_unblock_again(self):
+        news = ev("created", 30, DEST, {"channel": "announcement", "title": "a", "version": "9"}, message=ulid())
+        events = [created(wait=self.W["wait"]), *to("accepted", MSG), news]
+        m = one(events, {DEST: ["9"]})
+        self.assertEqual((m.effective_status, m.unblocked), ("accepted", None))
+        # Otra Espera puesta después sí cuenta desde el Anuncio que la cumple
+        m = one(events + [ev("wait", 20, DEST, self.W)], {DEST: ["9"]})
+        self.assertEqual((m.effective_status, m.unblocked), ("accepted", (at(30), DEST)))
 
 
 class Versions(unittest.TestCase):

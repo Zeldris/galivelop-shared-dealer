@@ -34,6 +34,14 @@ FINAL_NOTICE = frozenset({"seen", "withdrawn"})
 FINAL_CHANGE = frozenset({"closed", "withdrawn"})
 FINAL_PROPOSAL = frozenset({"rejected", "applied", "withdrawn"})
 
+# Espera: los estados de la Petición que pueden esperar, los que cumplen la de mensaje (por Canal del esperado) y los que
+# la hacen caer.
+_WAITABLE = frozenset({"open", "seen", "accepted"})
+_BLOCKED_KINDS = frozenset({"ack", "accept", "deliver"})
+_MET = {"request": frozenset({"delivered", "closed"}), "notice": frozenset({"seen"}),
+        "change": frozenset({PUBLISHED, "closed"}), "proposal": frozenset({"applied"})}
+_FALLEN = frozenset({"rejected", "withdrawn"})
+
 # Respuesta de un Consumidor a un Cambio de contrato.
 PENDING, SEEN, AGREED, OBJECTED = "pending", "seen", "agreed", "objected"
 
@@ -54,7 +62,7 @@ _REQUEST_TABLE = {
     "return": (frozenset({"delivered"}), "accepted", "origin", False),
     "close": (frozenset({"delivered"}), "closed", "origin", False),
     "withdraw": (None, "withdrawn", "origin", False),
-    "wait": (frozenset({"open"}), None, "origin", False),
+    "wait": (_WAITABLE, None, "party", False),
     "deadline": (None, None, "origin", False),
 }
 _DECIDABLE = frozenset({"seen", "deferred"})
@@ -178,10 +186,21 @@ class Message:
     wait: Optional[Dict[str, str]] = None
     delivery: Optional[Dict[str, str]] = None
     version: Optional[str] = None  # solo Anuncio
-    waiting: bool = False  # calculado al final: hay una Espera sin cumplir
-    # Calculado al final, solo para el Retraso (no sale en ningún documento): el `at` del primer Anuncio que cumple la
-    # Espera de una Petición `open`; `None` si solo la cumplen etiquetas.
-    unblocked: Optional[str] = None
+    # Calculados al final, de `wait`: si la Petición está en espera, si la Espera se cumple y, si cayó, el estado en que
+    # quedó el mensaje esperado (`rejected` o `withdrawn`).
+    waiting: bool = False
+    wait_met: bool = False
+    wait_fell: Optional[str] = None
+    # Calculado al final, en una Petición `open`, `seen` o `accepted`: `(at, Repo)` del evento que cumplió la Espera o la
+    # hizo caer (en la de versión, el primer Anuncio que la cumple; `None` si solo la cumplen etiquetas).
+    unblocked: Optional[Tuple[str, str]] = None
+    # Todas las Esperas de versión que ha tenido, también las cambiadas o quitadas: un Acuse dado cuando una de ellas se
+    # cumplía solo por etiquetas se vuelve a calcular cada vez, y sin esas etiquetas dejaría de valer.
+    version_waits: List[Dict[str, str]] = field(default_factory=list)
+    # El `at` del último Acuse, aceptación o Entrega con la Espera vigente: entonces ya no frenaba.
+    passed: Optional[str] = None
+    # `(at, Repo)` del evento que llevó este mensaje a cumplir o hacer caer las Esperas que apuntan a él.
+    settled: Optional[Tuple[str, str]] = None
     replies: List[Reply] = field(default_factory=list)
     last_by: Optional[str] = None  # el Repo del último evento aplicado (`created`, respuesta o transición)
     pieces: List[Dict[str, Any]] = field(default_factory=list)  # las Piezas de la Petición `activo`
@@ -205,7 +224,10 @@ class Message:
 
     def concern(self, repo: str, role: str) -> Tuple[str, Optional[str]]:
         """`(updated, last_by)` del item de `repo`: con rol `origin` (o fuera de un Cambio de contrato), todo el mensaje;
-        con rol `destination` en un Cambio de contrato, el último evento que le concierne (el del Dueño o el suyo)."""
+        con rol `destination` en un Cambio de contrato, el último evento que le concierne (el del Dueño o el suyo). En una
+        Petición, lo más tarde entre su último evento y el que cumplió la Espera o la hizo caer."""
+        if self.unblocked is not None and self.unblocked[0] > self.updated:
+            return self.unblocked
         consumer = self.consumer(repo)
         if self.channel != "change" or role != "destination" or consumer is None or consumer.stamp is None:
             return self.updated, self.last_by
@@ -216,8 +238,8 @@ class Message:
 
     @property
     def effective_status(self) -> Optional[str]:
-        """El estado que se muestra: `waiting` en lugar de `open` mientras la Espera no se cumple."""
-        return "waiting" if self.waiting and self.status == "open" else self.status
+        """El estado que se muestra: `waiting` en lugar de `open`, `seen` o `accepted` mientras dura la Espera."""
+        return "waiting" if self.waiting else self.status
 
     @property
     def is_final(self) -> bool:
@@ -293,6 +315,59 @@ def _is_met(wait: Optional[Mapping[str, str]], published: Mapping[str, Iterable[
     return any(version_at_least(v, wait["version"]) for v in published.get(wait["repo"], ()))
 
 
+def _outcome(message: Optional[Message]) -> Optional[str]:
+    """Lo que `message` hace con las Esperas que apuntan a él: `met`, `fell` o nada (`None`)."""
+    if message is None:
+        return None
+    if message.status in _FALLEN:
+        return "fell"
+    return "met" if message.status in _MET.get(message.channel, ()) else None
+
+
+def _wait_state(wait: Optional[Mapping[str, str]], messages: Mapping[str, Message],
+                published: Mapping[str, Iterable[str]]) -> Tuple[bool, Optional[str]]:
+    """`(cumplida, estado con que cayó)` de una Espera; sin Espera, `(False, None)`."""
+    if not wait:
+        return False, None
+    if "message" not in wait:
+        return _is_met(wait, published), None
+    target = messages[wait["message"]]  # `wait` solo se aplica si existe
+    outcome = _outcome(target)
+    return outcome == "met", target.status if outcome == "fell" else None
+
+
+def _closes_cycle(message: Message, target: Message, messages: Mapping[str, Message]) -> bool:
+    """Si esperar a `target` haría que `message` se esperase a sí mismo. Sigue las Esperas de mensaje, cumplidas o no, y
+    se para en un mensaje final (ya no cambiará): así nunca hay un ciclo entre los demás y el recorrido acaba."""
+    current: Optional[Message] = target
+    while current is not None:
+        if current is message:
+            return True
+        if current.is_final or not current.wait or "message" not in current.wait:
+            break
+        current = messages.get(current.wait["message"])
+    return False
+
+
+def _wait_problem(message: Message, wait: Optional[Mapping[str, str]],
+                  messages: Mapping[str, Message]) -> Optional[str]:
+    """Por qué no vale la Espera de un evento `wait` (`None` la quita), o `None` si vale."""
+    if wait is None:
+        return None if message.wait else "no hay ninguna Espera que quitar"
+    if "message" not in wait:
+        return None
+    target = messages.get(wait["message"])
+    if target is None:
+        return f"el mensaje que se espera ({wait['message']}) no existe"
+    if target.channel == "announcement":
+        return "un Anuncio no se puede esperar: no tiene un estado que cumpla la Espera"
+    if target.status in _FALLEN:
+        return f"el mensaje que se espera ya está en {target.status}"
+    if _closes_cycle(message, target, messages):
+        return "la Espera cierra un ciclo: la Petición acabaría esperándose a sí misma"
+    return None
+
+
 def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]]] = None) -> Result:
     """El estado de cada mensaje a partir de sus eventos, aplicados por `(at, id)` sea cual sea el orden de entrada."""
     result = Result()
@@ -322,17 +397,34 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
         if ev["event"] == "publish":
             publications.setdefault(ev["message"], []).append(ev)
     for ev in valid:
+        before = _outcome(result.messages.get(ev["message"]))
         reason = _apply(ev, result, published, publications.get(ev["message"], ()))
         if reason:
             result.ignored.append(Ignored(ev["id"], ev["message"], reason[0], reason[1]))
+            continue
+        message = result.messages[ev["message"]]
+        after = _outcome(message)
+        if after != before:  # `delivered` → `closed` sigue cumplida: se queda el instante de la Entrega
+            message.settled = (ev["at"], ev["repo"]) if after else None
     result.published = published
     announced = [a for a in result.messages.values() if a.channel == "announcement"]  # por `(at, id)`
     for m in result.messages.values():
-        m.waiting = m.channel == "request" and m.status == "open" and not _is_met(m.wait, published)
-        if m.channel == "request" and m.status == "open" and m.wait and not m.waiting:
-            m.unblocked = next((a.created for a in announced
+        if m.channel != "request" or not m.wait:
+            continue
+        m.wait_met, m.wait_fell = _wait_state(m.wait, result.messages, published)
+        if m.status not in _WAITABLE:
+            continue
+        m.waiting = not (m.wait_met or m.wait_fell)
+        if m.waiting:
+            continue
+        if "message" in m.wait:
+            m.unblocked = result.messages[m.wait["message"]].settled
+        else:
+            m.unblocked = next(((a.created, a.origin) for a in announced
                                 if _is_met(m.wait, {a.origin: filter(None, [normalize_published(a.version)])})),
                                None)
+            if m.unblocked and m.passed and m.unblocked[0] > m.passed:
+                m.unblocked = None  # ya la cumplía una etiqueta: el Anuncio posterior no la sacó de la espera
     return result
 
 
@@ -372,7 +464,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             draft=dict(data["draft"]) if "draft" in data else None,
             repos=list(data.get("repos", ())), commit=data.get("commit") if channel == "proposal" or data.get("request_type") == "consulta" else None,
             paths=list(data.get("paths", ())), deadline=data.get("deadline"),
-            consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())])
+            consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())],
+            version_waits=[data["wait"]] if data.get("wait") else [])
         result.messages[msg.id] = msg
         if channel == "announcement":
             announced = normalize_published(data["version"])
@@ -401,19 +494,29 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         return None
     table = {"request": _REQUEST_TABLE, "proposal": _PROPOSAL_TABLE}.get(msg.channel, _NOTICE_TABLE)
     sources, target, role, person_only = table[kind]
-    expected = msg.origin if role == "origin" else msg.to
-    if repo != expected:
-        return WRONG_REPO, f"`{kind}` es del {'Origen' if role == 'origin' else 'Destino'} ({expected}), no de {repo}"
+    if role == "party":
+        if repo not in (msg.origin, msg.to):
+            return WRONG_REPO, f"`{kind}` es del Origen ({msg.origin}) o del Destino ({msg.to}), no de {repo}"
+    else:
+        expected = msg.origin if role == "origin" else msg.to
+        if repo != expected:
+            return WRONG_REPO, f"`{kind}` es del {'Origen' if role == 'origin' else 'Destino'} ({expected}), no de {repo}"
     if person_only and ev["actor"]["kind"] != "person":
         return NOT_PERSON, f"`{kind}` solo lo da una persona, no un agente"
-    if kind == "ack" and msg.channel == "request" and msg.status == "open" and not _is_met(msg.wait, published):
-        return WAITING, "la Petición espera una versión: el Destino aún no puede dar Acuse"
+    # Solo si el evento valdría desde el estado guardado: un `accept` desde `open` en espera sigue siendo de transición.
+    if msg.channel == "request" and kind in _BLOCKED_KINDS and msg.status in sources and msg.wait \
+            and not any(_wait_state(msg.wait, result.messages, published)):
+        return WAITING, "la Petición está en espera: el Destino aún no puede dar Acuse, aceptarla ni entregarla"
     if sources is not None and msg.status not in sources:
         return INVALID_TRANSITION, f"`{kind}` no es válido desde {msg.status}"
     if msg.channel == "proposal" and kind in ("reject", "defer") and not str(data.get("reason", "")).strip():
         return BAD_CONTENT, f"`{kind}` de una Propuesta pide un motivo"
     if kind == "deadline" and not _is_date(data["deadline"]):
         return BAD_CONTENT, f"el plazo {data['deadline']!r} no es una fecha"
+    if kind == "wait":
+        problem = _wait_problem(msg, data["wait"], result.messages)
+        if problem is not None:
+            return BAD_CONTENT, problem
     files = [dict(f) for f in data.get("files", ())] if kind == "deliver" else []
     if kind == "deliver":
         answered = "answer" in data["delivery"]
@@ -436,7 +539,10 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
     if kind == "deadline":
         msg.deadline = data["deadline"]
     elif kind == "wait":
-        msg.wait = dict(data["wait"])
+        msg.wait = None if data["wait"] is None else dict(data["wait"])
+        msg.passed = None
+        if msg.wait and "message" not in msg.wait:
+            msg.version_waits.append(msg.wait)
     elif kind == "deliver":
         msg.delivery = dict(data["delivery"])
         msg.files = files
@@ -449,6 +555,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         msg.applied_version = data["version"]
     if target is not None:
         msg.status = target
+    if kind in _BLOCKED_KINDS:
+        msg.passed = ev["at"]
     msg.updated, msg.last_by = ev["at"], repo
     return None
 

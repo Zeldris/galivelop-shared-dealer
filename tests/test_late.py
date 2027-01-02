@@ -120,6 +120,37 @@ class MetWaitTest(unittest.TestCase):
         self.assertEqual(self.since(versions={DEST: ["9"]}), [IDLE_FROM])
 
 
+class MessageWaitTest(unittest.TestCase):
+    """La Espera de mensaje: sin `idle` mientras dura; al salir, los días cuentan desde el evento que la cumplió."""
+
+    TARGET = "01ARZ3NDEKTSV4RRFFQ69G5FT1"
+    DELIVERED_AT = "2026-12-20T08:00:00.000Z"
+
+    def events(self):
+        target = ev("created", 0, ORIGIN, {"channel": "request", "to": DEST, "title": "t", "request_type": "contrato"},
+                    message=self.TARGET)
+        return [*accepted(), target, ev("wait", 5, DEST, {"wait": {"message": self.TARGET}}), deadline(6)]
+
+    def delivery(self):
+        steps = [ev("ack", 10, DEST, message=self.TARGET), ev("accept", 11, DEST, actor="person", message=self.TARGET),
+                 ev("deliver", 12, DEST, {"delivery": {"file": "a"}}, message=self.TARGET)]
+        return [*steps[:2], dict(steps[2], at=self.DELIVERED_AT)]
+
+    def test_waiting_is_overdue_but_not_idle(self):
+        self.assertEqual(types(self.events()), ["overdue"])
+
+    def test_idle_counts_from_the_delivery_that_met_it(self):
+        events = self.events() + self.delivery()
+        found = {m["type"]: m["since"] for m in marks(events)}
+        self.assertEqual(found["idle"], "2026-12-27T08:00:00.000Z")
+        self.assertEqual(message(*events).concern(ORIGIN, "origin"), (self.DELIVERED_AT, DEST))
+
+    def test_concern_takes_the_later_of_the_last_event_and_the_unblocking(self):
+        reply = dict(ev("reply", 13, ORIGIN, {"text": "x"}), at="2026-12-21T08:00:00.000Z")
+        events = self.events() + self.delivery() + [reply]
+        self.assertEqual(message(*events).concern(DEST, "destination"), (reply["at"], ORIGIN))
+
+
 class ChangeTest(unittest.TestCase):
     """Cada Consumidor ve lo suyo; el Dueño, también lo de sus Consumidores, con el `since` más antiguo."""
 

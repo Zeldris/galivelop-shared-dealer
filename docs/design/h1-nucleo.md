@@ -57,7 +57,7 @@ Campos comunes: `kind` (`"gvsd.event/1"`), `id` (ULID del evento), `message` (UL
 | `return` | Petición | `reason` (obligatorio): la Devolución |
 | `close`, `withdraw` | Petición (`withdraw` también Aviso) | `reason` (opcional) |
 | `reply` | Petición | `text` (mensaje del Hilo) |
-| `wait` | Petición | `wait` (pone o cambia la Espera de versión) |
+| `wait` | Petición | `wait` (pone o cambia la Espera: de versión, `{"repo", "version"}`, o de mensaje, `{"message"}`; `null` la quita) |
 | `deadline` | Petición | `deadline`: `AAAA-MM-DD` (pone o cambia el Plazo; una fecha que no existe, `bad_content`) |
 
 Los del Cambio de contrato (`change`, v0.6) están en la tabla de [`v0.6.md`](v0.6.md#contratos-por-defecto): `created`,
@@ -77,29 +77,48 @@ commits de `publish` y `adapt` tienen de 7 a 64 hexadecimales, como el de una En
   prefijo `v` ni sufijos. Las versiones publicadas que llegan de etiquetas del remoto pierden una `v` inicial; las
   que aun así no son números ASCII separados por puntos (`0.4-rc1`, `beta`) no cuentan como publicadas y nunca
   hacen fallar el cálculo.
+- **Espera de mensaje** (ESP-1): `{"message": "<ULID>"}`; solo en un evento `wait` (el `wait` del `created` es solo de
+  versión), y nunca con `repo` o `version`. **(por defecto)** Se cumple cuando el otro mensaje está: Petición
+  `delivered` o `closed`; Aviso `seen`; Cambio de contrato `published` o `closed`; Propuesta `applied`. **Cae** si está
+  `rejected` o `withdrawn`: la Petición vuelve a su estado. **(por defecto)** Se calcula, no se guarda: si la Entrega
+  del otro se devuelve, la Petición vuelve a estar en espera (Q-165).
+- **(por defecto)** `bad_content` de una Espera de mensaje: el otro mensaje no existe (en orden `(at, id)`), es un
+  Anuncio, ya está rechazado o retirado, o la Espera cierra un ciclo (también esperarse a sí misma). El ciclo se busca
+  siguiendo las Esperas de mensaje, cumplidas o no, y se para en un mensaje final: ya no cambiará.
+- **Quitar la Espera** (Q-164): un evento `wait` con `{"wait": null}` quita la puesta, de cualquiera de las dos clases;
+  lo pone quien puede ponerla y desde los mismos estados. Sin Espera que quitar, `bad_content`. Después no hay Espera,
+  `unblocked` ni enlace que siga la búsqueda de ciclos. El `wait` del `created` no admite `null`.
 
 ## Estado de una Petición
 
 Estados: `open`, `seen`, `accepted`, `delivered`, `closed` (final), `rejected` (final), `withdrawn` (final). En espera
-no es un estado guardado sino calculado: `waiting` se muestra en lugar de `open` mientras la Espera de versión no se
-cumple.
+no es un estado guardado sino calculado: `waiting` se muestra en lugar de `open`, `seen` o `accepted` mientras la Espera
+(de versión o de mensaje) no se cumple ni cae.
 
 | Evento | Desde | A | Quién (`repo`, `actor.kind`) |
 |---|---|---|---|
 | `created` | — | `open` | Origen, cualquiera |
-| `ack` | `open` (no `waiting`) | `seen` | Destino, cualquiera |
-| `accept` | `seen` | `accepted` | Destino, `person` |
+| `ack` | `open` (no en espera) | `seen` | Destino, cualquiera |
+| `accept` | `seen` (no en espera) | `accepted` | Destino, `person` |
 | `reject` | `seen` | `rejected` | Destino, `person` |
-| `deliver` | `accepted` | `delivered` | Destino, cualquiera |
+| `deliver` | `accepted` (no en espera) | `delivered` | Destino, cualquiera |
 | `return` | `delivered` | `accepted` | Origen, cualquiera |
 | `close` | `delivered` | `closed` | Origen, cualquiera |
 | `withdraw` | cualquiera no final | `withdrawn` | Origen, cualquiera |
 | `reply` | cualquiera no final | (igual) | Origen o Destino |
-| `wait` | `open` | (igual) | Origen, cualquiera |
+| `wait` | `open`, `seen`, `accepted` (también en espera) | (igual) | Origen o Destino, cualquiera |
 | `deadline` | cualquiera no final | (igual) | Origen, cualquiera |
 
-- **(por defecto)** Mientras está en `waiting`, el Destino no puede dar Acuse: el Origen todavía no necesita que lo
-  vea. Al cumplirse la Espera, vuelve a `open` sin ningún evento.
+- **(por defecto)** Mientras está en `waiting`, el Destino no puede dar Acuse, aceptar ni entregar (`ack`, `accept` y
+  `deliver` se ignoran con `waiting`, solo si valdrían desde el estado guardado); `reject`, `withdraw`, `reply`,
+  `deadline` y `wait` sí valen. Al cumplirse o caer la Espera, vuelve al estado del que salió sin ningún evento.
+- El mensaje guarda en `version_waits` todas sus Esperas de versión, también las cambiadas o quitadas: mientras no sea
+  final se siguen leyendo las etiquetas de sus Repos, porque el Acuse que una de ellas dejó pasar se recalcula cada vez.
+- Al salir de la espera, en `open`, `seen` o `accepted`, el núcleo da `unblocked`: instante y Repo del evento que la
+  cumplió o la hizo caer (en la de versión, el primer Anuncio que la cumple; ninguno si solo la cumplen etiquetas o si
+  ya hubo un Acuse, aceptación o Entrega antes de ese Anuncio: la etiqueta ya la había sacado de la espera). En
+  la de mensaje es el evento que llevó al otro a ese estado: `delivered` y luego `closed` conserva el de la Entrega; una
+  devuelta y entregada otra vez, el de la última.
 - **Devolución (v0.5):** `return` deja la Petición en `accepted`, apunta `{repo, actor, at, reason}` en `returns` y
   borra la Entrega vigente y sus archivos (`delivery` y `files` vacíos); el evento queda en el historial. Un `deliver`
   posterior pone los dos de nuevo, y uno sin `files` deja los archivos vacíos. Tras ella, el Destino vuelve a ver la
@@ -170,11 +189,13 @@ el instante del último evento aplicado que lo tocó (los suyos y la respuesta d
 - **(por defecto)** Las comprobaciones van en este orden, y el motivo es el de la primera que falla: Canal permitido
   (`channel_not_allowed`), estado final (`after_final`), Repo del papel (`wrong_repo`), actor `person`
   (`not_person`), en espera (`waiting`), transición (`invalid_transition`), contenido (`bad_content`). Así, el `ack` del Origen da `wrong_repo`
-  y el del Destino en espera, `waiting`; un `reply` de un tercero, `wrong_repo`; un `reply` en un Aviso o cualquier
-  evento tras el `created` de un Anuncio, `channel_not_allowed`; un `wait` fuera de `open`, `invalid_transition`.
-- **(por defecto)** La espera se evalúa al aplicar cada evento con los Anuncios ya aplicados en orden `(at, id)` y las
-  versiones que da quien llama (etiquetas del remoto, sin instante); el estado final de cada mensaje, con todo lo
-  publicado.
+  y el del Destino en espera, `waiting` (un `accept` desde `open` en espera, `invalid_transition`); un `reply` de un
+  tercero, `wrong_repo`; un `reply` en un Aviso o cualquier
+  evento tras el `created` de un Anuncio, `channel_not_allowed`; un `wait` fuera de `open`, `seen` y `accepted`,
+  `invalid_transition`.
+- **(por defecto)** La espera se evalúa al aplicar cada evento con lo ya aplicado en orden `(at, id)` (los Anuncios y el
+  estado del mensaje esperado) y con las versiones que da quien llama (etiquetas del remoto, sin instante); la espera
+  que se muestra, con todo lo publicado y el estado final de cada mensaje.
 
 ## Repo (`gvsd.repo/1`)
 
@@ -204,10 +225,10 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 
 - En un Cambio de contrato, `role` es `destination` para el Consumidor y `origin` para el Dueño, y `to` es el Repo del
   Buzón. Si es compatible, el Consumidor no tiene nada que hacer hasta que se publica.
-- **(por defecto)** Una Petición en `waiting` no entra en el Buzón del Destino hasta que su Espera se cumple; los
+- **(por defecto)** Una Petición en `waiting` no entra en el Buzón del Destino hasta que su Espera se cumple o cae; los
   Anuncios no entran (no piden nada); se listan aparte en H3.
 - Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,
-  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer) y `replies` (cuántos mensajes
+  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer; los dos son los del evento que cumplió la Espera o la hizo caer, si es posterior) y `replies` (cuántos mensajes
   tiene el Hilo). Orden: `created` ascendente.
 - `late` (v0.8), solo si hay alguno: los mensajes en Retraso del Repo, le pidan algo o no. `items` no cambia. Cada uno:
   `id`, `short`, `channel`, `request_type`, `status` (el que se muestra, `waiting` incluido), `role`, `from`, `to`,
@@ -220,9 +241,9 @@ Lo calcula `gvsd/late.py`, puro. `since` es el instante en que el mensaje entró
 - **`overdue`:** desde las 00:00 UTC del día siguiente al Plazo, si la Petición no está entregada ni es final (en
   espera, también). Si la Entrega se devuelve, vuelve a contar.
 - **`idle`:** desde el último evento más N días (N del Repo de datos, 7 por defecto), si el mensaje le pide algo a
-  alguien (la tabla de arriba). No en espera, finales ni Anuncios. En una Petición `open` con la Espera cumplida, los
-  días cuentan desde lo más tarde entre el último evento y el primer Anuncio que la cumple (las etiquetas no traen fecha:
-  si solo la cumplen ellas, desde el último evento).
+  alguien (la tabla de arriba). No en espera, finales ni Anuncios. En una Petición que salió de la espera
+  (`open`, `seen` o `accepted`), los días cuentan desde lo más tarde entre el último evento y el que cumplió la Espera o
+  la hizo caer (las etiquetas no traen fecha: si solo la cumplen ellas, desde el último evento).
 - **Quién lo ve:** Origen y Destino. En un Cambio de contrato, cada Consumidor solo lo suyo, desde el último evento que
   le concierne; el Dueño, lo suyo y lo de sus Consumidores, con el `since` más antiguo. `show` y `list` dan la vista del
   Origen o del Dueño, en el mismo `late` de `gvsd.message/1`.

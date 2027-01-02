@@ -710,14 +710,25 @@ class TransitionsTest(MessagesTestCase):
 
     def test_wait_refusals(self):
         message = self.send()["message"]
-        self.refused("wrong_repo", "wait", message, "gart@0.4", cwd=self.gart)
+        self.succeeds("repo", "add", "acme/third")
+        self.pushed += 1
+        third = self.work("third", "https://github.com/acme/Third")
+        self.refused("wrong_repo", "wait", message, "gart@0.4", cwd=third)
         for bad in ("gart", "gart@v1", "@1"):
             self.assertIn("<repo>@<version>", self.error("usage", "wait", message, bad, cwd=self.grun))
         self.assertIn("gvsd repo add acme/new", self.error("unknown_repo", "wait", message, "acme/new@1", cwd=self.grun))
         self.error("unknown_repo", "wait", message, "nope@1", cwd=self.grun)
         self.assert_no_commit()
         self.step("ack", message, self.gart)
+        self.step("accept", message, self.gart, "--person")
+        self.hand(message, "deliver", "acme/gart", {"delivery": {"version": "0.4"}})
         self.refused("invalid_transition", "wait", message, "gart@0.4", cwd=self.grun)
+
+    def test_the_destination_sets_a_wait_on_a_seen_request(self):
+        message = self.send()["message"]
+        self.step("ack", message, self.gart)
+        self.assertEqual(self.step("wait", message, self.gart, "grun@1.0")["status"], "waiting")
+        self.refused("waiting", "accept", message, "--person", cwd=self.gart)
 
     def test_send_with_a_wait_blocks_the_destination_until_the_version_is_announced(self):
         message = self.send("--wait", "gart@0.4")["message"]
