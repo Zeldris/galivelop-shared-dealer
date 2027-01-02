@@ -23,8 +23,10 @@ Contrato que siguen los tres trozos. Lo marcado **(por defecto)** lo eligió el 
   cambia). Un tercero, `wrong_repo`; otro estado, `invalid_transition`.
 - **Cuándo se cumple (por defecto):** Petición `delivered` o `closed`; Aviso `seen`; Cambio de contrato `published` o
   `closed`; Propuesta `applied`. **Cae** si el otro mensaje está `rejected` o `withdrawn`.
-- **Calculada, no guardada (por defecto):** como la de versión. Si la Entrega del otro mensaje se devuelve, la Petición
+- **Calculada, no guardada (Q-165):** como la de versión. Si la Entrega del otro mensaje se devuelve, la Petición
   vuelve a estar en espera.
+- **Quitar una Espera (Q-164):** `gvsd wait <id> --clear`; el evento `wait` lleva `{"wait": null}`. Quién y desde dónde,
+  como al ponerla, de cualquiera de los dos tipos; sin Espera que quitar, `bad_content`.
 - **`bad_content`:** el otro mensaje no existe (en orden `(at, id)`), es un Anuncio, ya está rechazado o retirado, o la
   Espera cierra un ciclo. El ciclo se busca siguiendo las Esperas de mensaje, cumplidas o no, y se para en un mensaje
   final: ya no cambiará.
@@ -41,12 +43,13 @@ Contrato que siguen los tres trozos. Lo marcado **(por defecto)** lo eligió el 
   mensaje oculto daría otro estado a cada persona. Solo se puede esperar a un mensaje que se ve (`unknown_message`).
 
 Trozos, en serie: **A** núcleo, Retraso y esquema del evento; **B** Buzón, vistas, sus esquemas y el lector de la app
-(que no se rompa; enseñarla bien es `APP-5`); **C** `gvsd wait`, permisos, skills y `h3-cli.md`.
+(que no se rompa; enseñarla bien es `APP-5`); **C** `gvsd wait` y `--clear`, permisos, skills y `h3-cli.md`.
 
 ## Acceptance
 
 - [ ] Espera de mensaje desde abierta, vista y aceptada; vuelve al mismo estado al entregarse el otro mensaje.
 - [ ] Espera de versión desde vista y aceptada, igual que desde abierta.
+- [ ] `gvsd wait <id> --clear` quita la Espera y la Petición vuelve a su estado.
 - [ ] La Espera cae con motivo si el otro mensaje se retira o se rechaza.
 - [ ] Ciclo de Esperas, mensaje inexistente y estado no permitido: errores con su motivo.
 - [ ] `P-r0td7b` se puede poner en espera de `P-1xkevx` (lo hace la persona o su agente tras publicar).

@@ -30,10 +30,19 @@
 
 ### ESP-1, relevo
 
-- Diseño en `docs/tasks/ESP-1.md` («Design»). Tres trozos en serie, cada uno con su revisión: **A** núcleo (en curso),
-  **B** Buzón, vistas y lector de la app, **C** `gvsd wait`, permisos y skills.
-- Presupuesto de compactaciones: 1
-- Abiertas: Q-164 (quitar una Espera) y Q-165 (Entrega devuelta); se sigue con lo que dice el diseño.
+- Diseño en `docs/tasks/ESP-1.md` («Design»). Trozos en serie, cada uno con su revisión (`gw-reviewer`, opus medium) antes
+  de fusionarse con `merge-branch.sh`.
+- **A, núcleo: hecho y revisado** (`d0bc341`, rama `agent/ESP-1-nucleo`, solo local). Un hallazgo grave, arreglado: cambiar o
+  quitar una Espera cumplida por etiqueta perdía la aceptación. **Falta fusionarlo** en `claude/v0.8-esp-1` y pasar la suite entera.
+- **B1, Buzón, vistas y esquemas (Python): en curso**, subagente en `agent/ESP-1-buzon`, desde `d0bc341`. Al volver: revisión,
+  arreglos y fusión. Si se cortó, `git log agent/ESP-1-buzon` dice hasta dónde llegó.
+- **B2, lector de la app (Rust): sin empezar.** `struct Wait` de `app/crates/gvsd-client/src/contract.rs` exige `repo` y
+  `version`: una Espera de mensaje rompería la lectura. También `gvsd-app/src/views.rs` (~961) y `strings.rs` (~345).
+- **C, `gvsd wait`, `--clear`, permisos, skills y `h3-cli.md`: sin empezar.** El texto del error `waiting` de `gvsd/ops.py`
+  (~577) diría `None@None` con una Espera de mensaje; `restrict` y `ack_all` tienen que calcular con todo y filtrar después.
+- Trabajo pesado siempre con plaza de `gvrun` (regla en `AGENTS.md`); no hacer commits mientras haya una subida en curso.
+- Presupuesto de compactaciones: 3 (era 1; ya gastado con el trozo A)
+- Q-164 y Q-165 respondidas (2027-01-02), las dos «a»: hay `--clear`, y una Entrega devuelta devuelve la espera.
 
 ### RET-1, relevo
 

@@ -158,5 +158,9 @@ planea, decide y revisa. Esta línea es la autorización que piden las instrucci
   (`sed -n '/^## X/,/^## /p' <archivo>`), nunca enteros; la bitácora y los pendientes, con `recover.py --state` o `grep`.
 - Solo la CLI `gvsd` lee y escribe el repo de datos; la app y cualquier otra pieza la llaman con `--json`.
 - `## Files` de una tarea lista rutas completas desde la raíz del repo (`gvsd/ids.py`), no nombres cortos: el guardián de alcance no casa los cortos (retro de la v0.7, P1).
+- **Uso de la máquina con `gvrun`** (la persona, 2027-01-02): varios repos comparten la Deck. El check completo, una subida, `cargo`
+  y la suite entera van con `gvrun hold cpu --app gvsd --timeout 3600 -- <orden>`, en segundo plano; `gvrun status` enseña las
+  plazas. Una sola plaza por orden y nunca dos checks completos nuestros a la vez. Código 75: no hubo plaza y la orden **no corrió**.
+  Donde no está `gvrun` (nube, CI), la orden va sola. No se para lo que otro repo tenga en marcha.
 - **Lo público, en inglés** (Q-63 a Q-66, `languages.public`): README, descripción del repo y del paquete, título y
   cuerpo de los pull requests y notas de release. Commits, bitácora, `docs/` y textos de la app siguen en español.

@@ -1471,14 +1471,18 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-164
 - Refs: ESP-1
-- Status: open
+- Status: answered
 - Asked: 2027-01-02
 - Question: ¿Se puede quitar una Espera ya puesta?
 - Recommendation: a) Sí: añadir gvsd wait P-x --clear (quien puede poner la Espera puede quitarla). Hoy solo se puede cambiar por otra, y una Espera puesta por error deja la Petición parada hasta que se cumpla.
+- Answer: a
+- Answered: 2027-01-02
 
 ## Q-165
 - Refs: ESP-1
-- Status: open
+- Status: answered
 - Asked: 2027-01-02
 - Question: Si la Entrega del mensaje esperado se devuelve, ¿la Petición que lo esperaba vuelve a estar en espera?
 - Recommendation: a) Sí: la Petición vuelve a estar en espera, porque lo que esperaba ya no vale. b) No: una vez cumplida, no vuelve.
+- Answer: a
+- Answered: 2027-01-02
