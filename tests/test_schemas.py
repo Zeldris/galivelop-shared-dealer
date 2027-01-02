@@ -396,6 +396,7 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(REPO, subscriptions=["zeldris/Gart"]), "does not match the expected format")
         self.rejects(dict(INBOX, repo="zeldris/GART"), "/repo: does not match the expected format")
         self.rejects(event("wait", {"wait": {"repo": "a/b", "version": "v0.4"}}), "does not match the expected format")
+        self.rejects(event("ack", {}, extra=1), 'unknown property "extra"')
 
     def test_wait_is_a_version_or_a_message_never_both(self):
         target = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -407,7 +408,6 @@ class SchemasTest(unittest.TestCase):
         self.rejects(event("wait", {"wait": {}}), 'missing required property "repo"')
         self.rejects(event("wait", {"wait": {"message": "abc"}}), "does not match the expected format")
         self.rejects(event("created", dict(REQUEST, wait={"message": target})), 'unknown property "message"')
-        self.rejects(event("ack", {}, extra=1), 'unknown property "extra"')
 
     def test_repo_and_inbox_rejections(self):
         self.rejects(dict(INBOX, items=[dict(ITEM, channel="notice", short="A-9g5fav")]), "no value is allowed here")

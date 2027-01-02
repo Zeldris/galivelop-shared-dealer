@@ -194,6 +194,11 @@ class Message:
     # Calculado al final, en una Petición `open`, `seen` o `accepted`: `(at, Repo)` del evento que cumplió la Espera o la
     # hizo caer (en la de versión, el primer Anuncio que la cumple; `None` si solo la cumplen etiquetas).
     unblocked: Optional[Tuple[str, str]] = None
+    # Todas las Esperas de versión que ha tenido, también las cambiadas o quitadas: un Acuse dado cuando una de ellas se
+    # cumplía solo por etiquetas se vuelve a calcular cada vez, y sin esas etiquetas dejaría de valer.
+    version_waits: List[Dict[str, str]] = field(default_factory=list)
+    # El `at` del último Acuse, aceptación o Entrega con la Espera vigente: entonces ya no frenaba.
+    passed: Optional[str] = None
     # `(at, Repo)` del evento que llevó este mensaje a cumplir o hacer caer las Esperas que apuntan a él.
     settled: Optional[Tuple[str, str]] = None
     replies: List[Reply] = field(default_factory=list)
@@ -418,6 +423,8 @@ def compute(events: Iterable[Any], versions: Optional[Mapping[str, Iterable[str]
             m.unblocked = next(((a.created, a.origin) for a in announced
                                 if _is_met(m.wait, {a.origin: filter(None, [normalize_published(a.version)])})),
                                None)
+            if m.unblocked and m.passed and m.unblocked[0] > m.passed:
+                m.unblocked = None  # ya la cumplía una etiqueta: el Anuncio posterior no la sacó de la espera
     return result
 
 
@@ -457,7 +464,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
             draft=dict(data["draft"]) if "draft" in data else None,
             repos=list(data.get("repos", ())), commit=data.get("commit") if channel == "proposal" or data.get("request_type") == "consulta" else None,
             paths=list(data.get("paths", ())), deadline=data.get("deadline"),
-            consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())])
+            consumers=[Consumer(name, stamp=(ev["at"], repo)) for name in data.get("consumers", ())],
+            version_waits=[data["wait"]] if data.get("wait") else [])
         result.messages[msg.id] = msg
         if channel == "announcement":
             announced = normalize_published(data["version"])
@@ -532,6 +540,9 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         msg.deadline = data["deadline"]
     elif kind == "wait":
         msg.wait = None if data["wait"] is None else dict(data["wait"])
+        msg.passed = None
+        if msg.wait and "message" not in msg.wait:
+            msg.version_waits.append(msg.wait)
     elif kind == "deliver":
         msg.delivery = dict(data["delivery"])
         msg.files = files
@@ -544,6 +555,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         msg.applied_version = data["version"]
     if target is not None:
         msg.status = target
+    if kind in _BLOCKED_KINDS:
+        msg.passed = ev["at"]
     msg.updated, msg.last_by = ev["at"], repo
     return None
 

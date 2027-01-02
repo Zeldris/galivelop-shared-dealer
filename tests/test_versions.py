@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gvsd import git, ids, versions
+from gvsd import core, git, ids, versions
 from gvsd.datarepo import Snapshot
 from gvsd.errors import GvsdError
 from tests import test_datarepo as base
@@ -133,6 +133,27 @@ class ExpectedReposTest(unittest.TestCase):
                   *request("acme/third", "2"), announcement("acme/third", "2.1")]
         got = versions.expected_repos(snapshot(events, ("acme/gart", "acme/grun", "acme/other", "acme/third")))
         self.assertEqual(got, ["acme/gart"])
+
+    def test_a_wait_met_by_a_tag_is_still_read_after_changing_or_removing_it(self):
+        def step(event, second, repo, data=None, kind="agent"):
+            return {"kind": "gvsd.event/1", "id": ids.new_ulid(), "message": events[0]["message"], "event": event,
+                    "at": f"2026-12-05T17:00:0{second}.000Z",
+                    "repo": repo, "actor": {"kind": kind, "via": "t"}, "data": data or {}}
+
+        target = request("acme/gart", "0.1")
+        for wait in (None, {"repo": "acme/gart", "version": "3"}, {"message": target[0]["message"]}):
+            for status in ("seen", "accepted"):
+                events = request("acme/other", "1")
+                events.append(step("ack", 1, "acme/gart"))
+                if status == "accepted":
+                    events.append(step("accept", 2, "acme/gart", kind="person"))
+                events.append(step("wait", 3, "acme/grun", {"wait": wait}))
+                shot = snapshot([*target, *events], ("acme/gart", "acme/grun", "acme/other"))
+                self.assertIn("acme/other", versions.expected_repos(shot))
+                read = versions.published(None, self.fail, tags=lambda remote, _: ["v1"] if "other" in remote else [],
+                                          remote_of=lambda repo: repo)
+                result = core.compute(shot.events, read(shot))
+                self.assertEqual((result.messages[events[0]["message"]].status, result.ignored), (status, []), wait)
 
     def test_waits_about_to_be_written_count_when_the_repo_is_registered(self):
         shot = snapshot([])

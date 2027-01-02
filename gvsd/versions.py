@@ -42,7 +42,10 @@ def tag_versions(names: Iterable[str]) -> List[str]:
 
 
 def expected_repos(snapshot: Snapshot, extra: Iterable[str] = ()) -> List[str]:
-    """Los Repos de los que alguien espera una versión que los Anuncios aún no dan.
+    """Los Repos de los que alguien espera, o esperó, una versión que los Anuncios aún no dan.
+
+    Cuentan todas las Esperas de versión de una Petición no final, también las cambiadas o quitadas: si una se cumplía
+    solo por etiquetas, el Acuse y la aceptación que dejó pasar dependen de volver a leerlas.
 
     `extra` son Esperas que se van a escribir (`repo@versión`, con el Repo como `owner/nombre` o corto): también
     cuentan, para que `send --wait` sobre una versión ya etiquetada no deje la Petición en `waiting`.
@@ -50,12 +53,12 @@ def expected_repos(snapshot: Snapshot, extra: Iterable[str] = ()) -> List[str]:
     result = core.compute(snapshot.events)
     pending: Dict[str, None] = {}
     for message in result.messages.values():
-        wait = message.wait
-        if message.channel != "request" or message.is_final or not wait or "message" in wait:
+        if message.channel != "request" or message.is_final:
             continue
-        if wait["repo"] in snapshot.repos and \
-                not any(core.version_at_least(v, wait["version"]) for v in result.published.get(wait["repo"], ())):
-            pending[wait["repo"]] = None  # un Repo sin alta no se consulta (`check` lo informa)
+        for wait in message.version_waits:
+            if wait["repo"] in snapshot.repos and \
+                    not any(core.version_at_least(v, wait["version"]) for v in result.published.get(wait["repo"], ())):
+                pending[wait["repo"]] = None  # un Repo sin alta no se consulta (`check` lo informa)
     for text in extra:
         try:
             reference, version = ops.parse_wait(text)

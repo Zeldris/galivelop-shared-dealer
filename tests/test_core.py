@@ -460,6 +460,15 @@ class VersionWaitStates(unittest.TestCase):
             m = one(events, {DEST: ["9"]})
             self.assertEqual((m.effective_status, m.unblocked), (state, None), state)
 
+    def test_an_announcement_after_the_tag_does_not_unblock_again(self):
+        news = ev("created", 30, DEST, {"channel": "announcement", "title": "a", "version": "9"}, message=ulid())
+        events = [created(wait=self.W["wait"]), *to("accepted", MSG), news]
+        m = one(events, {DEST: ["9"]})
+        self.assertEqual((m.effective_status, m.unblocked), ("accepted", None))
+        # Otra Espera puesta después sí cuenta desde el Anuncio que la cumple
+        m = one(events + [ev("wait", 20, DEST, self.W)], {DEST: ["9"]})
+        self.assertEqual((m.effective_status, m.unblocked), ("accepted", (at(30), DEST)))
+
 
 class Versions(unittest.TestCase):
     def test_compare(self):

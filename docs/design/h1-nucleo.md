@@ -112,8 +112,11 @@ no es un estado guardado sino calculado: `waiting` se muestra en lugar de `open`
 - **(por defecto)** Mientras está en `waiting`, el Destino no puede dar Acuse, aceptar ni entregar (`ack`, `accept` y
   `deliver` se ignoran con `waiting`, solo si valdrían desde el estado guardado); `reject`, `withdraw`, `reply`,
   `deadline` y `wait` sí valen. Al cumplirse o caer la Espera, vuelve al estado del que salió sin ningún evento.
+- El mensaje guarda en `version_waits` todas sus Esperas de versión, también las cambiadas o quitadas: mientras no sea
+  final se siguen leyendo las etiquetas de sus Repos, porque el Acuse que una de ellas dejó pasar se recalcula cada vez.
 - Al salir de la espera, en `open`, `seen` o `accepted`, el núcleo da `unblocked`: instante y Repo del evento que la
-  cumplió o la hizo caer (en la de versión, el primer Anuncio que la cumple; si solo la cumplen etiquetas, ninguno). En
+  cumplió o la hizo caer (en la de versión, el primer Anuncio que la cumple; ninguno si solo la cumplen etiquetas o si
+  ya hubo un Acuse, aceptación o Entrega antes de ese Anuncio: la etiqueta ya la había sacado de la espera). En
   la de mensaje es el evento que llevó al otro a ese estado: `delivered` y luego `closed` conserva el de la Entrega; una
   devuelta y entregada otra vez, el de la última.
 - **Devolución (v0.5):** `return` deja la Petición en `accepted`, apunta `{repo, actor, at, reason}` en `returns` y
@@ -225,7 +228,7 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 - **(por defecto)** Una Petición en `waiting` no entra en el Buzón del Destino hasta que su Espera se cumple o cae; los
   Anuncios no entran (no piden nada); se listan aparte en H3.
 - Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,
-  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer) y `replies` (cuántos mensajes
+  `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer; los dos son los del evento que cumplió la Espera o la hizo caer, si es posterior) y `replies` (cuántos mensajes
   tiene el Hilo). Orden: `created` ascendente.
 - `late` (v0.8), solo si hay alguno: los mensajes en Retraso del Repo, le pidan algo o no. `items` no cambia. Cada uno:
   `id`, `short`, `channel`, `request_type`, `status` (el que se muestra, `waiting` incluido), `role`, `from`, `to`,
