@@ -11,7 +11,7 @@
 | **Rama** | `claude/v0.8-esp-1`, desde `claude/v0.8-ret-1` en `2608976` (`RET-1`, ya fusionada en `version/0.8.0` por el PR #40); su PR va a `version/0.8.0` |
 | **Fase / tarea** | **v0.7 diseñada** ([`v0.7.md`](design/v0.7.md), Q-121 a Q-126 respondidas, todo «a»): `PRO-1`, `CON-1` y `PRO-2`. `CTR-4` fusionada en `version/0.7.0` (PR #36). v0.6 y v0.5 publicadas. Sin probar a mano: de la v0.4, `EQP-3` con dos personas y `VIG-2` en máquina real; de la v0.5, `fetch` y `deliver --files` en Windows y macOS |
 | **Último punto estable** | `main` en `371c88f` (PR #31, confirmado por la persona): **v0.5.0 publicada** el 2026-12-16, etiqueta `v0.5.0`, Release verde con AppImage, `.deb`, instalador NSIS y `SHA256SUMS` (nombres iguales a `RELEASE_ASSETS`, sumas comprobadas) |
-| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (PR #39; falta solo medir, ver «ALL-1, relevo»). **`RET-1` fusionada** (PR #40). **Siguiente: `ESP-1`**, sin empezar; luego `DOC-1` y `APP-5`. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9; no frena la 0.8. |
+| **Siguiente paso** | **v0.8 diseñada** ([`v0.8.md`](design/v0.8.md), Q-135 a Q-142 respondidas, todo «a»): **`ALL-1` fusionada** (PR #39; falta solo medir, ver «ALL-1, relevo»). **`RET-1` fusionada** (PR #40). **En curso: `ESP-1`**, ver «ESP-1, relevo»; luego `DOC-1` y `APP-5`. Para cerrar la v0.7: entregar `P-azdz1g` (espera la Entrega del flujo, Anuncio `A-d6fxvk`) y responder una Consulta real; luego PR a `main` con las tres fases y confirmación de la persona. En las máquinas: instalar la 0.6, `consumes scan`, actualizar `gvsd` y la app. `P-r0td7b` bloqueada (`P-1xkevx` sin entregar). **Aparte, diseño abierto:** [`mensajes-con-contexto.md`](design/mensajes-con-contexto.md), será la 0.9; no frena la 0.8. |
 | **Check** | `python3 -B -m unittest discover -s tests -t .` y los cuatro scripts del flujo (`check` de `.claude/gw.json`): verde |
 
 ### Mensajes con contexto (0.9), relevo
@@ -27,6 +27,13 @@
   el diseño) cuando la 0.8 esté hecha. El Retraso por estado amplía `RET-1` sin cambiarlo.
 - **No hacer commits durante una subida:** `push.sh` sube la punta de la rama aunque el check sea de otro commit
   (`P-qfgvzh`; pasó con `c227a19`, que luego salió verde en el CI).
+
+### ESP-1, relevo
+
+- Diseño en `docs/tasks/ESP-1.md` («Design»). Tres trozos en serie, cada uno con su revisión: **A** núcleo (en curso),
+  **B** Buzón, vistas y lector de la app, **C** `gvsd wait`, permisos y skills.
+- Presupuesto de compactaciones: 1
+- Abiertas: Q-164 (quitar una Espera) y Q-165 (Entrega devuelta); se sigue con lo que dice el diseño.
 
 ### RET-1, relevo
 

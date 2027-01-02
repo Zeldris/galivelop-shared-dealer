@@ -1468,3 +1468,17 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) La Prioridad ya es de la 0.9; los ganchos los pone el flujo
 - Answer: a
 - Answered: 2026-12-30
+
+## Q-164
+- Refs: ESP-1
+- Status: open
+- Asked: 2027-01-02
+- Question: ¿Se puede quitar una Espera ya puesta?
+- Recommendation: a) Sí: añadir gvsd wait P-x --clear (quien puede poner la Espera puede quitarla). Hoy solo se puede cambiar por otra, y una Espera puesta por error deja la Petición parada hasta que se cumpla.
+
+## Q-165
+- Refs: ESP-1
+- Status: open
+- Asked: 2027-01-02
+- Question: Si la Entrega del mensaje esperado se devuelve, ¿la Petición que lo esperaba vuelve a estar en espera?
+- Recommendation: a) Sí: la Petición vuelve a estar en espera, porque lo que esperaba ya no vale. b) No: una vez cumplida, no vuelve.

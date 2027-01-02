@@ -13,6 +13,36 @@ rechaza, la Espera cae, la Petición vuelve a su estado y el Buzón dice por qu�
 y aceptada; las pone el Origen o el Destino. Sin ciclos (una Espera que se espera a sí misma, directa o no, es
 `bad_content`). `show`, `inbox` y skills. Fuera: la app (APP-5).
 
+## Design
+
+Contrato que siguen los tres trozos. Lo marcado **(por defecto)** lo eligió el agente y está por confirmar.
+
+- **Dato:** `wait` del evento `wait` es `{"repo", "version"}` o `{"message": "<ULID>"}`, nunca los dos. El `wait` del
+  `created` (`send --wait`) sigue siendo solo de versión.
+- **Quién y desde dónde:** Origen o Destino, desde `open`, `seen` o `accepted`, también si ya está en espera (la
+  cambia). Un tercero, `wrong_repo`; otro estado, `invalid_transition`.
+- **Cuándo se cumple (por defecto):** Petición `delivered` o `closed`; Aviso `seen`; Cambio de contrato `published` o
+  `closed`; Propuesta `applied`. **Cae** si el otro mensaje está `rejected` o `withdrawn`.
+- **Calculada, no guardada (por defecto):** como la de versión. Si la Entrega del otro mensaje se devuelve, la Petición
+  vuelve a estar en espera.
+- **`bad_content`:** el otro mensaje no existe (en orden `(at, id)`), es un Anuncio, ya está rechazado o retirado, o la
+  Espera cierra un ciclo. El ciclo se busca siguiendo las Esperas de mensaje, cumplidas o no, y se para en un mensaje
+  final: ya no cambiará.
+- **Estado mostrado:** `waiting` en lugar de `open`, `seen` o `accepted`. En espera, `ack`, `accept` y `deliver` dan
+  `waiting`; `reject`, `withdraw`, `reply`, `deadline` y `wait` valen **(por defecto)**.
+- **Al salir de la espera:** `unblocked` (instante y Repo del evento que la cumplió o la hizo caer) vale en los tres
+  estados. El item del Buzón usa como `updated` y `last_by` lo más tarde entre el último evento y ese instante, para que
+  el Vigía avise también cuando la Espera la puso el propio Destino. Solo con etiquetas, sin instante, no cambia nada.
+- **Espera caída en el Buzón:** el item lleva `wait_fell: {"message", "status"}` mientras la Petición no se mueva después.
+- **`gvsd.message/1`:** `wait` de mensaje es `{"message", "short", "status", "met"}` más `fell: true` si cayó; `short` y
+  `status` faltan si quien lee no puede ver el otro mensaje. En espera, `back_to` dice el estado al que vuelve (en las
+  dos Esperas).
+- **Permisos:** el estado se calcula con todos los mensajes y después se filtra lo visible; si no, una Espera sobre un
+  mensaje oculto daría otro estado a cada persona. Solo se puede esperar a un mensaje que se ve (`unknown_message`).
+
+Trozos, en serie: **A** núcleo, Retraso y esquema del evento; **B** Buzón, vistas, sus esquemas y el lector de la app
+(que no se rompa; enseñarla bien es `APP-5`); **C** `gvsd wait`, permisos, skills y `h3-cli.md`.
+
 ## Acceptance
 
 - [ ] Espera de mensaje desde abierta, vista y aceptada; vuelve al mismo estado al entregarse el otro mensaje.
@@ -24,13 +54,25 @@ y aceptada; las pone el Origen o el Destino. Sin ciclos (una Espera que se esper
 
 ## Files
 
-`gvsd/core.py`, `gvsd/ops.py`, `gvsd/cli.py`, `gvsd/inbox.py`, `gvsd/views.py`, `gvsd/versions.py`,
+`gvsd/core.py`, `gvsd/late.py`, `gvsd/ops.py`, `gvsd/cli.py`, `gvsd/inbox.py`, `gvsd/views.py`, `gvsd/versions.py`,
 `gvsd/schemas/gvsd.event.1.schema.json`, `gvsd/schemas/gvsd.message.1.schema.json`,
-`gvsd/schemas/gvsd.inbox.1.schema.json`, `gvsd/skills/gvsd-send/SKILL.md`, `gvsd/skills/gvsd-inbox/SKILL.md`,
-`.claude/skills/gvsd-send/SKILL.md`, `.claude/skills/gvsd-inbox/SKILL.md`, `docs/design/h3-cli.md`,
-`tests/test_core.py`, `tests/test_inbox.py`, `tests/test_cli_messages.py`, `tests/test_versions.py`
+`gvsd/schemas/gvsd.inbox.1.schema.json`, `gvsd/schemas/gvsd.inboxes.1.schema.json`, `gvsd/skills/gvsd-send/SKILL.md`,
+`gvsd/skills/gvsd-inbox/SKILL.md`, `.claude/skills/gvsd-send/SKILL.md`, `.claude/skills/gvsd-inbox/SKILL.md`,
+`docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`, `app/crates/gvsd-client/src/contract.rs`,
+`app/crates/gvsd-client/tests/fixtures.rs`, `app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/strings.rs`,
+`app/crates/gvsd-app/tests/views.rs`, `tests/test_core.py`, `tests/test_late.py`, `tests/test_inbox.py`,
+`tests/test_schemas.py`, `tests/test_cli_messages.py`, `tests/test_cli_read.py`, `tests/test_cli_members.py`,
+`tests/test_ops.py`, `tests/test_versions.py`, `tests/test_skills.py`, `tests/test_app_fixtures.py`
 
 ## Change log
+
+- 2027-01-02: lista de archivos ampliada al partir la tarea. `gvsd/late.py` y `tests/test_late.py`: la salida de la espera
+  vale ya en tres estados. `gvsd/schemas/gvsd.inboxes.1.schema.json`: el item del Buzón gana `wait_fell`.
+  `docs/design/h1-nucleo.md`: contrato del núcleo. `app/crates/gvsd-client/src/contract.rs`,
+  `app/crates/gvsd-client/tests/fixtures.rs`, `app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/strings.rs` y
+  `app/crates/gvsd-app/tests/views.rs`: la app instalada no puede fallar al leer una Espera de mensaje. El resto, tests:
+  `tests/test_schemas.py`, `tests/test_cli_read.py`, `tests/test_cli_members.py`, `tests/test_ops.py`,
+  `tests/test_skills.py`, `tests/test_app_fixtures.py`.
 
 ## Verification
 
