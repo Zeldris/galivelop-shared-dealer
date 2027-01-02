@@ -36,7 +36,8 @@ Contrato que siguen los tres trozos. Lo marcado **(por defecto)** lo eligió el 
   estados. El item del Buzón usa como `updated` y `last_by` lo más tarde entre el último evento y ese instante, para que
   el Vigía avise también cuando la Espera la puso el propio Destino. Solo con etiquetas, sin instante, no cambia nada.
 - **Espera caída en el Buzón:** el item lleva `wait_fell: {"message", "short", "status"}` mientras la Petición no se mueva
-  después; un Acuse no cuenta (lo da solo el gancho de inicio). El texto de `gvsd inbox` también lo dice.
+  después; un Acuse no cuenta (lo da solo el gancho de inicio). El texto de `gvsd inbox` también lo dice. `short` y
+  `status` faltan, como en `wait`, si quien lee no puede ver el otro mensaje **(por defecto)**.
 - **`gvsd.message/1`:** `wait` de mensaje es `{"message", "short", "status", "met"}` más `fell: true` si cayó; `short` y
   `status` faltan si quien lee no puede ver el otro mensaje. En espera, `back_to` dice el estado al que vuelve (en las
   dos Esperas).
@@ -63,8 +64,9 @@ Trozos, en serie: **A** núcleo, Retraso y esquema del evento; **B** Buzón, vis
 `gvsd/schemas/gvsd.inbox.1.schema.json`, `gvsd/schemas/gvsd.inboxes.1.schema.json`, `gvsd/skills/gvsd-send/SKILL.md`,
 `gvsd/skills/gvsd-inbox/SKILL.md`, `.claude/skills/gvsd-send/SKILL.md`, `.claude/skills/gvsd-inbox/SKILL.md`,
 `docs/design/h1-nucleo.md`, `docs/design/h3-cli.md`, `app/crates/gvsd-client/src/contract.rs`,
-`app/crates/gvsd-client/tests/fixtures.rs`, `app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/strings.rs`,
-`app/crates/gvsd-app/tests/views.rs`, `tests/test_core.py`, `tests/test_late.py`, `tests/test_inbox.py`,
+`app/crates/gvsd-client/tests/fixtures.rs`, `app/crates/gvsd-client/tests/fixtures/show-wait-message.json`,
+`app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/strings.rs`, `app/crates/gvsd-app/tests/views.rs`,
+`tests/test_core.py`, `tests/test_late.py`, `tests/test_inbox.py`,
 `tests/test_schemas.py`, `tests/test_cli_messages.py`, `tests/test_cli_read.py`, `tests/test_cli_members.py`,
 `tests/test_ops.py`, `tests/test_versions.py`, `tests/test_skills.py`, `tests/test_app_fixtures.py`, `AGENTS.md`
 
@@ -77,6 +79,7 @@ Trozos, en serie: **A** núcleo, Retraso y esquema del evento; **B** Buzón, vis
   `app/crates/gvsd-app/tests/views.rs`: la app instalada no puede fallar al leer una Espera de mensaje. El resto, tests:
   `tests/test_schemas.py`, `tests/test_cli_read.py`, `tests/test_cli_members.py`, `tests/test_ops.py`,
   `tests/test_skills.py`, `tests/test_app_fixtures.py`.
+- 2027-01-02: `app/crates/gvsd-client/tests/fixtures/show-wait-message.json`, la fixture de una Espera de mensaje (B2).
 - 2027-01-02: `AGENTS.md` gana la regla de `gvrun`, pedida por la persona durante esta tarea; no es parte de la Espera.
 
 ## Verification
