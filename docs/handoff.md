@@ -40,14 +40,22 @@
 - **B2, lector de la app (Rust): hecho, revisado y subido** (`8257a05`). `wait_fell` en la app es `APP-5`.
 - **C1, `gvsd wait`, `--clear` y permisos: escrito y revisado, faltan los arreglos** (`84267d2`, rama `agent/ESP-1-orden`,
   **solo en local**, en `.claude/worktrees/agent-acb48131c9eb3419f`; suite de Python en verde, 1167 tests). Hallazgos:
-  1. **Medio, a arreglar:** `expected_repos` (`gvsd/versions.py`, ~78) deja de leer las etiquetas de un Repo cuando este
-     anuncia la versión. Un Acuse y una aceptación dados gracias a la etiqueta, antes del Anuncio, pasan a ignorarse y la
-     Petición vuelve atrás. Caso: Espera de `c@1`, etiqueta `v1`, `ack`, `accept` y luego `announce 1` en `c`.
-  2. Leve: un mensaje esperado con el reloj adelantado bloquea todo `inbox --ack` (`gvsd/ops.py`, ~1049), sin decir cuál es
-     ni que es el reloj.
-  3. Leve: dos eventos en el mismo milisegundo dan «closes a cycle» sin haber ciclo (`gvsd/ops.py`, ~652).
-  **Falta:** el 1 con un subagente `opus medium` en ese worktree (test rojo sin el arreglo), los leves a la vez si son
-  pequeños o a pendientes, y `merge-branch.sh` con `Findings:`.
+  1. **Grave:** `_pending` (`gvsd/versions.py`, 48) lee `event["data"]` sin comprobar que exista. Un `wait` sin `data` en el
+     Repo de datos da `KeyError` en `check`, `inbox`, `show` y `ack`, también para otros mensajes; antes, `check` lo
+     informaba como `invalid`. Arreglo: `event.get("data")` y un test por la CLI.
+  2. **Medio:** `expected_repos` (`gvsd/versions.py`, 78) deja de leer las etiquetas de un Repo cuando este anuncia la
+     versión. Espera de `c@1`, etiqueta `v1`, `ack`, `accept` y luego `announce 1` en `c`: los dos eventos pasan a
+     ignorarse y la Petición vuelve a `open`. Arreglo probado en una copia: incluir también el Repo si la Petición tiene
+     un evento ignorado con `core.WAITING` en el cálculo sin etiquetas. Falta el test de esa secuencia.
+  3. Leve: un mensaje esperado que acabó con el reloj adelantado hace fallar todo `inbox --ack` (`gvsd/ops.py`, 1049), sin
+     decir cuál es ni que es el reloj. Saltar ese item o dar su id corto y el motivo.
+  4. Leve: otro mensaje creado en el mismo milisegundo con id mayor da «closes a cycle» sin ciclo (`gvsd/ops.py`, 649):
+     comparar `(at, id)`, no solo el instante.
+  5. Leve, para C2: `docs/design/h1-nucleo.md` (115 y 233) aún dice que las etiquetas se leen solo mientras la Petición no
+     es final, y que `wait_fell` lleva siempre `short` y `status`.
+  Además, `ops.restrict` ya solo lo usan los tests (`tests/test_members.py`): quitarlo o pasarlos a `compute_visible`.
+  **Falta:** 1 a 4 con un subagente `opus medium` en ese worktree (tests rojos sin el arreglo) y `merge-branch.sh` con
+  `Findings:`.
 - **C2, skills y `h3-cli.md`: sin empezar, después de C1.** Archivos en `docs/tasks/ESP-1.md`; `.claude/skills/gvsd-*` son
   copias de `gvsd/skills/`. Cuenta la orden, `--clear`, `wait_fell` y que el estado es el mismo para todos.
 - Por confirmar con la persona: `last_by` y `updated` del Buzón pueden nombrar el Repo y el instante del evento de un mensaje
