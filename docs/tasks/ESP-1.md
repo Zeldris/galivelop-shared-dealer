@@ -33,7 +33,8 @@ Contrato que siguen los tres trozos. Lo marcado **(por defecto)** lo eligió el 
 - **Al salir de la espera:** `unblocked` (instante y Repo del evento que la cumplió o la hizo caer) vale en los tres
   estados. El item del Buzón usa como `updated` y `last_by` lo más tarde entre el último evento y ese instante, para que
   el Vigía avise también cuando la Espera la puso el propio Destino. Solo con etiquetas, sin instante, no cambia nada.
-- **Espera caída en el Buzón:** el item lleva `wait_fell: {"message", "status"}` mientras la Petición no se mueva después.
+- **Espera caída en el Buzón:** el item lleva `wait_fell: {"message", "short", "status"}` mientras la Petición no se mueva
+  después; un Acuse no cuenta (lo da solo el gancho de inicio). El texto de `gvsd inbox` también lo dice.
 - **`gvsd.message/1`:** `wait` de mensaje es `{"message", "short", "status", "met"}` más `fell: true` si cayó; `short` y
   `status` faltan si quien lee no puede ver el otro mensaje. En espera, `back_to` dice el estado al que vuelve (en las
   dos Esperas).

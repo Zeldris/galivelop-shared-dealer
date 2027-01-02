@@ -230,8 +230,10 @@ Lo que `gvsd inbox --json` devuelve para un Repo: `kind` (`"gvsd.inbox/1"`), `re
 - Cada item: `id`, `short`, `channel`, `request_type` (en Petición), `status`, `role` (`destination` u `origin`), `action`,
   `from`, `to`, `title`, `created`, `updated` (instante del último evento aplicado) y `last_by` (el Repo del último evento aplicado, v0.3: el Vigía no avisa de lo que la persona misma acaba de hacer; los dos son los del evento que cumplió la Espera o la hizo caer, si es posterior) y `replies` (cuántos mensajes
   tiene el Hilo). Orden: `created` ascendente.
-- `wait_fell` (ESP-1), solo en una Petición cuya Espera de mensaje cayó y que no se ha movido después (su último evento
-  aplicado no es posterior al instante en que cayó): `{"message": "<ULID>", "status": "rejected" | "withdrawn"}`.
+- `wait_fell` (ESP-1), solo en una Petición cuya Espera de mensaje cayó y que no se ha movido después (ningún evento
+  aplicado posterior al instante en que cayó, salvo el Acuse: el gancho de inicio lo da con `inbox --ack` y borraría el
+  aviso sin enseñarlo): `{"message": "<ULID>", "short": "P-…", "status": "rejected" | "withdrawn"}`. El texto de
+  `gvsd inbox` lo dice al final de la línea: `(wait fell: P-xxxxxx withdrawn)`.
 - En `gvsd.message/1` (lo que da `show` y cada item de `list`), `wait` de versión es `{"repo", "version", "met"}` y el
   de mensaje, `{"message", "short", "status", "met"}` más `fell: true` si cayó; `short` y `status` (el que se muestra)
   son los del otro mensaje y faltan si quien lee no lo recibe. En espera (`status` `waiting`), y solo entonces,

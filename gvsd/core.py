@@ -199,6 +199,8 @@ class Message:
     version_waits: List[Dict[str, str]] = field(default_factory=list)
     # El `at` del último Acuse, aceptación o Entrega con la Espera vigente: entonces ya no frenaba.
     passed: Optional[str] = None
+    # El `at` del último evento aplicado que no es un Acuse (de una Petición, Propuesta, Aviso o Anuncio).
+    moved: Optional[str] = None
     # `(at, Repo)` del evento que llevó este mensaje a cumplir o hacer caer las Esperas que apuntan a él.
     settled: Optional[Tuple[str, str]] = None
     replies: List[Reply] = field(default_factory=list)
@@ -490,7 +492,7 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         if repo not in (msg.origin, msg.to):
             return WRONG_REPO, "solo el Origen o el Destino responden en el Hilo"
         msg.replies.append(Reply(repo, ev["actor"]["kind"], ev["at"], data["text"]))
-        msg.updated, msg.last_by = ev["at"], repo
+        msg.updated, msg.last_by, msg.moved = ev["at"], repo, ev["at"]
         return None
     table = {"request": _REQUEST_TABLE, "proposal": _PROPOSAL_TABLE}.get(msg.channel, _NOTICE_TABLE)
     sources, target, role, person_only = table[kind]
@@ -557,6 +559,8 @@ def _apply(ev: Dict[str, Any], result: Result, published: Dict[str, List[str]],
         msg.status = target
     if kind in _BLOCKED_KINDS:
         msg.passed = ev["at"]
+    if kind != "ack":
+        msg.moved = ev["at"]
     msg.updated, msg.last_by = ev["at"], repo
     return None
 

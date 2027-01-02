@@ -442,7 +442,9 @@ def inbox_lines(document: Mapping[str, Any], announcements: Iterable[Mapping[str
              + (f", {len(stuck)} late" if stuck else "")]
     lines += [f"{i['short']}  {i['action']:<7}  {_kind(i)}  from {i['from']}  "
               f"{_plain(i['title']) if i['channel'] == 'change' else i['title']}"
-              + (f"  (by {i['deadline']})" if "deadline" in i else "") for i in items]
+              + (f"  (by {i['deadline']})" if "deadline" in i else "")
+              + (f"  (wait fell: {i['wait_fell']['short']} {i['wait_fell']['status']})" if "wait_fell" in i else "")
+              for i in items]
     if stuck:
         lines.append("late:")
         lines += [f"{i['short']}  {_plain(i['title'])}  ({_late_text(i['late'])})" for i in stuck]

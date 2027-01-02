@@ -284,11 +284,11 @@ class SchemasTest(unittest.TestCase):
         self.rejects(dict(MESSAGE, wait={"message": U2}), 'missing required property "met"')
 
     def test_wait_fell_in_the_inbox(self):
-        fell = {"message": U2, "status": "withdrawn"}
+        fell = {"message": U2, "short": "P-aaaaaa", "status": "withdrawn"}
         self.assertEqual(schemas.validate(dict(INBOX, items=[dict(ITEM, wait_fell=fell)])), [])
         self.assertEqual(schemas.validate(dict(INBOXES, inboxes=[dict(INBOX, items=[dict(ITEM, wait_fell=fell)])])), [])
         self.rejects(dict(INBOX, items=[dict(ITEM, wait_fell=dict(fell, status="delivered"))]), "must be one of")
-        self.rejects(dict(INBOX, items=[dict(ITEM, wait_fell={"message": U2})]), 'missing required property "status"')
+        self.rejects(dict(INBOX, items=[dict(ITEM, wait_fell={"message": U2, "short": "P-aaaaaa"})]), 'missing required property "status"')
         notice = dict(ITEM, channel="notice", wait_fell=fell)
         del notice["request_type"]
         self.rejects(dict(INBOX, items=[notice]), "no value is allowed here")

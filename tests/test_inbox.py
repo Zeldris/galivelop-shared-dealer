@@ -189,19 +189,23 @@ class MessageWaitInbox(unittest.TestCase):
         for state, action in self.ACTIONS:
             item = self.item(self.events(state, self.target("withdraw", 30, ORIGIN)))
             self.assertEqual((item["status"], item["action"], item["updated"], item["last_by"], item["wait_fell"]),
-                             (state, action, at(30), ORIGIN, {"message": self.TARGET, "status": "withdrawn"}), state)
+                             (state, action, at(30), ORIGIN, {"message": self.TARGET, "short": "P-9g5ft1", "status": "withdrawn"}), state)
         rejected = [self.target("ack", 20), self.target("reject", 30, actor="person")]
         self.assertEqual(self.item(self.events("open", *rejected))["wait_fell"]["status"], "rejected")
 
     def test_fallen_wait_is_gone_once_the_request_moves(self):
         gone = self.target("withdraw", 30, ORIGIN)
-        for state, move in (("open", ack(31)), ("seen", accept(31)), ("accepted", deliver(31)),
+        for state, move in (("seen", accept(31)), ("accepted", deliver(31)),
                             ("open", ev("reply", 31, ORIGIN, {"text": "x"}))):
             events = self.events(state, gone, move)
             repo = ORIGIN if move["event"] == "deliver" else DEST
             item = build(events, repo)["items"]
             self.assertNotIn("wait_fell", next(i for i in item if i["id"] == InboxTest.M), move["event"])
-        # Un evento ignorado no la mueve.
+        # Ni un Acuse ni un evento ignorado la mueven; sí lo que se decide después del Acuse.
+        seen = self.item(self.events("open", gone, ack(31)))
+        self.assertEqual((seen["status"], seen["updated"], seen["wait_fell"]["status"]), ("seen", at(31), "withdrawn"))
+        later = build(self.events("open", gone, ack(31), accept(32)), DEST)["items"]
+        self.assertNotIn("wait_fell", next(i for i in later if i["id"] == InboxTest.M))
         self.assertIn("wait_fell", self.item(self.events("open", gone, ev("ack", 31, ORIGIN))))
 
     def test_no_wait_fell_without_a_message_wait(self):

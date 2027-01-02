@@ -417,9 +417,15 @@ class ShowTest(ReadTestCase):
         fell = dict(pending, status="withdrawn", fell=True)
         self.assertEqual(shown(), ("open", None, fell, f"waits for {short} (withdrawn, fell)"))
         box = self.read_json("gvsd.inbox/1", "inbox", cwd=self.gart)
-        self.assertEqual([i.get("wait_fell") for i in box["items"]], [{"message": target, "status": "withdrawn"}])
+        self.assertEqual([i.get("wait_fell") for i in box["items"]], [{"message": target, "short": short, "status": "withdrawn"}])
         boxes = self.read_json("gvsd.inboxes/1", "inbox", "--all")["inboxes"]
         self.assertEqual([i["wait_fell"]["status"] for b in boxes for i in b["items"]], ["withdrawn"])
+        note = f"Second  (wait fell: {short} withdrawn)"
+        # `--ack`, lo que corre el gancho de inicio, lo enseña y no lo borra.
+        for args in (("--all",), ("--ack",), ()):
+            code, out, err = self.run_cli("inbox", *args, cwd=self.gart)
+            self.assertEqual((code, err), (0, ""), args)
+            self.assertIn(note, out, args)
 
     def test_version_wait_says_where_it_goes_back(self):
         message = self.send("--wait", "gart@9")["message"]
