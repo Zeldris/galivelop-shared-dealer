@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use gvsd_client::contract::{
-    ActorKind, Channel, ConsumerResponse, EventName, PendingAction, RequestType, Role, Status,
+    ActorKind, Channel, ConsumerResponse, EventName, PendingAction, RequestType, Role, Status, Wait,
 };
 use gvsd_client::{ErrorAnswer, Inbox, Inboxes, MessageList, Repos, WriteAnswer};
 use serde::de::DeserializeOwned;
@@ -72,6 +72,7 @@ fn every_fixture_has_a_test_here() {
             "proposal-write-propose.json",
             "repos.json",
             "show-files.json",
+            "show-wait-message.json",
             "show.json",
             "write-ack.json",
             "write-reply.json",
@@ -654,4 +655,50 @@ fn a_consulta_reads_its_scope_and_its_answer() {
 
     let inbox: Inbox = read("consulta-inbox.json");
     assert_eq!(inbox.items[0].request_type, Some(RequestType::Consulta));
+}
+
+#[test]
+fn a_message_wait_reads_pending_with_the_status_to_go_back_to() {
+    let message: gvsd_client::Message = read("show-wait-message.json");
+    assert_eq!(message.status, Status::Waiting);
+    assert_eq!(message.back_to, Some(Status::Seen));
+    let wait = message.wait.as_ref().expect("a wait");
+    assert_eq!(
+        (wait.message.as_deref(), wait.short.as_deref()),
+        (Some("00000000000000000000000017"), Some("P-000017"))
+    );
+    assert_eq!(wait.status, Some(Status::Open));
+    assert_eq!((wait.met, wait.fell), (false, false));
+    assert_eq!((&wait.repo, &wait.version), (&None, &None));
+}
+
+#[test]
+fn both_waits_read_met_fell_and_on_a_message_the_reader_cannot_see() {
+    let wait = |text: &str| -> Wait { serde_json::from_str(text).expect("a wait") };
+    let version = wait(r#"{"repo": "acme/gart", "version": "0.4", "met": true}"#);
+    assert_eq!(
+        (version.repo.as_deref(), version.version.as_deref()),
+        (Some("acme/gart"), Some("0.4"))
+    );
+    assert_eq!(
+        (version.message, version.met, version.fell),
+        (None, true, false)
+    );
+    let met = wait(r#"{"message": "M", "short": "P-1", "status": "delivered", "met": true}"#);
+    assert_eq!(
+        (met.status, met.met, met.fell),
+        (Some(Status::Delivered), true, false)
+    );
+    let fell = wait(
+        r#"{"message": "M", "short": "P-1", "status": "withdrawn", "met": false, "fell": true}"#,
+    );
+    assert_eq!(
+        (fell.status, fell.met, fell.fell),
+        (Some(Status::Withdrawn), false, true)
+    );
+    let unseen = wait(r#"{"message": "M", "met": false}"#);
+    assert_eq!(
+        (unseen.message.as_deref(), unseen.short, unseen.status),
+        (Some("M"), None, None)
+    );
 }

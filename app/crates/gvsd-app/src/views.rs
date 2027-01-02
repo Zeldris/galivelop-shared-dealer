@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use freya::prelude::*;
 use gvsd_client::contract::{
-    Channel, ConsumerResponse, ConsumerState, DeliveredFile, EventEntry, Piece, RequestType, Status,
+    Channel, ConsumerResponse, ConsumerState, DeliveredFile, EventEntry, Piece, RequestType,
+    Status, Wait,
 };
 use gvsd_client::{CallError, Inbox, ListFilters, Message, MessageList, Repos};
 
@@ -959,11 +960,10 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
         }
     }
     if let Some(wait) = &message.wait {
-        content = content.child(section(strings::WAIT)).child(line(
-            strings::wait(&wait.repo, &wait.version, wait.met),
-            TEXT,
-            palette().tinta,
-        ));
+        let (title, text) = wait_texts(wait);
+        content = content
+            .child(section(title))
+            .child(line(text, TEXT, palette().tinta));
     }
     content = content.child(section(strings::THREAD));
     if message.replies.is_empty() {
@@ -986,6 +986,23 @@ fn detail_content(message: &Message, actions: Vec<ActionKind>) -> Rect {
         content = content.child(event_line(event));
     }
     content
+}
+
+/// The section title and the line of a wait, of either kind.
+fn wait_texts(wait: &Wait) -> (&'static str, String) {
+    match (&wait.message, &wait.repo, &wait.version) {
+        (Some(_), ..) => (
+            strings::WAIT_MESSAGE,
+            strings::message_wait(wait.short.as_deref(), wait.met, wait.fell),
+        ),
+        (None, Some(repo), Some(version)) => {
+            (strings::WAIT, strings::wait(repo, version, wait.met))
+        }
+        _ => (
+            strings::WAIT_OTHER,
+            strings::other_wait(wait.met, wait.fell),
+        ),
+    }
 }
 
 /// The scope of a Consulta (paths, commit, deadline), above its answer.

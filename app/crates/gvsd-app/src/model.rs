@@ -1724,6 +1724,7 @@ mod tests {
             created: String::new(),
             updated: String::new(),
             wait: None,
+            back_to: None,
             delivery: None,
             replies: Vec::new(),
             pieces: Vec::new(),

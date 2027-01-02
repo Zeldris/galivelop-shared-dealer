@@ -111,6 +111,19 @@ class AppFixturesTest(MessagesTestCase):
         self.assertTrue(error["error"].get("reason"), out)
         self.fixture("error-not-allowed", error)
         self.files_scenario()
+        self.message_wait_scenario()
+
+    def message_wait_scenario(self):
+        """Una Petición vista en Espera de mensaje de otra abierta; el evento `wait` se escribe a mano.
+
+        Va al final: sus ULIDs reciben los últimos marcadores y las fixtures de arriba no cambian.
+        """
+        send = ("send", "gart", "--type", "otro", "--repo", "grun")
+        other = self.write(*send, "--title", "The other one")
+        sent = self.write(*send, "--title", "The one that waits")
+        self.write("ack", sent["message"], "--repo", "gart")
+        self.hand(sent["message"], "wait", GART, {"wait": {"message": other["message"]}})
+        self.fixture("show-wait-message", self.succeeds("show", sent["short"], *VIA), "gvsd.message/1")
 
     def files_scenario(self):
         """Una Petición `activo` con tres Piezas, entregada, devuelta y entregada otra vez con archivos y una Candidata.

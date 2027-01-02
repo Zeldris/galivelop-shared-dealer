@@ -37,9 +37,9 @@
 - **B1, Buzón, vistas y esquemas (Python): hecho, revisado y fusionado** (`8cc7d79`). Dos medios, arreglados en `dadfbe9`:
   `inbox --ack` borraba `wait_fell` sin enseñarlo y el texto de `inbox` no lo decía. La suite entera la pasa el `pre-push`:
   ya está en `origin` (`5a9344f`).
-- **B2, lector de la app (Rust): en curso** (`gw-worker`, en la rama de trabajo). `struct Wait` de `app/crates/gvsd-client/src/contract.rs` exige `repo` y
-  `version`: una Espera de mensaje rompería la lectura. También `gvsd-app/src/views.rs` (~961) y `strings.rs` (~345).
-  `back_to` va en el mensaje, no dentro de `wait`; el item del Buzón trae `wait_fell: {message, short, status}`.
+- **B2, lector de la app (Rust): hecho y revisado**, en la rama de trabajo. `Wait` lee las dos formas, `back_to`, el texto
+  de la Espera de mensaje y la fixture `show-wait-message.json`. Un leve, arreglado (estados irreales en un test).
+  `wait_fell` en la app es `APP-5`. Falta subirlo (con C1, o antes si C1 tarda).
 - **C1, `gvsd wait`, `--clear` y permisos: en curso** en `agent/ESP-1-orden` (worktree). **C2, skills y `h3-cli.md`:
   después de C1.** El texto del error `waiting` de `gvsd/ops.py`
   (~577) diría `None@None` con una Espera de mensaje; `restrict` y `ack_all` tienen que calcular con todo y filtrar después.

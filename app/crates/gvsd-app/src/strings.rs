@@ -89,6 +89,9 @@ pub const PIECES: &str = "Piezas";
 pub const DELIVERY: &str = "Entrega";
 pub const RETURNS: &str = "Devoluciones";
 pub const WAIT: &str = "Espera de versión";
+pub const WAIT_MESSAGE: &str = "Espera de mensaje";
+/// A wait of a shape this app does not know.
+pub const WAIT_OTHER: &str = "Espera";
 pub const THREAD: &str = "Hilo";
 pub const NO_THREAD: &str = "Sin mensajes en el Hilo";
 pub const EVENTS: &str = "Eventos";
@@ -343,8 +346,25 @@ pub fn giving_back(repo: &str, actor: &str, at: &str) -> String {
 }
 
 pub fn wait(repo: &str, version: &str, met: bool) -> String {
-    let state = if met { "cumplida" } else { "pendiente" };
-    format!("{repo} ≥ {version}: {state}")
+    format!("{repo} ≥ {version}: {}", wait_state(met, false))
+}
+
+/// A message wait; `short` is `None` when the reader cannot see the message waited for.
+pub fn message_wait(short: Option<&str>, met: bool, fell: bool) -> String {
+    let message = short.unwrap_or("Un mensaje que no puedes ver");
+    format!("{message}: {}", wait_state(met, fell))
+}
+
+pub fn other_wait(met: bool, fell: bool) -> String {
+    format!("Condición {}", wait_state(met, fell))
+}
+
+fn wait_state(met: bool, fell: bool) -> &'static str {
+    match (fell, met) {
+        (true, _) => "caída",
+        (false, true) => "cumplida",
+        (false, false) => "pendiente",
+    }
 }
 
 /// Who wrote an event: the person's email (if the event has one) and how.

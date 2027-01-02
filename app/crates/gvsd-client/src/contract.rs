@@ -280,7 +280,7 @@ pub struct Message {
     pub channel: Channel,
     #[serde(default)]
     pub request_type: Option<RequestType>,
-    /// The effective status (`waiting` while its wait is not met).
+    /// The effective status (`waiting` while its wait is neither met nor fallen).
     pub status: Status,
     pub from: String,
     /// Every channel but announcements.
@@ -296,6 +296,9 @@ pub struct Message {
     pub updated: String,
     #[serde(default)]
     pub wait: Option<Wait>,
+    /// While `status` is `waiting`, the status it goes back to (v0.8); `None` otherwise.
+    #[serde(default)]
+    pub back_to: Option<Status>,
     #[serde(default)]
     pub delivery: Option<Delivery>,
     pub replies: Vec<Reply>,
@@ -350,12 +353,26 @@ pub struct Message {
     pub synced: Option<String>,
 }
 
-/// A version wait of a request.
+/// `wait` of a request: a version wait (`repo` and `version`) or, since v0.8, a message wait (`message`, with
+/// `short` and `status` when the reader can see that message). The schema allows one of the two shapes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Wait {
-    pub repo: String,
-    pub version: String,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// The id of the message waited for.
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub short: Option<String>,
+    /// The status of the message waited for.
+    #[serde(default)]
+    pub status: Option<Status>,
     pub met: bool,
+    /// The message waited for was rejected or withdrawn; only present when true.
+    #[serde(default)]
+    pub fell: bool,
 }
 
 /// The delivery of a request: the schema allows exactly one of the three.

@@ -452,6 +452,52 @@ fn the_detail_shows_header_body_delivery_wait_thread_and_events() {
     wait_for(&mut runner, &strings::inbox_of("acme/gart"));
 }
 
+#[test]
+fn the_detail_shows_a_message_wait_pending_met_fell_or_on_an_unseen_message() {
+    // The CLI meets or drops a message wait by the status of the other message: both change together.
+    let seen = |status: &str, met: bool, fell: bool| {
+        let mut wait = fixture("show-wait-message.json")["wait"].clone();
+        wait["status"] = status.into();
+        wait["met"] = met.into();
+        if fell {
+            wait["fell"] = true.into();
+        }
+        wait
+    };
+    let wait = fixture("show-wait-message.json")["wait"].clone();
+    let short = wait["short"].as_str().expect("a short id");
+    let unseen = serde_json::json!({"message": wait["message"], "met": false});
+    for (name, wait, text) in [
+        (
+            "pending",
+            seen("open", false, false),
+            format!("{short}: pendiente"),
+        ),
+        (
+            "met",
+            seen("delivered", true, false),
+            format!("{short}: cumplida"),
+        ),
+        (
+            "fell",
+            seen("withdrawn", false, true),
+            format!("{short}: caída"),
+        ),
+        (
+            "unseen",
+            unseen,
+            "Un mensaje que no puedes ver: pendiente".to_owned(),
+        ),
+    ] {
+        let mut show = fixture("show.json");
+        show["wait"] = wait;
+        let (_place, runner) = open_detail(name, show, (1280., 800.), PreferredTheme::Light);
+        assert!(shows(&runner, strings::WAIT_MESSAGE), "{name}");
+        assert!(!shows(&runner, strings::WAIT), "{name}");
+        assert!(shows(&runner, &text), "{name}: {text:?} missing");
+    }
+}
+
 /// The tops of the labels reading `text`.
 fn tops(runner: &TestingRunner, text: &str) -> Vec<f32> {
     runner.find_many(|node, element| {
