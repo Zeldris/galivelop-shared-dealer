@@ -151,6 +151,89 @@ class InboxTest(unittest.TestCase):
         self.assertEqual([i["id"] for i in build(events, OTHER)["items"]], [other])
 
 
+class MessageWaitInbox(unittest.TestCase):
+    """La Petición M, en `open`, `seen` o `accepted`, se pone (segundo 10) a esperar a la Petición TARGET."""
+
+    TARGET = "01ARZ3NDEKTSV4RRFFQ69G5FT1"
+
+    def events(self, state, *after):
+        steps = [ack(), accept()][:("open", "seen", "accepted").index(state)]
+        target = dict(ev("created", 0, ORIGIN, REQ), message=self.TARGET)
+        return [created(), target, *steps, ev("wait", 10, DEST, {"wait": {"message": self.TARGET}}), *after]
+
+    def target(self, name, n, repo=DEST, data=None, actor="agent"):
+        return dict(ev(name, n, repo, data or {}, actor), message=self.TARGET)
+
+    def delivered(self):
+        return [self.target("ack", 20), self.target("accept", 21, actor="person"),
+                self.target("deliver", 22, data={"delivery": {"file": "a"}})]
+
+    def item(self, events):
+        found = [i for i in build(events, DEST)["items"] if i["id"] == InboxTest.M]
+        return found[0] if found else None
+
+    ACTIONS = (("open", "ack"), ("seen", "decide"), ("accepted", "deliver"))
+
+    def test_leaves_while_pending_and_comes_back_when_met(self):
+        for state, action in self.ACTIONS:
+            self.assertIsNone(self.item(self.events(state)), state)
+            item = self.item(self.events(state, *self.delivered()))
+            self.assertEqual((item["status"], item["action"], item["updated"], item["last_by"], "wait_fell" in item),
+                             (state, action, at(22), DEST, False), state)
+
+    def test_leaves_again_when_the_delivery_is_returned(self):
+        back = self.target("return", 30, ORIGIN, {"reason": "no"})
+        self.assertIsNone(self.item(self.events("seen", *self.delivered(), back)))
+
+    def test_fallen_wait_says_which_message_and_how(self):
+        for state, action in self.ACTIONS:
+            item = self.item(self.events(state, self.target("withdraw", 30, ORIGIN)))
+            self.assertEqual((item["status"], item["action"], item["updated"], item["last_by"], item["wait_fell"]),
+                             (state, action, at(30), ORIGIN, {"message": self.TARGET, "short": "P-9g5ft1", "status": "withdrawn"}), state)
+        rejected = [self.target("ack", 20), self.target("reject", 30, actor="person")]
+        self.assertEqual(self.item(self.events("open", *rejected))["wait_fell"]["status"], "rejected")
+
+    def test_fallen_wait_is_gone_once_the_request_moves(self):
+        gone = self.target("withdraw", 30, ORIGIN)
+        for state, move in (("seen", accept(31)), ("accepted", deliver(31)),
+                            ("open", ev("reply", 31, ORIGIN, {"text": "x"}))):
+            events = self.events(state, gone, move)
+            repo = ORIGIN if move["event"] == "deliver" else DEST
+            item = build(events, repo)["items"]
+            self.assertNotIn("wait_fell", next(i for i in item if i["id"] == InboxTest.M), move["event"])
+        # Ni un Acuse ni un evento ignorado la mueven; sí lo que se decide después del Acuse.
+        seen = self.item(self.events("open", gone, ack(31)))
+        self.assertEqual((seen["status"], seen["updated"], seen["wait_fell"]["status"]), ("seen", at(31), "withdrawn"))
+        later = build(self.events("open", gone, ack(31), accept(32)), DEST)["items"]
+        self.assertNotIn("wait_fell", next(i for i in later if i["id"] == InboxTest.M))
+        self.assertIn("wait_fell", self.item(self.events("open", gone, ev("ack", 31, ORIGIN))))
+
+    def test_no_wait_fell_without_a_message_wait(self):
+        self.assertNotIn("wait_fell", self.item([created()]))
+        tags = self.item_by_tags()
+        self.assertEqual((tags["updated"], "wait_fell" in tags), (at(0), False))
+        removed = self.events("open", self.target("withdraw", 30, ORIGIN), ev("wait", 31, DEST, {"wait": None}))
+        self.assertNotIn("wait_fell", self.item(removed))
+
+    def item_by_tags(self):
+        doc = build([created(wait={"repo": DEST, "version": "0.4"})], DEST, {DEST: ["0.4"]})
+        return doc["items"][0]
+
+    def test_late_agrees_with_items(self):
+        def late_of(events):
+            doc = inbox.build_inbox(core.compute(events), DEST, "2030-01-01T00:00:00.000Z", idle_days=7)
+            self.assertEqual(schemas.validate(doc), [])
+            return next(((i["status"], i["updated"], [m["type"] for m in i["late"]]) for i in doc.get("late", [])
+                         if i["id"] == InboxTest.M), None)
+
+        due = ev("deadline", 11, ORIGIN, {"deadline": "2026-12-10"})
+        for state, _ in self.ACTIONS:
+            self.assertEqual(late_of(self.events(state, due)), ("waiting", at(11), ["overdue"]), state)
+            self.assertEqual(late_of(self.events(state, due, *self.delivered())), (state, at(22), ["overdue", "idle"]))
+            gone = self.target("withdraw", 30, ORIGIN)
+            self.assertEqual(late_of(self.events(state, due, gone)), (state, at(30), ["overdue", "idle"]))
+
+
 class LateInbox(unittest.TestCase):
     """La lista `late`: todos los mensajes en Retraso del Repo, sin tocar `items`."""
 
