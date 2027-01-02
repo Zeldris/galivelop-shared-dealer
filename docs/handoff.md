@@ -33,13 +33,17 @@
 - Diseño en `docs/tasks/ESP-1.md` («Design»). Trozos en serie, cada uno con su revisión (`gw-reviewer`, opus medium) antes
   de fusionarse con `merge-branch.sh`.
 - **A, núcleo: hecho, revisado y fusionado** en `claude/v0.8-esp-1` (`d0bc341`). Un hallazgo grave, arreglado: cambiar o
-  quitar una Espera cumplida por etiqueta perdía la aceptación. La suite entera la pasa el `pre-push` de esa subida: mirar que `origin` tenga la fusión.
-- **B1, Buzón, vistas y esquemas (Python): en curso**, subagente en `agent/ESP-1-buzon`, desde `d0bc341`. Al volver: revisión,
-  arreglos y fusión. Si se cortó, `git log agent/ESP-1-buzon` dice hasta dónde llegó.
+  quitar una Espera cumplida por etiqueta perdía la aceptación. Subido en `af19b5d` con el check completo en verde.
+- **B1, Buzón, vistas y esquemas (Python): hecho, revisado y fusionado** (`8cc7d79`). Dos medios, arreglados en `dadfbe9`:
+  `inbox --ack` borraba `wait_fell` sin enseñarlo y el texto de `inbox` no lo decía. La suite entera la pasa el `pre-push`:
+  mirar que `origin` tenga la fusión. Queda su worktree, ya fusionado:
+  `git worktree unlock .claude/worktrees/agent-a3abfb51124a17b83`, `git worktree remove` y `git branch -d agent/ESP-1-buzon`.
 - **B2, lector de la app (Rust): sin empezar.** `struct Wait` de `app/crates/gvsd-client/src/contract.rs` exige `repo` y
   `version`: una Espera de mensaje rompería la lectura. También `gvsd-app/src/views.rs` (~961) y `strings.rs` (~345).
+  `back_to` va en el mensaje, no dentro de `wait`; el item del Buzón trae `wait_fell: {message, short, status}`.
 - **C, `gvsd wait`, `--clear`, permisos, skills y `h3-cli.md`: sin empezar.** El texto del error `waiting` de `gvsd/ops.py`
   (~577) diría `None@None` con una Espera de mensaje; `restrict` y `ack_all` tienen que calcular con todo y filtrar después.
+  También `wait['repo']` en `transition` (~877), y decidir qué dice `wait_fell` si quien lee no ve el otro mensaje.
 - Trabajo pesado siempre con plaza de `gvrun` (regla en `AGENTS.md`); no hacer commits mientras haya una subida en curso.
 - Presupuesto de compactaciones: 3 (era 1; ya gastado con el trozo A)
 - Q-164 y Q-165 respondidas (2027-01-02), las dos «a»: hay `--clear`, y una Entrega devuelta devuelve la espera.
