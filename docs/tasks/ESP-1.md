@@ -65,7 +65,7 @@ Trozos, en serie: **A** núcleo, Retraso y esquema del evento; **B** Buzón, vis
 `app/crates/gvsd-client/tests/fixtures.rs`, `app/crates/gvsd-app/src/views.rs`, `app/crates/gvsd-app/src/strings.rs`,
 `app/crates/gvsd-app/tests/views.rs`, `tests/test_core.py`, `tests/test_late.py`, `tests/test_inbox.py`,
 `tests/test_schemas.py`, `tests/test_cli_messages.py`, `tests/test_cli_read.py`, `tests/test_cli_members.py`,
-`tests/test_ops.py`, `tests/test_versions.py`, `tests/test_skills.py`, `tests/test_app_fixtures.py`
+`tests/test_ops.py`, `tests/test_versions.py`, `tests/test_skills.py`, `tests/test_app_fixtures.py`, `AGENTS.md`
 
 ## Change log
 
@@ -76,6 +76,7 @@ Trozos, en serie: **A** núcleo, Retraso y esquema del evento; **B** Buzón, vis
   `app/crates/gvsd-app/tests/views.rs`: la app instalada no puede fallar al leer una Espera de mensaje. El resto, tests:
   `tests/test_schemas.py`, `tests/test_cli_read.py`, `tests/test_cli_members.py`, `tests/test_ops.py`,
   `tests/test_skills.py`, `tests/test_app_fixtures.py`.
+- 2027-01-02: `AGENTS.md` gana la regla de `gvrun`, pedida por la persona durante esta tarea; no es parte de la Espera.
 
 ## Verification
 

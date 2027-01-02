@@ -32,8 +32,8 @@
 
 - Diseño en `docs/tasks/ESP-1.md` («Design»). Trozos en serie, cada uno con su revisión (`gw-reviewer`, opus medium) antes
   de fusionarse con `merge-branch.sh`.
-- **A, núcleo: hecho y revisado** (`d0bc341`, rama `agent/ESP-1-nucleo`, solo local). Un hallazgo grave, arreglado: cambiar o
-  quitar una Espera cumplida por etiqueta perdía la aceptación. **Falta fusionarlo** en `claude/v0.8-esp-1` y pasar la suite entera.
+- **A, núcleo: hecho, revisado y fusionado** en `claude/v0.8-esp-1` (`d0bc341`). Un hallazgo grave, arreglado: cambiar o
+  quitar una Espera cumplida por etiqueta perdía la aceptación. La suite entera la pasa el `pre-push` de esa subida: mirar que `origin` tenga la fusión.
 - **B1, Buzón, vistas y esquemas (Python): en curso**, subagente en `agent/ESP-1-buzon`, desde `d0bc341`. Al volver: revisión,
   arreglos y fusión. Si se cortó, `git log agent/ESP-1-buzon` dice hasta dónde llegó.
 - **B2, lector de la app (Rust): sin empezar.** `struct Wait` de `app/crates/gvsd-client/src/contract.rs` exige `repo` y
